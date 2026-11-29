@@ -300,7 +300,9 @@ class ReportLine(Base):
     __tablename__ = "report_lines"
 
     id                 = Column(BigInteger,   primary_key=True, autoincrement=True)
-    corp_code          = Column(String(8),    nullable=False, index=True)
+    # No standalone index: ix_report_lines_lookup starts with corp_code and serves corp_code-only
+    # and corp_code = ANY(...) lookups (index-only scan verified 2026-11-29; 465 MB dropped).
+    corp_code          = Column(String(8),    nullable=False)
     rcept_no           = Column(String(14),   ForeignKey("filings.rcept_no"), nullable=False, index=True)
 
     # index=True 제거(2026-07-31): 단독 인덱스는 카디널리티 ~12 라 플래너가 쓰지 않고
@@ -1283,7 +1285,8 @@ class BizSectionTable(Base):
     __tablename__ = "biz_section_tables"
 
     id           = Column(Integer,      primary_key=True, autoincrement=True)
-    corp_code    = Column(String(8),    nullable=False,   index=True)
+    # Standalone corp_code index dropped 2026-11-29: ix_biz_sec_corp_year(corp_code, fiscal_year) covers it.
+    corp_code    = Column(String(8),    nullable=False)
     fiscal_year  = Column(SmallInteger, nullable=False)
     rcept_no     = Column(String(14),   nullable=False)
     table_ord    = Column(SmallInteger, nullable=False,   comment="보고서 내 추출 표 순번(0-based)")
@@ -1343,7 +1346,8 @@ class BizMetric(Base):
     __tablename__ = "biz_metrics"
 
     id           = Column(Integer,      primary_key=True, autoincrement=True)
-    corp_code    = Column(String(8),    nullable=False,   index=True)
+    # Standalone corp_code index dropped 2026-11-29: ix_biz_metric_corp_year / ix_biz_metric_lookup cover it.
+    corp_code    = Column(String(8),    nullable=False)
     fiscal_year  = Column(SmallInteger, nullable=False,   comment="보고서 회계연도")
     rcept_no     = Column(String(14),   nullable=False)
     table_ord    = Column(SmallInteger, nullable=False,   comment="출처 biz_section_tables.table_ord")
@@ -1377,7 +1381,8 @@ class BizMetricPeriodic(Base):
     __tablename__ = "biz_metrics_periodic"
 
     id            = Column(Integer,      primary_key=True, autoincrement=True)
-    corp_code     = Column(String(8),    nullable=False,   index=True)
+    # Standalone corp_code index dropped 2026-11-29: ix_biz_metric_p_lookup / ix_biz_metric_p_period cover it.
+    corp_code     = Column(String(8),    nullable=False)
     fiscal_year   = Column(SmallInteger, nullable=False,   comment="보고서 회계연도")
     fiscal_period = Column(String(2),    nullable=False,   comment="Q1/H1/Q3")
     rcept_no      = Column(String(14),   nullable=False)

@@ -575,6 +575,20 @@ def _run_migrations() -> None:
         ("2026_07_31_drop_report_lines_context_fy_idx",
          "DROP INDEX IF EXISTS ix_report_lines_context_fiscal_year"),
 
+        # 2026-11-29: standalone corp_code indexes that are the leading column of a composite index
+        # (redundant, ~714 MB, slower loads). Unlike the 07-31 note above, the consumers were checked
+        # first: corp_code = <v> and corp_code = ANY(:corps) (collector/note_lines_sync.py:81) both
+        # run as index-only scans on the composite index (EXPLAIN verified). Dropped on the live DB
+        # with DROP INDEX CONCURRENTLY; these entries only keep fresh/old DBs consistent.
+        ("2026_11_29_drop_report_lines_corp_code_idx",
+         "DROP INDEX IF EXISTS ix_report_lines_corp_code"),
+        ("2026_11_29_drop_biz_metrics_corp_code_idx",
+         "DROP INDEX IF EXISTS ix_biz_metrics_corp_code"),
+        ("2026_11_29_drop_biz_metrics_periodic_corp_code_idx",
+         "DROP INDEX IF EXISTS ix_biz_metrics_periodic_corp_code"),
+        ("2026_11_29_drop_biz_section_tables_corp_code_idx",
+         "DROP INDEX IF EXISTS ix_biz_section_tables_corp_code"),
+
         # 2026-07-31 (F2): 헤더 판정을 **삭제 대신 기록**으로 바꾼다(주석 경로 한정).
         # 설계안 `docs/plans/layer2_header_hint_lossless_2026-07-30.md`. NOT NULL 비율이
         # 낮아(표본 0.6%) 부분 인덱스로 충분하다 — 전체 인덱스는 수억 개 NULL 엔트리를 만든다.

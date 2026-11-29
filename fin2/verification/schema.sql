@@ -302,6 +302,10 @@ CREATE TABLE IF NOT EXISTS verification.progress_events (
 );
 CREATE INDEX IF NOT EXISTS ix_vpe_slot
     ON verification.progress_events (corp_code, fiscal_year, fiscal_period, event_id);
+-- Partial index for ops.machine_status() "reloaded_after_pass in the last 24h" count, which ran
+-- every runner poll as a full seq scan of ~6M rows (1.4 s, 107k blocks each; 2026-11-29).
+CREATE INDEX IF NOT EXISTS ix_vpe_reloaded_after_pass_at
+    ON verification.progress_events (at) WHERE action = 'reloaded_after_pass';
 ALTER TABLE verification.progress_events ADD COLUMN IF NOT EXISTS scope varchar(6) NOT NULL DEFAULT 'report';
 
 -- ───────────────────────────── machine comparison ─────────────────────────────

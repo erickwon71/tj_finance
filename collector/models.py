@@ -396,6 +396,12 @@ class ReportLine(Base):
 
     __table_args__ = (
         Index("ix_report_lines_lookup", "corp_code", "report_fiscal_year", "statement", "basis"),
+        # Exact-match partial index for fin2/audit/curated_key_scan._operating_expense_parents():
+        # a corp-independent query that full-scanned 15 GB daily (29 s, 13k matching rows of 63M).
+        # The predicate must stay textually identical to that query to be usable (2026-11-29).
+        Index("ix_report_lines_is_opex_parent", "id",
+              postgresql_where=sa_text("statement = 'IS' AND col_index = 0 AND node_role = 'P' "
+                                       "AND label_raw LIKE '%영업비용%'")),
     )
 
     def __repr__(self):

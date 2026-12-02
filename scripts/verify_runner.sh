@@ -208,6 +208,81 @@ close_blank_tabs() {
   echo "$total"
 }
 
+# Snapshot-diff cleanup (2026-12-02): every tab that did not exist before a run is closed after it,
+# whatever its URL. The model opens comparison filings that are not campaign filings, and those were
+# never closed by the rcpNo sweep above, nor by the blank-tab rule (only exact chrome://newtab/).
+# Tab ids are stable while Chrome keeps running; a Chrome restart changes them all, so the cleanup
+# is skipped when the main Chrome PID differs from the one seen at the snapshot.
+read -r -d '' AS_TAB_IDS <<'OSA'
+on run argv
+  set appName to item 1 of argv
+  set out to ""
+  if application appName is not running then return out
+  using terms from application "Google Chrome"
+  tell application appName
+    repeat with w in windows
+      repeat with t in tabs of w
+        set out to out & (id of t as text) & " "
+      end repeat
+    end repeat
+  end tell
+  end using terms from
+  return out
+end run
+OSA
+
+# argv: app name, then "0" and every tab id that existed before the run (the "0" keeps the list non-empty).
+read -r -d '' AS_CLOSE_NEW_TABS <<'OSA'
+on run argv
+  set appName to item 1 of argv
+  set known to items 2 thru -1 of argv
+  set n to 0
+  if application appName is not running then return n
+  using terms from application "Google Chrome"
+  tell application appName
+    repeat with w in windows
+      repeat with i from (count of tabs of w) to 1 by -1
+        try
+          set t to tab i of w
+          if ((id of t) as text) is not in known then
+            close t
+            set n to n + 1
+          end if
+        end try
+      end repeat
+    end repeat
+  end tell
+  end using terms from
+  return n
+end run
+OSA
+
+# Prints "<chrome main pid>|<tab ids>" before a run; empty when Chrome is not running.
+snapshot_tabs() {
+  local pid ids
+  pid=$(pgrep -o -x "Google Chrome" 2>/dev/null | head -1)
+  [ -n "$pid" ] || { printf ''; return 0; }
+  ids=$(osascript -e "$AS_TAB_IDS" "Google Chrome" 2>/dev/null) || ids=""
+  [ -n "${ids// /}" ] || { printf ''; return 0; }
+  printf '%s|%s' "$pid" "$ids"
+}
+
+# $1 = snapshot from snapshot_tabs. Closes tabs that were not in the snapshot; prints the count.
+close_new_tabs() {
+  local snap="$1" pid ids now_pid n
+  pid="${snap%%|*}"; ids="${snap#*|}"
+  [ -n "$pid" ] && [ -n "${ids// /}" ] || { echo 0; return 0; }
+  now_pid=$(pgrep -o -x "Google Chrome" 2>/dev/null | head -1)
+  if [ "$now_pid" != "$pid" ]; then
+    # stderr: stdout carries the count back to the caller's $(...)
+    log "크롬 재시작 감지(pid $pid -> ${now_pid:-없음}) - 새 탭 정리 건너뜀" >&2
+    echo 0; return 0
+  fi
+  # shellcheck disable=SC2086
+  n=$(osascript -e "$AS_CLOSE_NEW_TABS" "Google Chrome" 0 $ids 2>/dev/null) || n=0
+  echo "${n:-0}"
+}
+
 # macOS has no coreutils `timeout`. perl's alarm survives exec, so the claude process
 # itself gets SIGALRM at the deadline - no watchdog subshell, no orphaned sleep.
 # ${EXTRA_ARGS[@]+...}: an empty array is "unbound" under `set -u` in bash 3.2.
@@ -333,10 +408,13 @@ main() {
   임시 파일(이슈 JSON 등)은 $day_dir 아래에만 쓴다."
 
     log "run $run_id 시작: $slot (model=$MODEL, $why)"
+    snap=$(snapshot_tabs)
     run_claude "$prompt" "$logf"
     rc=$?
     res=$("${VQ[@]}" runner finish --run-id "$run_id" --log "$logf" --exit-code "$rc")
     log "run $run_id 종료(rc=$rc): $res"
+    fresh=$(close_new_tabs "$snap")
+    [ -n "$fresh" ] && [ "$fresh" != "0" ] && log "회차 새 탭 ${fresh}개 닫음"
     closed=$(close_slot_tabs "$slot")
     [ -n "$closed" ] && [ "$closed" != "0" ] && log "탭 ${closed}개 닫음"
     blank=$(close_blank_tabs)

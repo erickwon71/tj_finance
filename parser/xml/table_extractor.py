@@ -1390,6 +1390,51 @@ def parse_header_columns(
     return _columns_from_grid(grid, allow_duplicate_subtype=allow_duplicate_subtype)
 
 
+# R407 switch: a table whose header grid expands each period over COLSPAN=s columns while every data row prints ONE cell per
+# period (the cell itself spans s columns) has its header positions folded back to one per period. Without it the header
+# positions run 0..k*s-1 and the data cells (positions 0..k-1) are read against the wrong periods (젠큐릭스 20151102000405:
+# `2012년|2013년|2014년` each COLSPAN=2, data cells COLSPAN=2 -> the 2014 value was read as 2013's).
+_R407_FOLD_SPANNED_HEADER = True
+
+
+def fold_spanned_header_columns(
+    table: etree._Element, columns: Optional[list[HeaderColumn]],
+) -> Optional[list[HeaderColumn]]:
+    """R407 - fold a COLSPAN=s expanded header back to one column per spanned period when every amount cell of the
+    data rows has COLSPAN=s. Anything else (mixed spans, no span, notes columns, differing period groups) is returned
+    unchanged."""
+    if not _R407_FOLD_SPANNED_HEADER or not columns or any(c.is_note for c in columns):
+        return columns
+    tbody = table.find("TBODY")
+    if tbody is None:
+        return columns
+    pattern = None
+    seen = 0
+    for tr in tbody.findall("TR"):
+        tds = tr.findall("TD")
+        if len(tds) < 2 or not "".join("".join(td.itertext()) for td in tds).strip():
+            continue                       # blank spacer rows carry no cells to compare
+        pat = tuple(int((td.get("COLSPAN") or "1").strip() or "1") for td in tds[1:])
+        if pattern is None:
+            pattern = pat
+        elif pat != pattern:
+            return columns
+        seen += 1
+    if seen < 3 or pattern is None or max(pattern) < 2 or len(columns) != sum(pattern):
+        return columns
+    folded: list[HeaderColumn] = []
+    at = 0
+    for i, s_ in enumerate(pattern):
+        grp = columns[at:at + s_]
+        at += s_
+        if len({(g.period_key, g.period_rank, g.subtype) for g in grp}) != 1:
+            return columns
+        g = grp[0]
+        folded.append(HeaderColumn(position=i, period_key=g.period_key, period_rank=g.period_rank,
+                                   subtype=g.subtype, is_note=False))
+    return folded
+
+
 # ★R115(2026-09-14, 형지I&C 20160516001490·드림시큐리티 20160511001294 실측, 표 헤더
 # 정교화 지시로 발견) — 분기/반기 보고서의 IS 표가 자사 분기 열("제41기 1분기" 3개월/누적)
 # 뒤에 **참고용 연간 총액 열**("제40기"·"제39기", 분기/반기 접미사 없는 순수 연도서수)을

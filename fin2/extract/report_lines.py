@@ -40,7 +40,7 @@ from parser.xml.table_extractor import (
     extract_rows, _join_split_leading_digit_by_row_sum, _split_label_amounts, _get_cells, _NUMBER_PATTERN, expand_table_grid,
     RowData, _header_rule_name, _is_fs_title_row, _detect_indent, _first_cell_indent,
     _table_has_comma_note_column, _table_has_note_header,
-    parse_header_columns, select_by_header_columns, drop_mismatched_granularity_columns,
+    parse_header_columns, fold_spanned_header_columns, select_by_header_columns, drop_mismatched_granularity_columns,
     update_dual_closing_runs, resolve_collapsed_period_span, resolve_truncated_period_header,
     HeaderColumn, _repair_dot_grouped_cells, apply_source_typo_fixes,
     unresolved_dot_cell_indices,
@@ -1434,7 +1434,8 @@ def _emit_section_lines(
         header_cols = parse_header_columns(
             table, allow_duplicate_subtype=(report_fiscal_year >= _DUPLICATE_SUBTYPE_MIN_FY),
         ) if statement in ("BS", "IS", "CF") else None
-        # R118 — 예외목록(rcept×statement×basis)에 있는 필링만 중복 라벨 열의 rank를
+        header_cols = fold_spanned_header_columns(table, header_cols)   # R407
+        # R118 —예외목록(rcept×statement×basis)에 있는 필링만 중복 라벨 열의 rank를
         # 교정한다(원문 자체의 헤더 오타, 위 함수 docstring 근거). R115 필터보다 먼저
         # 적용해야 그 필터가 교정된 rank 기준으로 안전하게 동작한다.
         header_cols = _apply_duplicate_period_label_fix(header_cols, rcept_no, statement, basis)

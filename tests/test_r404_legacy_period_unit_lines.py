@@ -76,3 +76,10 @@ def test_r405_prose_after_the_tag_is_still_refused():
 def test_r405_switch_off(monkeypatch):
     monkeypatch.setattr(S, "_R405_STANDARD_SUFFIX", False)
     assert S.classify_legacy_statement_heading("가. 연결재무상태표(K-IFRS)", True) is None
+
+
+# ---- R410 - period line that closes a parenthesised date range ------------------------------------------
+def test_r410_period_line_with_closing_paren():
+    assert _is_period_or_unit_line("제 16기 (당) 반기 (2014년 01월 01일부터 2014년 06월 30일 까지)")
+    assert _is_period_or_unit_line("제 15기 (2013년 01월 01일부터 2013년 12월 31일 까지)")
+    assert not _is_period_or_unit_line("제 16기 (당) 반기 (2014년 매출은 증가했습니다)")

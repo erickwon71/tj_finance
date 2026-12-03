@@ -651,6 +651,13 @@ _R404_PERIOD_UNIT_LINE_NO_AGE = True
 _R404_MAX_FREE_LINES = 6
 _R404_PERIOD_UNIT_LINE_RE = re.compile(
     r"(?:제\d+(?:\([^)]*\))?기.{0,40}?(?:현재|까지)|[(（]단위[:：]?[^)）]{0,20}[)）])")
+# R410 switch: the period line may close a parenthesised range (`제 16기 (당) 반기 (2014년 01월 01일부터 2014년 06월 30일
+# 까지)`); the closing paren after `까지` made the fullmatch fail, so 4 such lines + unit line aged the heading out
+# (Dynamic Design 20140828000793 and 3 amendments: consolidated/separate IS, SCE, CF all unloaded).
+_R410_PERIOD_LINE_CLOSING_PAREN = True
+if _R410_PERIOD_LINE_CLOSING_PAREN:
+    _R404_PERIOD_UNIT_LINE_RE = re.compile(
+        r"(?:제\d+(?:\([^)]*\))?기.{0,40}?(?:현재|까지)[)）]?|[(（]단위[:：]?[^)）]{0,20}[)）])")
 
 
 def _is_period_or_unit_line(text_: str) -> bool:

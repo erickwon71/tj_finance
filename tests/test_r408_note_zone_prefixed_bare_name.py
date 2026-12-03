@@ -43,3 +43,27 @@ def test_switch_off_restores_old_behaviour(monkeypatch):
     monkeypatch.setattr(T, "_R403_BARE_STATEMENT_NAMES", frozenset(
         {"재무상태표", "대차대조표", "포괄손익계산서", "손익계산서", "현금흐름표", "자본변동표"}))
     assert len(_run().get("CF_C", [])) == 2
+
+
+# ---- R409: parenthesised note number in front of a bare statement name -------------------------------
+DOC409 = f"""<DOCUMENT><BODY><SECTION-1><TITLE>XI. 재무제표 등</TITLE>
+<P><SPAN>현 금 흐 름 표 제 15 기 2014. 01. 01 부터 2014. 03. 31 까지 (단위 : 원)</SPAN></P>
+{_table("영업활동현금흐름", "1,111,111,111")}
+<P><SPAN>나. 재무제표에 대한 주석</SPAN></P>
+<P><SPAN>(23) 현금흐름표</SPAN></P>
+<P>(24) 공정가치</P>
+{_table("현금및현금성자산", "535,852,805")}
+</SECTION-1></BODY></DOCUMENT>"""
+
+
+def _run409():
+    return _detect_legacy_body_statement_tables(etree.fromstring(DOC409.encode()), "A", include_sce=True)
+
+
+def test_numbered_bare_name_in_notes_is_not_a_title():
+    assert len(_run409().get("CF_S", [])) == 1
+
+
+def test_r409_switch_off_restores_old_behaviour(monkeypatch):
+    monkeypatch.setattr(T, "_R409_NOTE_ZONE_NUMBERED_BARE_NAME", False)
+    assert len(_run409().get("CF_S", [])) == 2

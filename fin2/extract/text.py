@@ -677,6 +677,12 @@ _R408_NOTE_ZONE_PREFIXED_BARE_NAME = True
 if _R408_NOTE_ZONE_PREFIXED_BARE_NAME:
     _R403_BARE_STATEMENT_NAMES = _R403_BARE_STATEMENT_NAMES | frozenset(
         _p + _n for _p in ("연결", "별도") for _n in _R403_BARE_STATEMENT_NAMES)
+# R409 switch: the R403-b rule also covers a bare statement name that carries a parenthesised note number
+# ('(22) 현금흐름표', '(1) 재무상태표'). Entels 20140529000153 note (22)/(23) '현금흐름표' re-opened a separate CF
+# and read the financial-asset tables after it (#573239-#573244); Segwoo Global 20140529000642 note 12 '(1) 재무상태표'
+# read the equity-method summary table as a second separate BS (#573223).
+_R409_NOTE_ZONE_NUMBERED_BARE_NAME = True
+_R409_PAREN_NUMBER_RE = re.compile(r"^[(（]\d{1,3}[)）]")
 _R399_PAREN_NUM_SUMMARY_RE = re.compile(r"^[(（]\d{1,2}[)）]요약")
 
 
@@ -860,6 +866,9 @@ def _detect_legacy_body_statement_tables(root, fin_type: str,
         if (head is not None and _R403_NOTE_ZONE_BARE_NAME and in_note_zone and tag != "TABLE"
                 and re.sub(r"\s+", "", text_) in _R403_BARE_STATEMENT_NAMES):
             head = None                       # R403-b - a bare statement name inside the notes is a note sub-title
+        if (head is not None and _R409_NOTE_ZONE_NUMBERED_BARE_NAME and in_note_zone and tag != "TABLE"
+                and _R409_PAREN_NUMBER_RE.sub("", re.sub(r"\s+", "", text_), count=1) in _R403_BARE_STATEMENT_NAMES):
+            head = None                       # R409 - '(22) 현금흐름표' / '(1) 재무상태표' inside the notes is a numbered note sub-title
         if head is not None:
             in_note_zone = False if not _LEGACY_NUM_HEAD_RE.match(re.sub(r'\s+', '', text_)) else in_note_zone
             pending = head

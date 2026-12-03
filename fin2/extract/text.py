@@ -669,6 +669,14 @@ _R399_NOTE_ZONE_SUMMARY_HEADING = True   # R399 switch: '(1) 요약재무상태�
 _R403_NOTE_ZONE_BARE_NAME = True
 _R403_BARE_STATEMENT_NAMES = frozenset({
     "재무상태표", "대차대조표", "포괄손익계산서", "손익계산서", "현금흐름표", "자본변동표"})
+# R408 switch: the same note-zone rule also covers the 연결/별도-prefixed bare names. A note sentence such as
+# '(1) 현금및현금성자산은 연결재무상태표와 연결현금흐름표상의 금액이 일치...' is split over SPANs, and each SPAN
+# ('연결재무상태표', '연결현금흐름표') was read as a statement title: Jindo 20141128001083 note 28's adjustment
+# table became a second consolidated CF table (#573224).
+_R408_NOTE_ZONE_PREFIXED_BARE_NAME = True
+if _R408_NOTE_ZONE_PREFIXED_BARE_NAME:
+    _R403_BARE_STATEMENT_NAMES = _R403_BARE_STATEMENT_NAMES | frozenset(
+        _p + _n for _p in ("연결", "별도") for _n in _R403_BARE_STATEMENT_NAMES)
 _R399_PAREN_NUM_SUMMARY_RE = re.compile(r"^[(（]\d{1,2}[)）]요약")
 
 

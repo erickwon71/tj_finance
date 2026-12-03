@@ -643,6 +643,21 @@ def _detect_body_statement_tables(root, fin_type: str,
 # (`scripts/verify_legacy_detector.py`). 관측 최대의 2배를 상한으로 둔다.
 _LEGACY_PENDING_SPAN = 4
 
+# R404 switch: a statement title followed by one printed line per column period (`제 15 기 2014. 06. 30 현재`,
+# `제 14 기 2013. 12. 31 현재`, `제 13 기 ...`) and a unit line (`(단위 : 원)`) before the table is 5 elements away
+# (Biosolution 20140814000256 etc.: 3 period lines + unit + table > `_LEGACY_PENDING_SPAN`), so the whole table
+# was dropped. Such printed period/unit lines carry no table, so they do not age the pending heading.
+_R404_PERIOD_UNIT_LINE_NO_AGE = True
+_R404_MAX_FREE_LINES = 6
+_R404_PERIOD_UNIT_LINE_RE = re.compile(
+    r"(?:제\d+(?:\([^)]*\))?기.{0,40}?(?:현재|까지)|[(（]단위[:：]?[^)）]{0,20}[)）])")
+
+
+def _is_period_or_unit_line(text_: str) -> bool:
+    """True when the whole element is only a period marker (`제 15 기 2014. 06. 30 현재`) or a unit line."""
+    t = re.sub(r"\s+", "", text_)
+    return len(t) <= 70 and _R404_PERIOD_UNIT_LINE_RE.fullmatch(t) is not None
+
 
 _LEGACY_NUM_HEAD_RE = re.compile(r"^\d{1,2}[.．)）]")
 
@@ -739,6 +754,7 @@ def _detect_legacy_body_statement_tables(root, fin_type: str,
     pending: tuple[str, str] | None = None   # (basis, stmt) — 데이터표를 기다리는 헤딩
     pending_unit: int | None = None
     pending_age = 0
+    pending_free = 0                          # R404 - period/unit lines seen since the pending heading
     pending_el = None                         # R396 - element that set the pending heading
     pending_fs_etc = False                   # R383 - pending came from a bare '2. 재무제표 등' heading
     in_note_zone = False                     # R386 - between a notes marker and the next un-numbered statement heading
@@ -756,7 +772,10 @@ def _detect_legacy_body_statement_tables(root, fin_type: str,
         # 없으므로 "헤딩에서 멀어졌다"는 신호가 아니다 — 내용 있는 형제(TABLE 포함)만
         # 센다. 기존 실측 분포("1칸 571건·2칸 48건")는 대부분 빈 형제가 거의 없는
         # 문서라 이 변경으로 달라지지 않는다(전수 회귀 테스트로 확인).
-        if (pending is not None and (text_ or tag == "TABLE")
+        if (pending is not None and _R404_PERIOD_UNIT_LINE_NO_AGE and tag != "TABLE" and text_
+                and pending_free < _R404_MAX_FREE_LINES and _is_period_or_unit_line(text_)):
+            pending_free += 1                 # R404 - a printed period / unit line between title and table does not age the heading
+        elif (pending is not None and (text_ or tag == "TABLE")
                 and not (_R396_HEADING_CHILDREN_FREE and pending_el is not None and tag != "TABLE"
                          and any(a is pending_el for a in el.iterancestors()))):
             pending_age += 1
@@ -838,6 +857,7 @@ def _detect_legacy_body_statement_tables(root, fin_type: str,
             pending = head
             pending_el = el
             pending_age = 0
+            pending_free = 0
             pending_fs_etc = False
             # 헤딩이 표(제목표)면 그 표가 단위를 들고 있을 수 있다(A형 '… (단위 : 원)').
             pending_unit = declared_unit(el) if tag == "TABLE" else None

@@ -600,6 +600,11 @@ _LEGACY_NUM_DOT_PREFIX = re.compile(r"^\d{1,2}[.．]")
 # R388 - a bank prints its statements twice, '(은행)' account and '(신탁)' trust account; the bank-account
 # suffix is part of the title, the trust one is still refused.
 _LEGACY_BANK_SUFFIX = re.compile(r"^[(（]은행[)）]")
+# R405 switch: an accounting-standard tag right after the statement name (`가. 연결재무상태표(K-IFRS)`,
+# Sangsangin Securities 20141201000438 / 20140829002091 / 20140923000307 / 20140530001319: every title was refused
+# and the whole filing was never loaded). Only the name + tag counts; anything else after the tag is still refused.
+_R405_STANDARD_SUFFIX = True
+_R405_STANDARD_SUFFIX_RE = re.compile(r"^[(（](?:K-?IFRS|IFRS|한국채택국제회계기준|일반기업회계기준)[)）]", re.IGNORECASE)
 # 본문 face 가 아닌 것(첫 45자 기준). '주석' 은 여기서도 배제한다.
 # ★C-1(2026-09-05, 실측 — 삼성증권 20140515001582) — "요약"이 재무제표명 바로 앞
 # 수식어로만 쓰이면(증권/보험 분기보고서 관행: "요약분기연결재무상태표"가 완전한 본문표,
@@ -722,6 +727,10 @@ def _classify_legacy_heading_core(
         bank = _LEGACY_BANK_SUFFIX.match(rest)             # R388
         if bank:
             rest = rest[bank.end():]
+    if rest and _R405_STANDARD_SUFFIX:
+        std = _R405_STANDARD_SUFFIX_RE.match(rest)          # R405
+        if std:
+            rest = rest[std.end():]
     if rest:
         if bare_only:
             return None

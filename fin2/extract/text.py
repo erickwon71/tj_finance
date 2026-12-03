@@ -1381,6 +1381,11 @@ _SCE_COLUMN_LABELS_BASE = (r"자본금|자본잉여금|이익잉여금|자본조
                            r"|기타불입자본|기타자본구성요소")
 _SCE_COLUMN_LABELS_RE = re.compile(_SCE_COLUMN_LABELS_BASE)
 _SCE_COLUMN_LABELS_RE_R275 = re.compile(_SCE_COLUMN_LABELS_BASE + r"|보통주납입자본|기타자본항목")
+# R406 switch: the bare column name '기타자본' (위지트 20150331000399: 자본금/자본잉여금/기타자본/이익준비금/자본 합계) counts too;
+# only 2 names matched, so the SCE got no positive evidence and the appropriation guard dropped the whole table.
+# '기타자본구성요소'/'기타자본항목' stay one match each (they come first in the alternation).
+_R406_BARE_OTHER_CAPITAL_COLUMN = True
+_SCE_COLUMN_LABELS_RE_R406 = re.compile(_SCE_COLUMN_LABELS_BASE + r"|보통주납입자본|기타자본항목|기타자본")
 
 
 def _looks_like_equity_changes_header(tbl) -> bool:
@@ -1426,6 +1431,8 @@ def _looks_like_equity_changes_header(tbl) -> bool:
         cells += _get_cells(r)
     joined = re.sub(r"\s+", "", "".join(cells))
     labels_re = _SCE_COLUMN_LABELS_RE_R275 if _R275_MORE_SCE_COLUMN_NAMES else _SCE_COLUMN_LABELS_RE
+    if _R406_BARE_OTHER_CAPITAL_COLUMN and _R275_MORE_SCE_COLUMN_NAMES:
+        labels_re = _SCE_COLUMN_LABELS_RE_R406
     return len(labels_re.findall(joined)) >= 3
 
 

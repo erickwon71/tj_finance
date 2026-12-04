@@ -53,7 +53,17 @@ def is_accounting_policy_title(section_path: str | None) -> bool:
 # path like '당기말장부금액>전기말장부금액' still ranks by its first period word.
 _HEADER_WORD = r"(?:장부|금액|잔액|합계|누적|3개월|취득|공정|기말|기초|손익)"
 _CUR_SEG = re.compile(r"^(?:당기|당분기|당반기|금기)(?:(?:말|초)|(?![가-힣])|(?=" + _HEADER_WORD + "))")
-_PRIOR_SEG = re.compile(r"^(?:전기|전분기|전반기|직전기)(?:(?:말|초)|(?![가-힣])|(?=" + _HEADER_WORD + "))")
+# R411-b (2026-12-05): a prior-period word also counts when it is glued to the word that names what the
+# column holds ('전기누계', '전기순이익', '전기 반기', '전기중간기간') and for the one before the prior
+# period ('전전기', '전전기말'). Measured on the loaded notes: ~70k rows of those were left. NOT prior:
+# '전기이월' (carried forward), '전기통신설비', '전기전자', '전기공사', '전기차', '전기요금',
+# '전기오류수정' (an adjustment line), '전기확정', '전기조정' - the word after 전기 decides.
+_PRIOR_EXTRA = r"반기|누계|중간기간|순손익|순이익|포괄손익|총포괄손익|요약재무|지분법평가|처분확정|및전[기분반]"
+_PRIOR_EXTRA_Q = r"매출액|매출|인식액"   # only the quarter / half-year words are unambiguous with these
+_SUFFIX = r"(?:(?:말|초)|(?![가-힣])|(?=" + _HEADER_WORD + "))"
+_PRIOR_SEG = re.compile(
+    r"^(?:(?:전전?기|직전기)(?:" + _SUFFIX + r"|(?=" + _PRIOR_EXTRA + r"))"
+    r"|전전?(?:분기|반기)(?:" + _SUFFIX + r"|(?=" + _PRIOR_EXTRA + "|" + _PRIOR_EXTRA_Q + r")))")
 
 
 def period_rank(col_label: str | None):

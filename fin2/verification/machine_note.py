@@ -292,16 +292,26 @@ def _blank_label_flags(tb, grid_filled) -> list:
     return out
 
 
+_MN32_MAX_HEADER_ROWS = 6
+
+
+def _is_data_amount(cell: str) -> bool:
+    """A cell that makes its row a data row (mn32): a readable amount of at least MIN_AMOUNT that is no bare year.
+    ('2018\n.6.30', '2018.6.30' in a header row must not end the header.)"""
+    v = _read_source_cell(cell)
+    return v is not None and abs(v) >= MIN_AMOUNT and not _is_year(abs(v))
+
+
 def _prior_columns(grid) -> set:
     """Column positions whose header path names the prior period (mn32 / R411). Header rows = the rows
     before the first row that prints an amount; with no such row nothing is dropped (errs toward
     'missing', never toward hiding a cell)."""
     if not _MN32_DROP_PRIOR_COLUMNS or not grid:
         return set()
-    from parser.common.note_periods import period_rank_from_label
+    from fin2.extract.note_scope import period_rank
     head = []
-    for row in grid:
-        if any(mc.parse_amount(c) not in (None, mc._EMPTY) for c in row[1:]):
+    for row in grid[:_MN32_MAX_HEADER_ROWS]:
+        if any(_is_data_amount(c) for c in row[1:]):
             break
         head.append(row)
     if not head:
@@ -310,7 +320,7 @@ def _prior_columns(grid) -> set:
     out = set()
     for col in range(width):
         path = ">".join(r[col] for r in head if col < len(r) and r[col])
-        if period_rank_from_label(path) == 1:
+        if period_rank(path) == 1:
             out.add(col)
     return out
 

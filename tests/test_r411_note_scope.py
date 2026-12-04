@@ -19,7 +19,9 @@ def _l(col_label=None, section_path=None, statement="note", basis="consolidated"
     ("전기", True), ("전 기 말", True), ("(단위: 천원)>전분기", True), ("전반기>누적", True),
     ("전 기 말>장 부 금 액>금융자산", True),
     ("당기", False), ("당분기>누적", False), ("당기>전기대비", False),
-    ("전기요금", False), ("유형자산>건물", False), ("합계", False), (None, False), ("", False),
+    ("전기요금", False), ("전기말장부금액", True), ("(단위:천원)>전기말장부금액><시장성 없는 주식>", True),
+    ("전 기장부 금액", True), ("당분기말장부금액>전기말장부금액", False), ("당기말장부금액", False),
+    ("전기료", False), ("전기차", False), ("유형자산>건물", False), ("합계", False), (None, False), ("", False),
 ])
 def test_prior_period_label(label, prior):
     assert ns.is_prior_period_label(label) is prior

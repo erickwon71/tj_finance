@@ -1,0 +1,91 @@
+"""R411 - notes load the current period only and skip accounting-policy notes."""
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+import fin2.extract.note_scope as ns
+from fin2.extract.fx_amounts import ReportLineList
+
+RAW = Path(__file__).resolve().parent.parent / "raw_report" / "KOSPI"
+
+
+def _l(col_label=None, section_path=None, statement="note", basis="consolidated", seq=1, col=0):
+    return SimpleNamespace(statement=statement, col_label=col_label, section_path=section_path,
+                           basis=basis, table_seq=seq, col_index=col)
+
+
+@pytest.mark.parametrize("label,prior", [
+    ("전기", True), ("전 기 말", True), ("(단위: 천원)>전분기", True), ("전반기>누적", True),
+    ("전 기 말>장 부 금 액>금융자산", True),
+    ("당기", False), ("당분기>누적", False), ("당기>전기대비", False),
+    ("전기요금", False), ("유형자산>건물", False), ("합계", False), (None, False), ("", False),
+])
+def test_prior_period_label(label, prior):
+    assert ns.is_prior_period_label(label) is prior
+
+
+@pytest.mark.parametrize("title,policy", [
+    ("2. 중요한 회계정책", True), ("2. 중요한 회계정책 : 2.1 재무제표 작성기준", True),
+    ("2. 회계정책의 변경", True), ("2. 재무제표 작성기준 및 중요한 회계정책", True),
+    ("3. 유의적인 회계정책", True), ("3. 중요한 회계처리방침", True),
+    ("2. 연결재무제표 작성기준 및 중요한 회계정책", True),
+    ("1. 일반사항", False), ("3. 중요한 회계추정 및 가정", False),
+    ("12. 유형자산", False), ("30. 비용의 성격별 분류", False),
+    ("5. 공정가치의 결정 : 연결실체가 정한 회계정책 및 공시사항에", False),
+    ("5. 재무제표 주석", False), (None, False), ("", False),
+])
+def test_policy_title(title, policy):
+    assert ns.is_accounting_policy_title(title) is policy
+
+
+def test_filter_keeps_body_and_untitled_notes():
+    body = _l("전기", statement="BS")
+    untitled = _l("합계", section_path=None)
+    prior = _l("전기말", "12. 유형자산")
+    cur = _l("당기말", "12. 유형자산")
+    pol = _l("합계", "2. 중요한 회계정책")
+    assert ns.filter_note_lines([body, untitled, prior, cur, pol]) == [body, untitled, cur]
+
+
+def test_scope_extracted_lines_cuts_fx_with_its_column_and_table():
+    lines = ReportLineList([
+        _l("당기", "5. 외화", seq=1, col=0), _l("전기", "5. 외화", seq=1, col=1),
+        _l("합계", "2. 중요한 회계정책", seq=2, col=0), _l("당기", "6. 차입금", seq=3, col=0),
+    ])
+    lines.note_fx.extend([
+        SimpleNamespace(basis="consolidated", table_seq=1, col_index=0),     # current: kept
+        SimpleNamespace(basis="consolidated", table_seq=1, col_index=1),     # prior column: cut
+        SimpleNamespace(basis="consolidated", table_seq=2, col_index=0),     # policy table: cut
+        SimpleNamespace(basis="consolidated", table_seq=3, col_index=0),     # kept
+    ])
+    assert ns.scope_extracted_lines(lines) == 2
+    assert [(l.table_seq, l.col_index) for l in lines] == [(1, 0), (3, 0)]
+    assert [(f.table_seq, f.col_index) for f in lines.note_fx] == [(1, 0), (3, 0)]
+    assert isinstance(lines, ReportLineList)
+
+
+def test_switch_off_keeps_everything(monkeypatch):
+    monkeypatch.setattr(ns, "_R411_NOTE_SCOPE", False)
+    lines = ReportLineList([_l("전기", "2. 중요한 회계정책")])
+    assert ns.scope_extracted_lines(lines) == 0 and len(lines) == 1
+    assert ns.filter_note_lines(lines) == list(lines)
+
+
+def test_real_filing_no_prior_column_left_and_body_unchanged(monkeypatch):
+    from fin2.extract.report_lines import extract_report_lines
+    hits = list(RAW.glob("00100939_*/annual/2024/20250318001036.xml"))   # glob: folder name NFC/NFD safe
+    if not hits:
+        pytest.skip("raw report not available")
+    f = hits[0]
+    kw = dict(rcept_no="20250318001036", corp_code="00100939", report_fiscal_year=2024,
+              report_fiscal_period="FY", include_notes=True)
+    on = extract_report_lines(f, **kw)
+    monkeypatch.setattr(ns, "_R411_NOTE_SCOPE", False)
+    off = extract_report_lines(f, **kw)
+    body = lambda ls: [(l.statement, l.basis, l.label_raw, l.col_index, l.value_won) for l in ls if l.statement != "note"]
+    assert body(on) == body(off)
+    n_on = sum(l.statement == "note" for l in on)
+    n_off = sum(l.statement == "note" for l in off)
+    assert 0 < n_on < n_off
+    assert not any(l.statement == "note" and ns.is_prior_period_label(l.col_label) for l in on)

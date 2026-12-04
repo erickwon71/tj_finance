@@ -100,7 +100,13 @@ from fin2.verification import machine_compare as mc
 #      reported their cells as missing again and again.
 #  (b) a missing cell whose amount AND row label are both printed in another table of the same basis is a
 #      table paired differently, not a missing amount (generic total labels excluded).
-TOOL_VERSION = "mn31"
+# mn32 (2026-12-04, R411): the loader no longer stores prior-period columns of the notes (a column whose header
+# names 전기/전분기/전반기, read by `note_periods.period_rank_from_label`) or accounting-policy notes. The source
+# side drops the cells of such a column too (header rows = the rows before the first amount row, joined by '>'
+# per column like the loader's col_label); a policy-note table has no stored counterpart and is only counted
+# (`unmatched_source_tables`), so it needs no rule here.
+TOOL_VERSION = "mn32"
+_MN32_DROP_PRIOR_COLUMNS = True
 _BARE_YEAR = re.compile(r"^(19|20)\d\d$")
 
 MIN_AMOUNT = 1000                 # |printed| below this is not compared (see mn2)
@@ -286,6 +292,29 @@ def _blank_label_flags(tb, grid_filled) -> list:
     return out
 
 
+def _prior_columns(grid) -> set:
+    """Column positions whose header path names the prior period (mn32 / R411). Header rows = the rows
+    before the first row that prints an amount; with no such row nothing is dropped (errs toward
+    'missing', never toward hiding a cell)."""
+    if not _MN32_DROP_PRIOR_COLUMNS or not grid:
+        return set()
+    from parser.common.note_periods import period_rank_from_label
+    head = []
+    for row in grid:
+        if any(mc.parse_amount(c) not in (None, mc._EMPTY) for c in row[1:]):
+            break
+        head.append(row)
+    if not head:
+        return set()
+    width = max(len(r) for r in head)
+    out = set()
+    for col in range(width):
+        path = ">".join(r[col] for r in head if col < len(r) and r[col])
+        if period_rank_from_label(path) == 1:
+            out.add(col)
+    return out
+
+
 def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
     root = mb.parse_source_root(path)
     els = list(root.iter("table"))              # keep the element proxies alive: id() stays stable
@@ -310,6 +339,7 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
             # cells filled in (an inherited label cell is a label: R166 loads the row). Row-aligned flags.
             grid_filled = mb._own_grid(tb, clean=_clean, copies=True)
             blank_flags = _blank_label_flags(tb, grid_filled)
+            prior_cols = _prior_columns(grid_filled)         # mn32
             for copies, target in ((False, st.amounts), (True, st.alt_amounts)):
                 grid = mb._own_grid(tb, clean=_clean, copies=copies)
                 flags_ok = len(grid) == len(blank_flags)
@@ -335,6 +365,8 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
                     if stacked:
                         for lab_line, items in stacked:
                             for col, line in items:
+                                if col in prior_cols:
+                                    continue
                                 v = _read_source_cell(line)
                                 if v is None or abs(v) < MIN_AMOUNT or _PER_SHARE.search(lab_line):
                                     continue
@@ -342,7 +374,7 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
                         continue
                     row_digits = {re.sub(r"\D", "", c) for c in row if c and "." not in c and _read_source_cell(c) is not None}
                     for col, cell in enumerate(row):
-                        if not cell or cell == label:
+                        if not cell or cell == label or col in prior_cols:
                             continue
                         v = _read_source_cell(cell)
                         if _MN30_DOT_GROUPED_FIRST and v is not None and "." in cell:

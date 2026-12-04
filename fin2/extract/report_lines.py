@@ -270,6 +270,7 @@ from parser.xml.section_detector import (
     SEC_CONSOL_NOTE, SEC_SEP_NOTE, table_direct_rows,
 )
 from fin2.extract.other_entity_tables import drop_other_entity_tables
+from fin2.extract.note_scope import note_line_excluded, scope_extracted_lines
 from fin2.extract.text import (
     _SECTION_META, _detect_fin_type, _detect_body_statement_tables,
     _interim_cumulative_cols, _adecimal_from_unit, _synth_acontext,
@@ -2728,6 +2729,10 @@ def extract_report_lines(
             report_fiscal_year=report_fiscal_year, report_fiscal_period=report_fiscal_period,
             emit_fx=lines.note_fx.append,
         )
+        # R411: current-period cells and non-policy notes only (reading scope, no value change)
+        n_scoped = scope_extracted_lines(lines)
+        if n_scoped:
+            logger.debug(f"[report_lines] R411 note scope: {n_scoped} rows not loaded ({rcept_no})")
 
     # 버그#2(dividends_paid 부호) 수정 — 원문에 이미 있는 인라인 XBRL(Track A) 사실로
     # CF 텍스트추출 부호를 보정. docs/plans/gate_b_bug2_xbrl_inline_overlay_design_2026-08-13.md.
@@ -2984,7 +2989,7 @@ def store_report_tables(session, rcept_no: str, lines: list[ReportLineRow],
         where.append(ReportTable.statement == "note")
     session.execute(delete(ReportTable).where(*where))
     stored = [l for l in lines
-              if (scope != "body" and l.statement == "note")
+              if (scope != "body" and l.statement == "note" and not note_line_excluded(l))   # R411
               or (scope != "note" and l.statement != "note" and _is_loadable(l))]
     if not stored:
         return 0
@@ -3072,7 +3077,7 @@ def store_note_lines(session, rcept_no: str, lines: list[ReportLineRow]) -> int:
     본문과 동일 원칙 — 값판단 없음. mixed lines 를 넘겨도 note 만 걸러 적재한다."""
     from sqlalchemy import text as _text
 
-    notes = [l for l in lines if l.statement == "note"]
+    notes = [l for l in lines if l.statement == "note" and not note_line_excluded(l)]   # R411
     session.execute(_text("DELETE FROM note_lines WHERE rcept_no = :r"), {"r": rcept_no})
     store_note_fx_amounts(session, rcept_no, getattr(lines, "note_fx", None))
     if not notes:

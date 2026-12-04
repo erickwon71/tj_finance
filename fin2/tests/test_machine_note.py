@@ -22,6 +22,16 @@ XML = """<?xml version="1.0" encoding="utf-8"?>
 </BODY></DOCUMENT>"""
 
 
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _mn32_off(monkeypatch):
+    """The fixtures below print a 전기 column; the older tests read it, so mn32 (prior columns dropped,
+    R411) is off for them. `test_mn32_*` turns it on."""
+    monkeypatch.setattr(mn, "_MN32_DROP_PRIOR_COLUMNS", False)
+
+
 def _src(tmp_path):
     p = tmp_path / "n.xml"
     p.write_text(XML, encoding="utf-8")
@@ -276,3 +286,12 @@ def test_dot_grouped_source_cell_beside_its_comma_grouped_pair_is_read_as_intege
     tables, _ = mn.load_source_tables(str(p))
     assert 4000 not in tables[0].alt_values
     assert tables[0].alt_values.count(4000000) == 2
+
+
+def test_mn32_prior_period_column_is_not_a_source_amount(tmp_path, monkeypatch):
+    monkeypatch.setattr(mn, "_MN32_DROP_PRIOR_COLUMNS", True)
+    tables, found = _src(tmp_path)
+    (t,) = tables
+    assert t.values == (1200000, 5000)                     # the 전기 column (-900,000) is not loaded (R411)
+    assert t.alt_values == (1200000, 5000, 5000)
+    assert mn.compare([_db([1200000, 5000])], tables, found).verdict == "clean"

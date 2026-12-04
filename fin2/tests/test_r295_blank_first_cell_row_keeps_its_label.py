@@ -23,6 +23,14 @@ XML = """<?xml version="1.0" encoding="utf-8"?>
 </TABLE></SECTION-2></SECTION-1></BODY></DOCUMENT>"""
 
 
+@pytest.fixture(autouse=True)
+def _r411_off(monkeypatch):
+    """These tests are about row labels and read the 전기말 column too; R411 (prior columns not loaded)
+    is switched off for them."""
+    import fin2.extract.note_scope as ns
+    monkeypatch.setattr(ns, "_R411_NOTE_SCOPE", False)
+
+
 def _rows(tmp_path, blank, label="리스부채 합계"):
     p = tmp_path / "n.xml"
     p.write_text(XML.replace("BLANK", blank).replace("LABEL", label), encoding="utf-8")

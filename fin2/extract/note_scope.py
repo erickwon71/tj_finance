@@ -8,8 +8,8 @@ Two exclusions (user decision 2026-12-04, plan docs/plans/note_current_period_on
 1. Prior-period cells. The financial statements already load the current period only
    (`store_report_lines`: col_index == 0). A note column whose header names the prior period
    ('전기', '전기말', '전분기', '전반기' ...) is not stored. The header is read with the same
-   function layer 3 uses (`note_periods.period_rank_from_label`, word-boundary safe: '전기요금' is not
-   the prior period). A column with no period word in its header is kept, so is a table that holds
+   function layer 3 uses (the `note_periods` segment reader; '전기요금' is not the prior period, a line break lost
+   between header words - '전기말장부금액' - still is). A column with no period word in its header is kept, so is a table that holds
    a prior period in a table of its own (sibling tables) - telling those apart needs the table-level
    period judge (plan step "(다)"), which is not built yet.
 2. Notes titled as accounting policy ('중요한 회계정책', '회계정책의 변경', '재무제표 작성기준 및
@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import re
 
-from parser.common.note_periods import period_rank_from_label
+from parser.common.note_periods import _segments
 
 # Switch for the A/B measurement and for tests; the loader never turns it off.
 _R411_NOTE_SCOPE = True
@@ -46,8 +46,28 @@ def is_accounting_policy_title(section_path: str | None) -> bool:
     return bool(_POLICY_HEAD.match(title_head(section_path)))
 
 
+# A header whose line break was dropped glues the period word to the next word ('전기말&cr;장부금액' ->
+# '전기말장부금액', '전 기장부 금액' -> '전기장부금액'). note_periods' word-boundary rule ('전기요금' is not the
+# prior period) rejects those, so this module also accepts: the period word + 말/초 with anything after it, or
+# the period word glued to a header word of the list below. Current-period words get the same reading, so a
+# path like '당기말장부금액>전기말장부금액' still ranks by its first period word.
+_HEADER_WORD = r"(?:장부|금액|잔액|합계|누적|3개월|취득|공정|기말|기초|손익)"
+_CUR_SEG = re.compile(r"^(?:당기|당분기|당반기|금기)(?:(?:말|초)|(?![가-힣])|(?=" + _HEADER_WORD + "))")
+_PRIOR_SEG = re.compile(r"^(?:전기|전분기|전반기|직전기)(?:(?:말|초)|(?![가-힣])|(?=" + _HEADER_WORD + "))")
+
+
+def period_rank(col_label: str | None):
+    """0 = current, 1 = prior, None = no period word (first period word of the '>' path wins)."""
+    for seg in _segments(col_label):
+        if _CUR_SEG.match(seg):
+            return 0
+        if _PRIOR_SEG.match(seg):
+            return 1
+    return None
+
+
 def is_prior_period_label(col_label: str | None) -> bool:
-    return period_rank_from_label(col_label) == 1
+    return period_rank(col_label) == 1
 
 
 def note_line_excluded(line) -> bool:

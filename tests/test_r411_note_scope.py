@@ -91,3 +91,22 @@ def test_real_filing_no_prior_column_left_and_body_unchanged(monkeypatch):
     n_off = sum(l.statement == "note" for l in off)
     assert 0 < n_on < n_off
     assert not any(l.statement == "note" and ns.is_prior_period_label(l.col_label) for l in on)
+
+
+# R411-b (2026-12-05): prior-period words glued to the word naming the column, and 전전기
+@pytest.mark.parametrize("label,prior", [
+    ("전전기", True), ("전전기말", True), ("전전기 장부금액", True),
+    ("(단위:천원)>전기 반기>3개월", True), ("평가충당금>전기누계", True), ("전기중간기간>누적", True),
+    ("전기순손익", True), ("전기순이익", True), ("전반기순손익", True), ("전분기매출액", True),
+    ("전 기 지분법평가>지분법손익", True), ("전기 요약재무정보 (*)>계속영업손익", True),
+    ("전 기 처분확정일 : 2022년 3월 22일", True), ("전기 및 전기말", True), ("전분기 및 전분기말", True),
+    ("전기포괄손익", True),
+    # not a period: the word after 전기 decides
+    ("전기이월", False), ("전기통신설비", False), ("전기전자", False), ("전기공사공제조합", False),
+    ("전기차/ESS>국내", False), ("전기요금", False), ("전기오류수정", False), ("전기확정>1.미래차감할 일시적차이", False),
+    ("전기조정", False), ("전기매출액", False), ("전전기까지의인식총액", False),
+    # the first period word of the path wins: a combined header starting with the current period stays
+    ("당기말 및 전기말", False), ("당반기말 및 전기말", False),
+])
+def test_r411b_prior_period_words(label, prior):
+    assert ns.is_prior_period_label(label) is prior

@@ -2855,7 +2855,11 @@ def extract_report_lines(
 #   · SCE  : 열 = 자본 구성요소(자본금·이익잉여금…), context_fiscal_year=NULL
 #   · note : 열 = 위치(자산분류·만기구간·공정가치수준), context_fiscal_year=NULL
 # 그래서 아래 규칙을 SCE/note 에 적용하면 기간이 아닌 실데이터가 삭제된다(SCE 1,555만 행).
-_PERIOD_AXIS_STATEMENTS = frozenset({"BS", "IS", "CF"})
+# R411-b (2026-12-05): APPR (statement of appropriation of retained earnings) is a current/prior comparison
+# statement like BS/IS/CF: its col_index 1 carries the prior year (context_fiscal_year = report year - 1 on
+# all 395,736 such rows). It joins the current-period-only rule. SCE is a different axis (col_index = equity
+# component), so it stays out.
+_PERIOD_AXIS_STATEMENTS = frozenset({"BS", "IS", "CF", "APPR"})
 
 
 def _is_loadable(line: ReportLineRow) -> bool:

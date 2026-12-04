@@ -94,6 +94,7 @@ def main():
     ap.add_argument("--apply", action="store_true", help="delete (default: dry run)")
     ap.add_argument("--sample-corps", type=int, help="dry run on N random corps and extrapolate")
     ap.add_argument("--max-corps", type=int, help="stop after N corps with something to delete")
+    ap.add_argument("--until-corp", help="only corps with corp_code <= this (to re-clean what an earlier run covered)")
     ap.add_argument("--sleep", type=float, default=0.0, help="seconds between corps")
     a = ap.parse_args()
     if a.apply and a.sample_corps:
@@ -101,6 +102,8 @@ def main():
 
     with get_session() as s:
         corps = [r[0] for r in s.execute(text("SELECT DISTINCT corp_code FROM filings ORDER BY 1")).fetchall()]
+    if a.until_corp:
+        corps = [c for c in corps if c <= a.until_corp]
     n_all = len(corps)
     if a.sample_corps:
         random.seed(1)

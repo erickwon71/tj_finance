@@ -82,7 +82,7 @@ report_lines 외에 주석(`note_lines`, scope `note`)과 사업의 내용(`biz_
 - 모델 러너(2026-12-05, `fin2/verification/scope_review.py`, 프롬프트 `docs/verification/verify_prompt_scope.md`): 모델 몫은 **audit·no_source·error·(DB 표가 있는) no_structure** 필링뿐이다.
   mismatch 발견은 기계가 이슈로 등록한다(`scope register-all`). 명령은 report 와 같고 `--scope biz|note` 를 붙인다:
   `claim`·`show`·`pass`·`skip`·`issue add --json-file`·`done`·`runner start|finish|model|defer`. 러너는 report 슬롯이 없을 때만 biz → note 순으로 집는다(결정: report 우선).
-  scope 슬롯은 항상 full-model 이라 `runner.full_model_hours`(22-8) 안에서만 돈다. 저장되지 않은 표는 대조 대상이 아니다(결정 2026-12-05).
+  scope 슬롯은 항상 full-model 이라 `runner.full_model_hours` 가 설정돼 있으면 그 시간대 안에서만 돈다(2026-12-05 현재 값이 비어 있어 시간 제한 없음). 저장되지 않은 표는 대조 대상이 아니다(결정 2026-12-05).
   `runner_runs.scope` 열이 어느 scope 슬롯의 실행인지 기록한다.
 - 데몬 편입(2026-12-05): `machine_daemon.sh` 가 매 주기 `scope recheck --apply`(biz·note) → 미대조 필링이 있으면 scope 별 기계 패스(`scope run`, `VQ_SCOPE_WORKERS` 기본 3샤드) → `scope register-all --apply` 를 돌리고, 러너 자동기동 판정은 report + scope 대기 슬롯 합계를 쓴다. `scope recheck` 는 `--apply` 가 없으면 미리보기만 한다.
 - 데몬에 넣지 않은 것: `scope repass`(admin 전용, 도구 버전을 올린 뒤 손으로)·`scope retriage`·`scope audit-draw`(기계 패스가 새 필링에는 이미 1% 추첨을 한다).
@@ -127,10 +127,10 @@ rm ~/.claude/notify/STOP_VERIFY
   - 실측: 회당 주간 ≈0.13%p, 5h ≈1.6%p, 평균 4.6분. 근거는 설계 §11.
   **현재값(Pro 요금제, 2026-11-22 사용자가 상향)**: `runner.max_5h_pct`=93(5시간 상한), `runner.reserve_7d_pct`=0, `runner.safety_7d_pct`=10(주간 상한 = 100 − 0 − 10 = 90%), `runner.slots_per_window`=100000(슬롯 수 제한 없앰, 사용률 측정이 실패할 때의 안전장치 역할은 없어짐).
   2026-11-17 에 정했던 보수 값은 8/40/60/10 이었다(`docs/plans/pro_plan_budget_policy_2026-11-17.md`). 아래 시간대·자동기동·turn 제한은 그대로 적용 중이다.
-  - `runner.full_model_hours`=`22-8`: 이 시간대(현지시각, 끝 시각 제외, 자정 넘김 가능) 밖에서는 full-model(sonnet) 슬롯을 실행하지 않는다.
+  - `runner.full_model_hours`(예: `22-8`, 2026-12-05 현재 비어 있음=제한 없음): 설정하면 이 시간대(현지시각, 끝 시각 제외, 자정 넘김 가능) 밖에서는 full-model(sonnet) 슬롯을 실행하지 않는다.
     러너가 점유한 슬롯이 full-model이면 벌점 없이 반납(`vq.py runner defer`)하고 그 슬롯은 건너뛴다(`vq.py claim --exclude`).
     발견확인(haiku) 슬롯이 없으면 시간대가 열릴 때까지 기다린다. 값을 비우면 시간 제한이 없다. 현재 판정: `vq.py runner full-gate`.
-  - 자동 기동(`machine_daemon.sh`)은 `VQ_RUNNER_AUTOSTART_HOURS`(기본 `22-8`) 안에서만, 하루 최대 `VQ_RUNNER_AUTOSTART_MAX_PER_DAY`(기본 2)회.
+  - 자동 기동(`machine_daemon.sh`)은 `VQ_RUNNER_AUTOSTART_HOURS`(2026-12-05 부터 기본 비어 있음=낮에도 기동, 야간만 원하면 `22-8`) 안에서, 하루 최대 `VQ_RUNNER_AUTOSTART_MAX_PER_DAY`(기본 2)회.
   - `VQ_MAX_TURNS` 기본값 120 → 60.
   회차마다 `runner_runs.usage_5h_*`/`usage_7d_*` 에 계정 사용률(%)을 시작·끝으로 남긴다. 다른 세션과 한도를 공유하므로 차이는 상한값이다. 이 값으로 파일럿 후 예산을 정한다.
 - 사용량 한도 메시지가 오면 리셋 시각까지 쉰다. 이 경우 재시도 횟수는 늘지 않는다.

@@ -39,10 +39,11 @@ RUNNER_AUTOSTART="${VQ_RUNNER_AUTOSTART:-1}"
 RUNNER_STOP_FILE="$HOME/.claude/notify/STOP_VERIFY"
 RUNNER_SESSION="${VQ_RUNNER_TMUX_SESSION:-verify_auto}"
 RUNNER_MIN_GAP_S="${VQ_RUNNER_AUTOSTART_MIN_GAP_S:-3600}"     # at most one start per hour
-# At most 2 starts a day (was 6), and only in the night hours below, so the daytime limit stays
-# with the user (Pro plan; docs/plans/pro_plan_budget_policy_2026-11-17.md).
+# At most 2 starts a day (was 6). Since 2026-12-05 (user decision) the runner may also start by day:
+# the quota gate (runner.max_5h_pct / weekly limits) and the stop files are the only brakes. Set
+# VQ_RUNNER_AUTOSTART_HOURS=22-8 to go back to night-only starts (Pro plan; docs/plans/pro_plan_budget_policy_2026-11-17.md).
 RUNNER_MAX_PER_DAY="${VQ_RUNNER_AUTOSTART_MAX_PER_DAY:-2}"
-RUNNER_AUTOSTART_HOURS="${VQ_RUNNER_AUTOSTART_HOURS:-22-8}"   # local START-END, empty = any time
+RUNNER_AUTOSTART_HOURS="${VQ_RUNNER_AUTOSTART_HOURS-}"        # local START-END, empty (default) = any time
 
 log() { printf '%s  %s\n' "$(date '+%m-%d %H:%M:%S')" "$*"; }
 

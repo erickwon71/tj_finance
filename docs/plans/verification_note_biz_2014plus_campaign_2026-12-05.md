@@ -35,7 +35,7 @@ report_lines(참고): 2014 슬롯 6,109(passed 6,066 · blocked 42 · has_issues
 | S2 | 신규 불일치 → `scope register-all --apply`(note 는 기계 오탐 정리 `scope retriage` 먼저), biz 는 기계가 직접 등록 | issues | 없음 | withdraw 가능 |
 | S3 | 이슈 정리: 이슈를 원인별로 batch → 파서 수정 → 재적재(note 는 `_reload_note`, biz 는 `_reload_biz`) → `scope recheck`. 2014 는 R0-2 경계 미이행이라도 defer 하지 않고 재적재(메모리 `project-2014-r0-2-boundary-user-declares`) | fix 워크트리 | 큐 세션 | — |
 | S4 ✅(2026-12-05 구현, 미커밋) | **모델 러너 scope 지원(P5)**: ①`vq.py claim --scope`·`show`·`pass`·`issue add`·`recheck` 가 scope 를 앎 ②`verify_prompt.md` 에 표 단위 판정표(biz=grid, note=표 그룹) 추가 — 별도 부록 파일 권장 ③`runner.model_for` 로 scope 슬롯 모델 선택(발견확인=haiku, 1% audit·no_source·no_structure·error=sonnet) ④`machine_pass_scope` 에 audit 표본(`machine.audit_pct`, clean 의 1%) ⑤`verify_sim` A/B(haiku·sonnet 일치 확인) | camp_run 코드·프롬프트 | 파일럿 소량 | 쉬움(코드) |
-| S5 | **데몬 편입**: `machine_daemon.sh` 가 매 주기 `scope run`·`scope recheck`(biz·note)도 돌리고, 모델 대기 슬롯 수에 scope 슬롯을 포함(러너 자동기동 판정) | scripts, camp_run | 없음 | 쉬움 |
+| S5 ✅(2026-12-05 구현, 미커밋) | **데몬 편입**: `machine_daemon.sh` 가 매 주기 `scope run`·`scope recheck`(biz·note)도 돌리고, 모델 대기 슬롯 수에 scope 슬롯을 포함(러너 자동기동 판정) | scripts, camp_run | 없음 | 쉬움 |
 | S6 | 문서·테스트: `WORKFLOW.md` §3-1 갱신, scope 러너 회귀 테스트(점유·pass·audit·재확인), 신규 오류유형 판정표 | docs, tests | 없음 | — |
 | S7 | 가동: STOP 파일로 러너 정지 → 코드 반영 → 파일럿(biz 2014 슬롯 30개) → 쿼터 확인 후 본가동 | — | 파일럿 후 | — |
 

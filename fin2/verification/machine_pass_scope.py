@@ -122,7 +122,9 @@ def check_one(rcept: str, scope: str) -> str:
                            {"r": rcept, "sc": scope}).scalar()
         # A clean filing is drawn for the model's web-view audit with the same share as report_lines
         # (kv machine.audit_pct, default 1%): then it stays pending with the audit flag set.
-        audit = res.verdict == "clean" and random.random() * 100 < audit_pct(conn)
+        # A filing with no stored table has nothing for the model to compare: never draw it.
+        audit = (res.verdict == "clean" and res.counts.get("db_tables", 1) != 0
+                 and random.random() * 100 < audit_pct(conn))
         _store_check(conn, rcept, scope, seq, mod, res, audit)
         new_status = None if audit else {"clean": "passed", "no_structure": "skipped"}.get(res.verdict)
         if res.verdict == "no_structure" and res.counts.get("db_tables"):
@@ -246,6 +248,7 @@ def audit_draw(scope: str, pct: float | None = None, apply: bool = False) -> dic
             JOIN verification.scope_loads sl ON sl.rcept_no = pf.rcept_no AND sl.scope = pf.scope
             WHERE pf.scope = :sc AND pf.status = 'passed' AND pf.verified_by LIKE '%\:machine'
               AND mc.verdict = 'clean' AND NOT mc.audit
+              AND coalesce(mc.counts->>'db_tables', '1') <> '0'
               AND mc.load_seq = sl.load_seq AND mc.tool_version = :tv
               AND abs(hashtext(pf.rcept_no || '\:audit')) % 10000 < :cut
             ORDER BY pf.rcept_no"""), {"sc": scope, "tv": mod.TOOL_VERSION, "cut": int(pct * 100)}).fetchall()

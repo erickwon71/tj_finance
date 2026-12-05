@@ -31,6 +31,8 @@ STOP_FILE="$HOME/.claude/notify/STOP_MACHINE"
 NOTIFY="$HOME/.claude/notify/telegram.sh"
 LOG_ROOT="$ROOT/logs/verify_runner"
 WORKERS="${VQ_MACHINE_WORKERS:-6}"
+SCOPE_WORKERS="${VQ_SCOPE_WORKERS:-3}"     # workers per table scope (biz / note) wave
+SCOPES="biz note"
 POLL_S="${VQ_MACHINE_POLL_S:-600}"
 # Runner autostart (set VQ_RUNNER_AUTOSTART=0 to switch off).
 RUNNER_AUTOSTART="${VQ_RUNNER_AUTOSTART:-1}"
@@ -159,23 +161,52 @@ main() {
     recheck_out=$(VQ_ACTOR=camp_run:machine "${VQ[@]}" machine recheck 2>>"$day_dir/recheck_${stamp}.log")
     log "recheck: ${recheck_out:-처리 없음}"
 
+    # Table scopes (biz / note): verify the fix side's 'fixed' issues first, like the report one.
+    # `scope recheck` only previews unless --apply is given.
+    for sc in $SCOPES; do
+      sr_out=$(VQ_ACTOR=camp_run:machine "${VQ[@]}" scope recheck --scope "$sc" --apply 2>>"$day_dir/scope_recheck_${sc}_${stamp}.log" | tr -d '\n ')
+      log "scope $sc recheck: ${sr_out:-처리 없음}"
+    done
+
     st_json=$("${VQ[@]}" status --json)
     n=$(printf '%s' "$st_json" | jq -r '.machine.unchecked_pending_filings // 0')
-    runner_autostart "$(printf '%s' "$st_json" | jq -r '.machine.model_ready_slots // 0')"
-    if [ "${n:-0}" -eq 0 ]; then
+    # Waiting model work = report slots + biz/note slots (the runner takes report first, then the scopes).
+    ready=$(printf '%s' "$st_json" | jq -r '(.machine.model_ready_slots // 0) + ((.machine.scope_model_ready_slots // {}) | add // 0)')
+    runner_autostart "$ready"
+    n_scope=$(printf '%s' "$st_json" | jq -r '(.machine.scope_unchecked_pending_filings // {}) | add // 0')
+    if [ "${n:-0}" -eq 0 ] && [ "${n_scope:-0}" -eq 0 ]; then
       log "미대조 pending 필링 없음 - ${POLL_S}s 후 재확인"
       sleep "$POLL_S"
       continue
     fi
 
-    log "미대조 pending 필링 ${n}건 - 워커 ${WORKERS}개 기동"
-    pids=()
-    for i in $(seq 1 "$WORKERS"); do
-      VQ_ACTOR=camp_run:machine "${VQ[@]}" machine run \
-        > "$day_dir/machine_${i}_${stamp}.log" 2>&1 &
-      pids+=("$!")
+    if [ "${n:-0}" -gt 0 ]; then
+      log "미대조 pending 필링 ${n}건 - 워커 ${WORKERS}개 기동"
+      pids=()
+      for i in $(seq 1 "$WORKERS"); do
+        VQ_ACTOR=camp_run:machine "${VQ[@]}" machine run \
+          > "$day_dir/machine_${i}_${stamp}.log" 2>&1 &
+        pids+=("$!")
+      done
+      for pid in "${pids[@]}"; do wait "$pid"; done
+    fi
+
+    # Table scopes: one wave per scope, sharded by receipt number (no claim loop in scope run).
+    for sc in $SCOPES; do
+      ns=$(printf '%s' "$st_json" | jq -r --arg sc "$sc" '.machine.scope_unchecked_pending_filings[$sc] // 0')
+      [ "${ns:-0}" -gt 0 ] || continue
+      log "scope $sc 미대조 pending 필링 ${ns}건 - 워커 ${SCOPE_WORKERS}개 기동"
+      pids=()
+      for i in $(seq 0 $(( SCOPE_WORKERS - 1 ))); do
+        VQ_ACTOR=camp_run:machine "${VQ[@]}" scope run --scope "$sc" --shard "$i/$SCOPE_WORKERS" \
+          > "$day_dir/scope_${sc}_${i}_${stamp}.log" 2>&1 &
+        pids+=("$!")
+      done
+      for pid in "${pids[@]}"; do wait "$pid"; done
+      # Mismatches become issues only through register-all (neither scope pass registers them itself).
+      ra_out=$(VQ_ACTOR=camp_run:machine "${VQ[@]}" scope register-all --scope "$sc" --apply 2>>"$day_dir/scope_register_${sc}_${stamp}.log" | tr -d '\n ')
+      log "scope $sc register-all: ${ra_out:-처리 없음}"
     done
-    for pid in "${pids[@]}"; do wait "$pid"; done
     log "워커 전부 종료 - ${POLL_S}s 후 재확인"
     sleep "$POLL_S"
   done

@@ -84,7 +84,8 @@ report_lines 외에 주석(`note_lines`, scope `note`)과 사업의 내용(`biz_
   `claim`·`show`·`pass`·`skip`·`issue add --json-file`·`done`·`runner start|finish|model|defer`. 러너는 report 슬롯이 없을 때만 biz → note 순으로 집는다(결정: report 우선).
   scope 슬롯은 항상 full-model 이라 `runner.full_model_hours`(22-8) 안에서만 돈다. 저장되지 않은 표는 대조 대상이 아니다(결정 2026-12-05).
   `runner_runs.scope` 열이 어느 scope 슬롯의 실행인지 기록한다.
-- 아직 없는 것: 데몬(`machine_daemon.sh`)의 scope 기계 패스·recheck·러너 자동기동 편입(`status.machine.scope_model_ready_slots` 는 이미 나온다).
+- 데몬 편입(2026-12-05): `machine_daemon.sh` 가 매 주기 `scope recheck --apply`(biz·note) → 미대조 필링이 있으면 scope 별 기계 패스(`scope run`, `VQ_SCOPE_WORKERS` 기본 3샤드) → `scope register-all --apply` 를 돌리고, 러너 자동기동 판정은 report + scope 대기 슬롯 합계를 쓴다. `scope recheck` 는 `--apply` 가 없으면 미리보기만 한다.
+- 데몬에 넣지 않은 것: `scope repass`(admin 전용, 도구 버전을 올린 뒤 손으로)·`scope retriage`·`scope audit-draw`(기계 패스가 새 필링에는 이미 1% 추첨을 한다).
 
 ## 4. 검증 러너 운영
 

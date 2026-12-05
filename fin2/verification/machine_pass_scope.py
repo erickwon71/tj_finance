@@ -9,11 +9,13 @@ Per pending filing of a scope (scope_progress_filings) without a current check:
   issues with `vq.py scope issues-json`, a person or the model reviewer decides.
 Filings with open issues are left alone. A filing is "current" when its stored check has the
 same load_seq and tool_version, so a reload or a new tool version brings it back automatically.
-No model audit sample yet (the model reviewer for scopes is a later step, design doc P5).
+A clean filing is drawn for the model audit (kv machine.audit_pct) and left pending; the model
+reviewer is fin2/verification/scope_review.py.
 """
 from __future__ import annotations
 
 import json
+import random
 
 from sqlalchemy import text
 
@@ -67,6 +69,33 @@ def pending_filings(conn, scope: str, limit: int | None, shard: tuple[int, int] 
     return out[:limit] if limit else out
 
 
+def audit_pct(conn) -> float:
+    """kv machine.audit_pct (shared with report_lines): share of clean filings the model re-compares."""
+    v = conn.execute(text("SELECT value FROM verification.kv WHERE key = 'machine.audit_pct'")).scalar()
+    try:
+        return float(v) if v is not None else 1.0
+    except ValueError:
+        return 1.0
+
+
+def _store_check(conn, rcept: str, scope: str, seq: int, mod, res, audit: bool = False) -> None:
+    """Upsert the machine check of a filing at the given load_seq."""
+    conn.execute(text("""
+        INSERT INTO verification.scope_machine_checks
+            (rcept_no, scope, load_seq, tool_version, verdict, audit, counts, findings,
+             checked_at, checked_by)
+        VALUES (:r, :sc, :s, :v, :d, :a, CAST(:c AS jsonb), CAST(:f AS jsonb), now(),
+                verification.actor())
+        ON CONFLICT (rcept_no, scope) DO UPDATE SET
+            load_seq = EXCLUDED.load_seq, tool_version = EXCLUDED.tool_version,
+            verdict = EXCLUDED.verdict, audit = EXCLUDED.audit, counts = EXCLUDED.counts,
+            findings = EXCLUDED.findings, checked_at = now(),
+            checked_by = verification.actor()"""),
+        {"r": rcept, "sc": scope, "s": seq, "v": mod.TOOL_VERSION, "d": res.verdict, "a": audit,
+         "c": json.dumps(res.counts, ensure_ascii=False),
+         "f": json.dumps(res.findings, ensure_ascii=False, default=str)})
+
+
 def check_one(rcept: str, scope: str) -> str:
     """Compare one filing and record the result. Returns the verdict (or 'stale')."""
     mod = MODULES[scope]
@@ -91,21 +120,11 @@ def check_one(rcept: str, scope: str) -> str:
             return "stale"
         seq = conn.execute(text("SELECT verification.ensure_scope_baseline(:r, :sc)"),
                            {"r": rcept, "sc": scope}).scalar()
-        conn.execute(text("""
-            INSERT INTO verification.scope_machine_checks
-                (rcept_no, scope, load_seq, tool_version, verdict, audit, counts, findings,
-                 checked_at, checked_by)
-            VALUES (:r, :sc, :s, :v, :d, false, CAST(:c AS jsonb), CAST(:f AS jsonb), now(),
-                    verification.actor())
-            ON CONFLICT (rcept_no, scope) DO UPDATE SET
-                load_seq = EXCLUDED.load_seq, tool_version = EXCLUDED.tool_version,
-                verdict = EXCLUDED.verdict, audit = false, counts = EXCLUDED.counts,
-                findings = EXCLUDED.findings, checked_at = now(),
-                checked_by = verification.actor()"""),
-            {"r": rcept, "sc": scope, "s": seq, "v": mod.TOOL_VERSION, "d": res.verdict,
-             "c": json.dumps(res.counts, ensure_ascii=False),
-             "f": json.dumps(res.findings, ensure_ascii=False, default=str)})
-        new_status = {"clean": "passed", "no_structure": "skipped"}.get(res.verdict)
+        # A clean filing is drawn for the model's web-view audit with the same share as report_lines
+        # (kv machine.audit_pct, default 1%): then it stays pending with the audit flag set.
+        audit = res.verdict == "clean" and random.random() * 100 < audit_pct(conn)
+        _store_check(conn, rcept, scope, seq, mod, res, audit)
+        new_status = None if audit else {"clean": "passed", "no_structure": "skipped"}.get(res.verdict)
         if res.verdict == "no_structure" and res.counts.get("db_tables"):
             new_status = None
         if new_status:
@@ -140,3 +159,112 @@ def run(scope: str, limit: int | None = None, shard: tuple[int, int] | None = No
         if i % 200 == 0:
             print(f"  [{i}/{len(todo)}] {tally}", flush=True)
     return {"scope": scope, "tool": MODULES[scope].TOOL_VERSION, "checked": len(todo), **tally}
+
+
+def repass(scope: str, limit: int | None = None, shard: tuple[int, int] | None = None,
+           log=print) -> dict:
+    """Re-compare filings passed/skipped by an OLDER machine version with the current one.
+
+    Clean keeps the pass (only the stored check is replaced, status untouched). Anything else
+    demotes the filing to pending and drops the check, so the normal pass handles it (auto issue
+    or model review). A skipped filing stays skipped only while it is still no_structure with no
+    stored table. Admin only: it reverses passed verdicts (same rule as report's `machine repass`)."""
+    if ops.role() != "admin":
+        raise ops.VqError("scope repass 는 admin(main) 전용 — passed 판정을 되돌리기 때문")
+    mod = MODULES[scope]
+    with engine.connect() as conn:
+        rows = conn.execute(text("""
+            SELECT pf.rcept_no, pf.status, pf.corp_code, pf.fiscal_year, pf.fiscal_period
+            FROM verification.scope_progress_filings pf
+            LEFT JOIN verification.scope_machine_checks mc
+                   ON mc.rcept_no = pf.rcept_no AND mc.scope = pf.scope
+            WHERE pf.scope = :sc AND pf.status IN ('passed', 'skipped')
+              AND (mc.rcept_no IS NULL OR mc.tool_version <> :tv)
+            ORDER BY pf.rcept_no"""), {"sc": scope, "tv": mod.TOOL_VERSION}).fetchall()
+    if shard:
+        rows = [r for r in rows if int(r[0]) % shard[1] == shard[0]]
+    total = {"checked": 0, "kept": 0, "demoted": 0, "no_source": 0}
+    for rcept, status, corp, fy, fp in rows:
+        if limit is not None and total["checked"] + total["no_source"] >= limit:
+            break
+        with engine.connect() as conn:
+            path = _source_path(conn, rcept)
+            if path is None:
+                total["no_source"] += 1
+                continue
+            try:
+                res = mod.compare_filing(conn, rcept, path)
+            except Exception as exc:  # noqa: BLE001 - one bad file must not stop the pass
+                res = mod.Result(verdict="error", counts={"error": f"{type(exc).__name__}: {exc}"[:300]})
+        total["checked"] += 1
+        keep = res.verdict == "clean" or (
+            status == "skipped" and res.verdict == "no_structure" and not res.counts.get("db_tables"))
+        with ops._Tx(evidence=f"[scope repass {mod.TOOL_VERSION}] {res.verdict}") as conn:
+            cur = conn.execute(text("""
+                SELECT status FROM verification.scope_progress_filings
+                WHERE scope = :sc AND rcept_no = :r FOR UPDATE"""), {"sc": scope, "r": rcept}).scalar()
+            if cur != status:
+                continue
+            seq = conn.execute(text("SELECT verification.ensure_scope_baseline(:r, :sc)"),
+                               {"r": rcept, "sc": scope}).scalar()
+            if keep:
+                _store_check(conn, rcept, scope, seq, mod, res)
+                total["kept"] += 1
+                continue
+            conn.execute(text("""
+                UPDATE verification.scope_progress_filings
+                   SET status = 'pending',
+                       note = left(coalesce(note || ' / ', '') || :n, 2000), updated_at = now()
+                 WHERE scope = :sc AND rcept_no = :r"""),
+                {"sc": scope, "r": rcept,
+                 "n": f"[scope repass {mod.TOOL_VERSION}] 기계 재대조 {res.verdict} → 재검토"})
+            conn.execute(text("DELETE FROM verification.scope_machine_checks WHERE scope = :sc AND rcept_no = :r"),
+                         {"sc": scope, "r": rcept})
+            conn.execute(text("SELECT verification.refresh_scope_slot(:sc, :c, :y, :p)"),
+                         {"sc": scope, "c": corp, "y": fy, "p": fp})
+            total["demoted"] += 1
+        if total["checked"] % 200 == 0:
+            log(json.dumps(total, ensure_ascii=False))
+    return total
+
+
+def audit_draw(scope: str, pct: float | None = None, apply: bool = False) -> dict:
+    """Retroactive audit draw over filings the machine already passed (clean, current version).
+
+    check_one draws at pass time, so filings passed before the draw existed never had a chance.
+    The draw here is deterministic (hash of the rcept number), so running it again picks the same
+    filings and never draws twice. A drawn filing goes back to pending with the audit flag set,
+    which is exactly the state check_one leaves a freshly drawn clean filing in."""
+    ops._require("verify")
+    mod = MODULES[scope]
+    with engine.connect() as conn:
+        pct = audit_pct(conn) if pct is None else pct
+        rows = conn.execute(text("""
+            SELECT pf.rcept_no, pf.corp_code, pf.fiscal_year, pf.fiscal_period
+            FROM verification.scope_progress_filings pf
+            JOIN verification.scope_machine_checks mc ON mc.rcept_no = pf.rcept_no AND mc.scope = pf.scope
+            JOIN verification.scope_loads sl ON sl.rcept_no = pf.rcept_no AND sl.scope = pf.scope
+            WHERE pf.scope = :sc AND pf.status = 'passed' AND pf.verified_by LIKE '%\:machine'
+              AND mc.verdict = 'clean' AND NOT mc.audit
+              AND mc.load_seq = sl.load_seq AND mc.tool_version = :tv
+              AND abs(hashtext(pf.rcept_no || '\:audit')) % 10000 < :cut
+            ORDER BY pf.rcept_no"""), {"sc": scope, "tv": mod.TOOL_VERSION, "cut": int(pct * 100)}).fetchall()
+    out = {"scope": scope, "pct": pct, "drawn": len(rows), "applied": False}
+    if not apply:
+        return out
+    for rcept, corp, fy, fp in rows:
+        with ops._Tx(evidence=f"[scope audit-draw {pct}%]") as conn:
+            conn.execute(text("""
+                UPDATE verification.scope_progress_filings
+                   SET status = 'pending', verified_at = NULL, verified_by = NULL,
+                       note = left(coalesce(note || ' / ', '') || '[audit 추첨 ' || :p || '%]', 2000),
+                       updated_at = now()
+                 WHERE scope = :sc AND rcept_no = :r AND status = 'passed'"""),
+                {"sc": scope, "r": rcept, "p": str(pct)})
+            conn.execute(text("""
+                UPDATE verification.scope_machine_checks SET audit = true
+                 WHERE scope = :sc AND rcept_no = :r"""), {"sc": scope, "r": rcept})
+            conn.execute(text("SELECT verification.refresh_scope_slot(:sc, :c, :y, :p)"),
+                         {"sc": scope, "c": corp, "y": fy, "p": fp})
+    out["applied"] = True
+    return out

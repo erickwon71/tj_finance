@@ -20,6 +20,11 @@ VQ=("$PY" scripts/vq.py)
 STOP_FILE="$HOME/.claude/notify/STOP_VERIFY"
 NOTIFY="$HOME/.claude/notify/telegram.sh"
 PROMPT_FILE="$ROOT/docs/verification/verify_prompt.md"
+# Table scopes (note / biz): model audit, no-source and machine-error filings. report_lines slots are
+# always claimed first (user decision 2026-10-27: report_lines before note/biz); the scopes are tried
+# in this order only when no report slot is left.
+PROMPT_FILE_SCOPE="$ROOT/docs/verification/verify_prompt_scope.md"
+SCOPES=(biz note)
 LOG_ROOT="$ROOT/logs/verify_runner"
 RUN_TIMEOUT="${VQ_RUN_TIMEOUT:-2700}"          # 45 min per slot
 # 120 -> 60 on 2026-11-17 (Pro plan from 11-18): one long run takes a large share of the Pro
@@ -306,6 +311,7 @@ SELF_SUM="$(shasum "$SELF" | cut -d' ' -f1)"
 
 main() {
   [ -f "$PROMPT_FILE" ] || { log "프롬프트 파일 없음: $PROMPT_FILE"; exit 1; }
+  [ -f "$PROMPT_FILE_SCOPE" ] || { log "프롬프트 파일 없음: $PROMPT_FILE_SCOPE"; exit 1; }
   "${VQ[@]}" whoami | grep -q '"role": "verify"' || {
     log "이 워크트리의 DB 역할이 verify 가 아니다 - .env 의 DATABASE_URL 확인"; exit 1; }
 
@@ -314,6 +320,7 @@ main() {
 
   # Full-model slots claimed outside kv runner.full_model_hours are handed back and skipped
   # until the window opens (Pro plan, docs/plans/pro_plan_budget_policy_2026-11-17.md).
+  # Entries are "<scope>/<slot>" (a report slot and a note slot of the same company share a key).
   DEFERRED=()
 
   while :; do
@@ -365,7 +372,16 @@ main() {
       DEFERRED=()
     fi
 
-    slot=$("${VQ[@]}" claim --json ${DEFERRED[@]+--exclude "${DEFERRED[@]}"} | jq -r '.slot // empty')
+    SCOPE=report
+    ex=(); for d in ${DEFERRED[@]+"${DEFERRED[@]}"}; do [ "${d%%/*}" = report ] && ex+=("${d#*/}"); done
+    slot=$("${VQ[@]}" claim --json ${ex[@]+--exclude "${ex[@]}"} | jq -r '.slot // empty')
+    if [ -z "$slot" ]; then
+      for sc in "${SCOPES[@]}"; do
+        ex=(); for d in ${DEFERRED[@]+"${DEFERRED[@]}"}; do [ "${d%%/*}" = "$sc" ] && ex+=("${d#*/}"); done
+        slot=$("${VQ[@]}" claim --scope "$sc" --json ${ex[@]+--exclude "${ex[@]}"} | jq -r '.slot // empty')
+        if [ -n "$slot" ]; then SCOPE=$sc; break; fi
+      done
+    fi
     if [ -z "$slot" ] && [ "${#DEFERRED[@]}" -gt 0 ] && [ "${full_wait:-0}" -gt 0 ]; then
       log "발견확인 슬롯 없음 - full-model 슬롯 ${#DEFERRED[@]}개는 시간대까지 대기 ${full_wait}s"
       sleep "$(( full_wait < 1800 ? full_wait : 1800 ))"
@@ -373,7 +389,7 @@ main() {
     fi
     if [ -z "$slot" ]; then
       # With the machine gate on, model work appears as the machine pass progresses.
-      unchecked=$("${VQ[@]}" status --json | jq -r '.machine.unchecked_pending_filings // 0')
+      unchecked=$("${VQ[@]}" status --json | jq -r '(.machine.unchecked_pending_filings // 0) + (.machine.scope_unchecked_pending_filings // {} | add // 0)')
       if [ "${unchecked:-0}" -gt 0 ]; then
         log "모델 대상 슬롯 없음 - 기계 대조 진행 대기(미대조 필링 ${unchecked}) 10분"
         sleep 600
@@ -385,33 +401,35 @@ main() {
 
     day_dir="$LOG_ROOT/$(date '+%Y-%m-%d')"
     mkdir -p "$day_dir"
-    logf="$day_dir/${slot//:/_}_$(date '+%H%M%S').json"
+    logf="$day_dir/${SCOPE}_${slot//:/_}_$(date '+%H%M%S').json"
     if [ -n "$FORCE_MODEL" ]; then
       MODEL="$FORCE_MODEL"; why="forced"
     else
-      pick=$("${VQ[@]}" runner model --slot "$slot" --finding-model "$FINDING_MODEL" --full-model "$FULL_MODEL")
+      pick=$("${VQ[@]}" runner model --scope "$SCOPE" --slot "$slot" --finding-model "$FINDING_MODEL" --full-model "$FULL_MODEL")
       MODEL=$(printf '%s' "$pick" | jq -r '.model // empty'); why=$(printf '%s' "$pick" | jq -r '.reason // empty')
       [ -n "$MODEL" ] || { MODEL="$FULL_MODEL"; why="fallback"; }
       if [ "$why" != "findings" ] && [ "${full_wait:-0}" -gt 0 ]; then
-        "${VQ[@]}" runner defer --slot "$slot" >/dev/null \
+        "${VQ[@]}" runner defer --scope "$SCOPE" --slot "$slot" >/dev/null \
           || log "슬롯 반납 실패: $slot (리스 만료로 풀림)"
-        DEFERRED+=("$slot")
-        log "full-model 슬롯 미룸: $slot ($why) - 시간대 밖"
+        DEFERRED+=("$SCOPE/$slot")
+        log "full-model 슬롯 미룸: $SCOPE $slot ($why) - 시간대 밖"
         continue
       fi
     fi
-    run_id=$("${VQ[@]}" runner start --slot "$slot" --model "$MODEL")
-    prompt="$(cat "$PROMPT_FILE")
+    run_id=$("${VQ[@]}" runner start --scope "$SCOPE" --slot "$slot" --model "$MODEL")
+    if [ "$SCOPE" = report ]; then pf="$PROMPT_FILE"; else pf="$PROMPT_FILE_SCOPE"; fi
+    prompt="$(cat "$pf")
 
   ---
+  이번 실행의 scope: $SCOPE
   이번 실행의 슬롯: $slot   (run_id=$run_id)
   임시 파일(이슈 JSON 등)은 $day_dir 아래에만 쓴다."
 
-    log "run $run_id 시작: $slot (model=$MODEL, $why)"
+    log "run $run_id 시작: $SCOPE $slot (model=$MODEL, $why)"
     snap=$(snapshot_tabs)
     run_claude "$prompt" "$logf"
     rc=$?
-    res=$("${VQ[@]}" runner finish --run-id "$run_id" --log "$logf" --exit-code "$rc")
+    res=$("${VQ[@]}" runner finish --scope "$SCOPE" --run-id "$run_id" --log "$logf" --exit-code "$rc")
     log "run $run_id 종료(rc=$rc): $res"
     fresh=$(close_new_tabs "$snap")
     [ -n "$fresh" ] && [ "$fresh" != "0" ] && log "회차 새 탭 ${fresh}개 닫음"

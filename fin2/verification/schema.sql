@@ -1405,3 +1405,8 @@ REVOKE INSERT, UPDATE, DELETE ON verification.filing_loads, verification.filing_
     verification.scope_load_events FROM tjf_verify, tjf_fix;
 -- load_dirty is written by the SECURITY DEFINER statement triggers; nobody writes it directly.
 REVOKE ALL ON verification.load_dirty, verification.scope_load_dirty FROM tjf_verify, tjf_fix;
+
+
+-- Model-runner runs of a table scope (2026-12-05): the same CORP:YEAR:PERIOD slot key exists in
+-- report and in each scope, so a run records which one it worked on.
+ALTER TABLE verification.runner_runs ADD COLUMN IF NOT EXISTS scope varchar(6) NOT NULL DEFAULT 'report';

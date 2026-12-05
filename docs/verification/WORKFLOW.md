@@ -76,7 +76,15 @@ report_lines 외에 주석(`note_lines`, scope `note`)과 사업의 내용(`biz_
 - 슬롯·필링·적재 스탬프·기계 대조는 scope 별 테이블(`scope_progress`, `scope_progress_filings`, `scope_loads`, `scope_machine_checks`)이다. report 의 `progress*`·`filing_loads`·`machine_checks` 는 그대로다.
 - 이슈는 한 테이블(`issues`)을 쓰고 `scope`(기본 `report`)·`table_ref`(note=table_seq, biz=table_ord)로 구분한다. 상태기계(open→fixing→fixed→closed)·역할 권한·`fixed 는 재적재 필요` 규칙은 scope 의 `scope_loads.load_seq` 기준으로 똑같이 동작한다.
 - 슬롯 만들기: `scripts/vq.py admin init-scope --scope biz|note`.
-- 현재(P2 직후) 스키마와 슬롯만 있고, 기계 모듈·러너·fix 큐의 scope 인식은 P3 이후다.
+- 기계 대조: `vq.py scope run|repass|audit-draw --scope biz|note`. clean 은 기계가 pass 하고 `machine.audit_pct`(기본 1%)는 audit 로 뽑아 pending 으로 남긴다.
+  `scope repass`(admin)는 낡은 도구버전으로 passed·skipped 된 필링을 현재 도구로 다시 대조한다(clean 이면 유지, 아니면 pending 으로 되돌림).
+  `scope audit-draw`는 추첨 도입 전에 기계가 통과시킨 필링에서 결정적 해시(접수번호)로 1%를 뽑는다(다시 돌려도 같은 필링, `--apply` 로 반영).
+- 모델 러너(2026-12-05, `fin2/verification/scope_review.py`, 프롬프트 `docs/verification/verify_prompt_scope.md`): 모델 몫은 **audit·no_source·error·(DB 표가 있는) no_structure** 필링뿐이다.
+  mismatch 발견은 기계가 이슈로 등록한다(`scope register-all`). 명령은 report 와 같고 `--scope biz|note` 를 붙인다:
+  `claim`·`show`·`pass`·`skip`·`issue add --json-file`·`done`·`runner start|finish|model|defer`. 러너는 report 슬롯이 없을 때만 biz → note 순으로 집는다(결정: report 우선).
+  scope 슬롯은 항상 full-model 이라 `runner.full_model_hours`(22-8) 안에서만 돈다. 저장되지 않은 표는 대조 대상이 아니다(결정 2026-12-05).
+  `runner_runs.scope` 열이 어느 scope 슬롯의 실행인지 기록한다.
+- 아직 없는 것: 데몬(`machine_daemon.sh`)의 scope 기계 패스·recheck·러너 자동기동 편입(`status.machine.scope_model_ready_slots` 는 이미 나온다).
 
 ## 4. 검증 러너 운영
 

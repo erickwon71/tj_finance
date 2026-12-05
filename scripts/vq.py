@@ -179,9 +179,17 @@ def cmd_next(a):
     _show(slot, a)
 
 
+def _scope(a) -> str:
+    return getattr(a, "scope", None) or "report"
+
+
 def cmd_claim(a):
     exclude = [Slot.parse(x) for x in (a.exclude or [])]
-    slot = ops.claim(Slot.parse(a.slot) if a.slot else None, exclude=exclude)
+    if _scope(a) != "report":
+        from fin2.verification import scope_review
+        slot = scope_review.claim(_scope(a), Slot.parse(a.slot) if a.slot else None, exclude=exclude)
+    else:
+        slot = ops.claim(Slot.parse(a.slot) if a.slot else None, exclude=exclude)
     if a.json:
         print(json.dumps({"slot": str(slot) if slot else None}))
     else:
@@ -189,6 +197,13 @@ def cmd_claim(a):
 
 
 def cmd_show(a):
+    if _scope(a) != "report":
+        from fin2.verification import scope_review
+        slot = Slot.parse(a.slot) if a.slot else scope_review.own_slot(_scope(a))
+        if slot is None:
+            raise VqError("점유 중인 슬롯이 없다 — 슬롯을 지정하거나 `claim --scope`")
+        print(scope_review.render(_scope(a), slot))
+        return
     slot = Slot.parse(a.slot) if a.slot else ops.own_slot()
     if slot is None:
         raise VqError("점유 중인 슬롯이 없다 — 슬롯을 지정하거나 `next`")
@@ -203,7 +218,10 @@ def cmd_stale_tabs(a):
         rows = conn.execute(text("""
             SELECT pf.rcept_no FROM verification.progress_filings pf
             JOIN verification.progress p USING (corp_code, fiscal_year, fiscal_period)
-            WHERE pf.rcept_no = ANY(:rs) AND p.status <> 'in_progress'"""),
+            WHERE pf.rcept_no = ANY(:rs) AND p.status <> 'in_progress'
+              AND NOT EXISTS (SELECT 1 FROM verification.scope_progress sp
+                               WHERE sp.corp_code = pf.corp_code AND sp.fiscal_year = pf.fiscal_year
+                                 AND sp.fiscal_period = pf.fiscal_period AND sp.status = 'in_progress')"""),
             {"rs": list(dict.fromkeys(a.rcepts))}).fetchall()
     print(" ".join(r[0] for r in rows))
 
@@ -214,15 +232,32 @@ def cmd_rcepts(a):
 
 
 def cmd_pass(a):
+    if _scope(a) != "report":
+        from fin2.verification import scope_review
+        print(_j(scope_review.pass_filing(_scope(a), a.rcept, a.note)))
+        return
     scopes = [s.strip() for s in a.verified_scopes.split(",") if s.strip()]
     print(_j(ops.pass_filing(a.rcept, scopes, a.note)))
 
 
 def cmd_skip(a):
+    if _scope(a) != "report":
+        from fin2.verification import scope_review
+        print(_j(scope_review.skip_filing(_scope(a), a.rcept, a.note)))
+        return
     print(_j(ops.skip_filing(a.rcept, a.note)))
 
 
 def cmd_issue_add(a):
+    if _scope(a) != "report":
+        from fin2.verification import scope_review
+        if not a.json_file:
+            raise VqError("note/biz 이슈는 --json-file 로 등록한다(항목: table_ref, account_label, column_label, error_type, evidence, ...)")
+        items = json.loads(Path(a.json_file).read_text(encoding="utf-8"))
+        items = items if isinstance(items, list) else [items]
+        ids = scope_review.add_issues(_scope(a), a.rcept, items)
+        print(f"이슈 등록 {len(ids)}건: {ids}")
+        return
     if a.json_file:
         items = json.loads(Path(a.json_file).read_text(encoding="utf-8"))
         items = items if isinstance(items, list) else [items]
@@ -247,7 +282,11 @@ def cmd_issue_add(a):
 
 
 def cmd_done(a):
-    res = ops.done(Slot.parse(a.slot) if a.slot else None)
+    if _scope(a) != "report":
+        from fin2.verification import scope_review
+        res = scope_review.done(_scope(a), Slot.parse(a.slot) if a.slot else None)
+    else:
+        res = ops.done(Slot.parse(a.slot) if a.slot else None)
     print(json.dumps(res, ensure_ascii=False) if a.json else _j(res))
 
 
@@ -441,21 +480,21 @@ def cmd_decision(a):
 def cmd_runner(a):
     from fin2.verification import runner
     if a.action == "start":
-        print(runner.start(Slot.parse(a.slot), a.model))
+        print(runner.start(Slot.parse(a.slot), a.model, _scope(a)))
     elif a.action == "finish":
         print(json.dumps(runner.finish(a.run_id, Path(a.log), a.exit_code), ensure_ascii=False))
     elif a.action == "budget":
         print(json.dumps(runner.budget_state(), ensure_ascii=False))
     elif a.action == "model":
         m, why = runner.model_for(Slot.parse(a.slot), a.finding_model or runner.FINDING_MODEL_DEFAULT,
-                                  a.full_model or runner.FULL_MODEL_DEFAULT)
+                                  a.full_model or runner.FULL_MODEL_DEFAULT, scope=_scope(a))
         print(json.dumps({"model": m, "reason": why}))
     elif a.action == "full-gate":
         print(json.dumps(runner.full_model_gate()))
     elif a.action == "defer":
         # Hand a claimed full-model slot back outside runner.full_model_hours: no run, no penalty.
         # note=None keeps the slot's own note (release() would overwrite it with the text).
-        print(json.dumps(ops.release(Slot.parse(a.slot), failed=False), ensure_ascii=False))
+        print(json.dumps(runner._release(_scope(a), Slot.parse(a.slot), failed=False), ensure_ascii=False))
 
 
 # ─────────────────────────────── admin ───────────────────────────────
@@ -499,6 +538,11 @@ def cmd_scope(a):
     if a.action == "run":
         shard = tuple(int(x) for x in a.shard.split("/")) if a.shard else None
         print(_j(mps.run(a.scope, limit=a.limit, shard=shard)))
+    elif a.action == "audit-draw":
+        print(_j(mps.audit_draw(a.scope, pct=a.pct, apply=a.apply)))
+    elif a.action == "repass":
+        shard = tuple(int(x) for x in a.shard.split("/")) if a.shard else None
+        print(_j(mps.repass(a.scope, limit=a.limit, shard=shard)))
     elif a.action == "status":
         with engine.connect() as conn:
             rows = conn.execute(text("""
@@ -578,8 +622,11 @@ def build_parser() -> argparse.ArgumentParser:
     x = sp.add_parser("claim", help="러너용: 슬롯 점유만")
     x.add_argument("--slot"); x.add_argument("--json", action="store_true")
     x.add_argument("--exclude", nargs="*", help="이 슬롯들은 건너뛴다(러너: 시간대 밖 full-model 슬롯)")
+    x.add_argument("--scope", default="report", choices=["report", "note", "biz"],
+                   help="note/biz: 표 scope 모델 검토 슬롯(감사·원문없음·기계오류)")
     x.set_defaults(fn=cmd_claim)
     x = sp.add_parser("show"); x.add_argument("slot", nargs="?")
+    x.add_argument("--scope", default="report", choices=["report", "note", "biz"])
     x.add_argument("--no-csv", action="store_true"); x.add_argument("--json", action="store_true")
     x.set_defaults(fn=cmd_show)
     x = sp.add_parser("stale-tabs", help="러너: 열린 DART 탭 접수번호 중 닫아도 되는 것(점유 중 아닌 캠페인 필링)")
@@ -587,16 +634,20 @@ def build_parser() -> argparse.ArgumentParser:
     x = sp.add_parser("rcepts", help="슬롯의 접수번호 목록(러너의 탭 정리용)")
     x.add_argument("slot"); x.set_defaults(fn=cmd_rcepts)
     x = sp.add_parser("pass"); x.add_argument("--rcept", required=True)
-    x.add_argument("--verified-scopes", required=True); x.add_argument("--note")
+    x.add_argument("--verified-scopes", default="", help="report 전용(note/biz 는 생략)")
+    x.add_argument("--note"); x.add_argument("--scope", default="report", choices=["report", "note", "biz"])
     x.set_defaults(fn=cmd_pass)
     x = sp.add_parser("skip"); x.add_argument("--rcept", required=True)
+    x.add_argument("--scope", default="report", choices=["report", "note", "biz"])
     x.add_argument("--note", required=True); x.set_defaults(fn=cmd_skip)
     x = sp.add_parser("issue"); isp = x.add_subparsers(dest="sub", required=True)
     y = isp.add_parser("add"); y.add_argument("--rcept", required=True); y.add_argument("--json-file")
+    y.add_argument("--scope", default="report", choices=["report", "note", "biz"])
     for f in ops._ISSUE_FIELDS:
         y.add_argument("--" + f.replace("_", "-"), dest=f)
     y.set_defaults(fn=cmd_issue_add)
     x = sp.add_parser("done"); x.add_argument("--slot"); x.add_argument("--json", action="store_true")
+    x.add_argument("--scope", default="report", choices=["report", "note", "biz"])
     x.set_defaults(fn=cmd_done)
     x = sp.add_parser("recheck"); x.add_argument("slot", nargs="?"); x.set_defaults(fn=cmd_recheck)
     x = sp.add_parser("withdraw-released",
@@ -675,11 +726,13 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--finding-model"); x.add_argument("--full-model")
     x.add_argument("--slot"); x.add_argument("--model"); x.add_argument("--run-id", type=int)
     x.add_argument("--log"); x.add_argument("--exit-code", type=int)
+    x.add_argument("--scope", default="report", choices=["report", "note", "biz"])
     x.set_defaults(fn=cmd_runner)
 
     x = sp.add_parser("scope", help="note/biz scope: 기계 대조·상태·이슈 등록(설계 verification_note_biz_expansion)")
-    x.add_argument("action", choices=["run", "status", "show", "register", "register-all", "recheck", "retriage"])
+    x.add_argument("action", choices=["run", "status", "show", "register", "register-all", "recheck", "retriage", "repass", "audit-draw"])
     x.add_argument("--scope", required=True, choices=["note", "biz"])
+    x.add_argument("--pct", type=float, help="audit-draw: 추첨 비율 %%(기본 kv machine.audit_pct)")
     x.add_argument("--rcept"); x.add_argument("--limit", type=int)
     x.add_argument("--shard", help="i/n — 접수번호 % n == i 인 것만")
     x.add_argument("--select", help="register: show 의 발견 번호(쉼표)")

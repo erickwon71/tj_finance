@@ -1863,6 +1863,9 @@ def machine_status(conn) -> dict:
             out["audit"] += n
     out["gate"] = "on" if machine_gate_on(conn) else "off"
     out["model_ready_slots"] = model_ready_slots(conn)
+    from fin2.verification import scope_review
+    out["scope_model_ready_slots"] = {sc: scope_review.model_ready_slots(conn, sc)
+                                      for sc in scope_review.SCOPES}
     from fin2.verification.machine_compare import TOOL_VERSION
     out["tool"] = TOOL_VERSION
     # Only filings of 'pending' slots count: machine_pass.NEEDS_MACHINE_SQL claims pending
@@ -1878,6 +1881,23 @@ def machine_status(conn) -> dict:
           AND (mc.rcept_no IS NULL OR mc.load_seq IS DISTINCT FROM fl.load_seq
                OR mc.tool_version <> :t)"""),
         {"t": TOOL_VERSION}).scalar_one()
+    # Table scopes: pending filings of pending slots the scope machine pass has not compared at the
+    # current load / tool version (the scope runner waits for these like the report one does).
+    from fin2.verification import machine_pass_scope as mps
+    out["scope_unchecked_pending_filings"] = {
+        sc: conn.execute(text("""
+            SELECT count(*) FROM verification.scope_progress_filings pf
+            JOIN verification.scope_progress p
+              ON p.scope = pf.scope AND p.corp_code = pf.corp_code
+             AND p.fiscal_year = pf.fiscal_year AND p.fiscal_period = pf.fiscal_period
+            LEFT JOIN verification.scope_loads sl ON sl.rcept_no = pf.rcept_no AND sl.scope = pf.scope
+            LEFT JOIN verification.scope_machine_checks mc
+                   ON mc.rcept_no = pf.rcept_no AND mc.scope = pf.scope
+            WHERE pf.scope = :sc AND pf.status = 'pending' AND p.status = 'pending'
+              AND (mc.rcept_no IS NULL OR sl.rcept_no IS NULL
+                   OR mc.load_seq IS DISTINCT FROM sl.load_seq OR mc.tool_version <> :tv)"""),
+            {"sc": sc, "tv": mps.MODULES[sc].TOOL_VERSION}).scalar_one()
+        for sc in mps.MODULES}
     # A passed-count drop is usually this, not a regression: trg_finalize_load demotes a
     # filing back to pending when a reload changes data that was already passed
     # (handoff docs/qa/handoff_2026-09-26_full_automation.md §4).

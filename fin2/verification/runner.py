@@ -211,16 +211,30 @@ def full_model_gate(now=None) -> dict:
     return {"hours": spec or None, "wait_seconds": hours_wait(spec, now)}
 
 
-def start(slot: Slot, model: str | None) -> int:
+def start(slot: Slot, model: str | None, scope: str = "report") -> int:
     five, seven = usage_snapshot()
     with _Tx() as conn:
         return conn.execute(text("""
             INSERT INTO verification.runner_runs
                 (worktree, corp_code, fiscal_year, fiscal_period, model, git_head,
-                 usage_5h_start, usage_7d_start)
-            VALUES (:w, :c, :y, :p, :m, :g, :u5, :u7) RETURNING run_id"""),
+                 usage_5h_start, usage_7d_start, scope)
+            VALUES (:w, :c, :y, :p, :m, :g, :u5, :u7, :sc) RETURNING run_id"""),
             {"w": worktree_name(), **slot.params(), "m": model,
-             "g": parser_commit(), "u5": five, "u7": seven}).scalar_one()
+             "g": parser_commit(), "u5": five, "u7": seven, "sc": scope}).scalar_one()
+
+
+def _slot_status(scope: str, slot: Slot):
+    if scope == "report":
+        return ops.slot_status(slot)
+    from fin2.verification import scope_review
+    return scope_review.slot_status(scope, slot)
+
+
+def _release(scope: str, slot: Slot, *, failed: bool, note: str | None = None) -> dict:
+    if scope == "report":
+        return ops.release(slot, failed=failed, note=note)
+    from fin2.verification import scope_review
+    return scope_review.release(scope, slot, failed=failed, note=note)
 
 
 def budget_state() -> dict:
@@ -303,10 +317,11 @@ def finish(run_id: int, log: Path, exit_code: int) -> dict:
         run = conn.execute(text("SELECT * FROM verification.runner_runs WHERE run_id = :r"),
                            {"r": run_id}).mappings().one()
     slot = Slot(run["corp_code"], run["fiscal_year"], run["fiscal_period"])
+    scope = run.get("scope") or "report"
     data = _parse_log(log)
     result_text = str(data.get("result") or data.get("_raw") or "")
     usage = data.get("usage") or {}
-    status = ops.slot_status(slot)
+    status = _slot_status(scope, slot)
 
     if exit_code == 124:
         outcome = "timeout"
@@ -341,14 +356,14 @@ def finish(run_id: int, log: Path, exit_code: int) -> dict:
         # the loop stops (STOP_VERIFY also keeps the daemon's autostart away) until the user
         # has the extension connected again and removes the file.
         if status == "in_progress":
-            ops.release(slot, failed=False, note=f"runner run {run_id}: chrome_down")
+            _release(scope, slot, failed=False, note=f"runner run {run_id}: chrome_down")
     elif outcome == "tool_denied":
         # Not the slot's fault either: release without a retry penalty, no back-off needed
         # (each `claude -p` run starts a fresh process, so the next run is unaffected).
-        ops.release(slot, failed=False, note=f"runner run {run_id}: tool_denied")
+        _release(scope, slot, failed=False, note=f"runner run {run_id}: tool_denied")
     elif outcome == "usage_limit":
         # Not the slot's fault: release without a retry penalty and back off.
-        ops.release(slot, failed=False, note=None)
+        _release(scope, slot, failed=False, note=None)
         m = _EPOCH_RE.search(result_text)
         with _Tx() as conn:
             sleep_until = conn.execute(text(
@@ -363,17 +378,19 @@ def finish(run_id: int, log: Path, exit_code: int) -> dict:
     elif outcome in ("timeout", "error", "incomplete"):
         # The session did not finish the slot: count a retry (blocked after MAX_RETRIES).
         if status == "in_progress":
-            res = ops.release(slot, failed=True, note=f"runner run {run_id}: {outcome}")
+            res = _release(scope, slot, failed=True, note=f"runner run {run_id}: {outcome}")
         else:
             with _Tx(evidence=f"runner run {run_id}: {outcome}") as conn:
-                res = {"status": conn.execute(text("""
-                    UPDATE verification.progress
+                res = {"status": conn.execute(text(f"""
+                    UPDATE verification.{"progress" if scope == "report" else "scope_progress"}
                        SET retry_count = retry_count + 1,
                            status = CASE WHEN retry_count + 1 >= :mx AND status = 'pending'
                                          THEN 'blocked' ELSE status END,
                            updated_at = now()
                      WHERE corp_code = :c AND fiscal_year = :y AND fiscal_period = :p
-                    RETURNING status"""), {**slot.params(), "mx": ops.MAX_RETRIES}).scalar()}
+                       {"" if scope == "report" else "AND scope = :sc"}
+                    RETURNING status"""), {**slot.params(), "mx": ops.MAX_RETRIES,
+                                           **({} if scope == "report" else {"sc": scope})}).scalar()}
         if res.get("status") == "blocked":
             outcome = "blocked"
 
@@ -433,9 +450,12 @@ FULL_MODEL_DEFAULT = "sonnet"
 
 
 def model_for(slot: Slot, finding_model: str = FINDING_MODEL_DEFAULT,
-              full_model: str = FULL_MODEL_DEFAULT) -> tuple[str, str]:
+              full_model: str = FULL_MODEL_DEFAULT, scope: str = "report") -> tuple[str, str]:
     """(model, reason) for one claimed slot."""
     from fin2.verification import ops
+    if scope != "report":
+        from fin2.verification import scope_review
+        return scope_review.model_for(scope, slot, finding_model, full_model)
     d = ops.slot_detail(slot)
     if ops.recheck_list(slot):
         return full_model, "recheck"

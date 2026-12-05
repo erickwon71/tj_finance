@@ -215,6 +215,16 @@ def init_era(era: str = "2015+") -> dict:
             ON CONFLICT (corp_code, fiscal_year, fiscal_period)
             DO UPDATE SET corp_rank = EXCLUDED.corp_rank
         """), {"era": era, "er": era_rank}).rowcount
+        # Inactive (delisted) corps are out of the verification scope (user decision 2026-12-05):
+        # their slots stay blocked, never pending. The universe above already skips them for new
+        # slots; this catches a slot that was pending when its company became inactive.
+        conn.execute(text("""
+            UPDATE verification.progress p
+               SET status = 'blocked',
+                   note = 'inactive corp: out of verification scope (2026-12-05)'
+              FROM corporations c
+             WHERE c.corp_code = p.corp_code AND c.is_active = false
+               AND p.status = 'pending'"""))
         conn.execute(text("""
             CREATE TEMP TABLE _new ON COMMIT DROP AS
             SELECT rcept_no, corp_code, fiscal_year, fiscal_period, seq, is_amendment FROM _f

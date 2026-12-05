@@ -251,9 +251,14 @@ def cmd_skip(a):
 def cmd_issue_add(a):
     if _scope(a) != "report":
         from fin2.verification import scope_review
-        if not a.json_file:
-            raise VqError("note/biz 이슈는 --json-file 로 등록한다(항목: table_ref, account_label, column_label, error_type, evidence, ...)")
-        items = json.loads(Path(a.json_file).read_text(encoding="utf-8"))
+        # The model session cannot Write files (dontAsk mode), so the items also come inline (--items).
+        if a.items:
+            items = json.loads(a.items)
+        elif a.json_file:
+            items = json.loads(Path(a.json_file).read_text(encoding="utf-8"))
+        else:
+            raise VqError("note/biz 이슈는 --items '<JSON 배열>' 또는 --json-file 로 등록한다"
+                          "(항목: table_ref, account_label, column_label, error_type, evidence, ...)")
         items = items if isinstance(items, list) else [items]
         ids = scope_review.add_issues(_scope(a), a.rcept, items)
         print(f"이슈 등록 {len(ids)}건: {ids}")
@@ -642,6 +647,7 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--note", required=True); x.set_defaults(fn=cmd_skip)
     x = sp.add_parser("issue"); isp = x.add_subparsers(dest="sub", required=True)
     y = isp.add_parser("add"); y.add_argument("--rcept", required=True); y.add_argument("--json-file")
+    y.add_argument("--items", help="note/biz: 이슈 항목 JSON 배열 문자열(모델 세션은 파일을 쓸 수 없다)")
     y.add_argument("--scope", default="report", choices=["report", "note", "biz"])
     for f in ops._ISSUE_FIELDS:
         y.add_argument("--" + f.replace("_", "-"), dest=f)

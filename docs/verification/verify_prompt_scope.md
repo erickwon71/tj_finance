@@ -53,9 +53,9 @@
    - `no_source`·`no_structure` 이고 **저장 표가 0개**(show 의 `저장 표 0개`)이며 웹뷰에도 해당 섹션의 저장 대상 표가 없다 → `vq.py skip --scope <scope> --rcept <rcept> --note "저장 표 없음, 대조 대상 없음"`.
 5. 보류: 웹뷰를 끝내 못 읽은 필링은 `pass`·`skip` 하지 않고 pending 으로 둔다(요약의 대조 보류에 센다). 이미 등록한 이슈는 그대로 둔다.
 
-### 이슈 등록 (`vq.py issue add --scope <scope> --rcept <rcept> --json-file <임시 디렉터리>/issues_<rcept>.json`)
+### 이슈 등록 (`vq.py issue add --scope <scope> --rcept <rcept> --items '<JSON 배열>'`)
 
-임시 디렉터리에 JSON 배열 파일을 `Write` 로 쓴 뒤 위 명령으로 등록한다(여러 건을 한 번에). 항목 칸:
+**파일을 쓰지 않는다**(`Write` 는 이 세션에서 거부된다). 항목들의 JSON 배열을 한 줄 문자열로 `--items` 에 홑따옴표로 감싸 한 번의 `vq.py` 호출로 등록한다(여러 건을 한 번에). 값 안에 홑따옴표가 있으면 빼거나 다른 문자로 바꾼다. 항목 칸:
 
 | 칸 | 값 |
 |---|---|

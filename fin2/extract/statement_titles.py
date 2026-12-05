@@ -663,6 +663,13 @@ _R403_NOTE_HEADING_LINE_RE = re.compile(
     r"(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩⅪⅫ]+\.|\d+\.|[가-하]\.)?"
     r"(?:연결|별도)?(?:재무제표(?:의|에대한|)?)?(?:주석사항|주석)(?:-계속)?")
 _R403_NOTE_HEADING_MAX_LEN = 24
+# R412 switch: the same line-level heading also accepts '주석에 관한사항' ('2. 연결재무제표 주석에 관한사항',
+# '7.별도재무제표 주석에 관한사항'). Shinhwa Pretec 20141201000058 opens both note zones this way; it was never
+# recognised, so note 33 '연결현금흐름표' fragments opened a 2nd consolidated CF (#573136).
+_R412_NOTE_HEADING_ABOUT = True
+_R412_NOTE_HEADING_ABOUT_RE = re.compile(
+    r"(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩⅪⅫ]+\.|\d+\.|[가-하]\.)?"
+    r"(?:연결|별도)?(?:재무제표(?:의|에대한|)?)?주석에관한사항(?:-계속)?")
 
 
 def is_legacy_note_marker(text: str) -> bool:
@@ -679,7 +686,9 @@ def is_legacy_note_marker(text: str) -> bool:
     line = re.sub(r"\s+", "", first_line)
     if not line or len(line) > _R403_NOTE_HEADING_MAX_LEN:
         return False
-    return _R403_NOTE_HEADING_LINE_RE.fullmatch(line) is not None
+    if _R403_NOTE_HEADING_LINE_RE.fullmatch(line) is not None:
+        return True
+    return _R412_NOTE_HEADING_ABOUT and _R412_NOTE_HEADING_ABOUT_RE.fullmatch(line) is not None
 
 
 def _classify_legacy_heading_core(

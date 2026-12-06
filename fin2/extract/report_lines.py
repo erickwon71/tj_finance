@@ -1861,6 +1861,9 @@ def _grid_header_split(table, *, use_header_span: bool = False):
             elif split_amount_with_tail(c.text) is not None or is_stacked_amount_cell(c.text):   # R294-d / R296
                 amount_cols.add(c.grid_col)
                 real_amount_cols.add(c.grid_col)
+            elif is_malformed_comma_amount_cell(c.text):   # R414: a comma-broken amount is still an amount column
+                amount_cols.add(c.grid_col)
+                real_amount_cols.add(c.grid_col)
             elif c.text.strip() in _LABEL_REGION_PLACEHOLDERS:
                 amount_cols.add(c.grid_col)
 

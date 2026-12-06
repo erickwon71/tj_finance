@@ -53,7 +53,8 @@ def is_accounting_policy_title(section_path: str | None) -> bool:
 # the period word glued to a header word of the list below. Current-period words get the same reading, so a
 # path like '당기말장부금액>전기말장부금액' still ranks by its first period word.
 _HEADER_WORD = r"(?:장부|금액|잔액|합계|누적|3개월|취득|공정|기말|기초|손익)"
-_CUR_SEG = re.compile(r"^(?:당기|당분기|당반기|금기)(?:(?:말|초)|(?![가-힣])|(?=" + _HEADER_WORD + "))")
+# R417-b: '당기손익인식금융부채' (FVTPL) is a category, not the current period: the 당기 before 손익인식 names no period
+_CUR_SEG = re.compile(r"^(?:당기(?!손익인식)|당분기|당반기|금기)(?:(?:말|초)|(?![가-힣])|(?=" + _HEADER_WORD + "))")
 # R411-b (2026-12-05): a prior-period word also counts when it is glued to the word that names what the
 # column holds ('전기누계', '전기순이익', '전기 반기', '전기중간기간') and for the one before the prior
 # period ('전전기', '전전기말'). Measured on the loaded notes: ~70k rows of those were left. NOT prior:

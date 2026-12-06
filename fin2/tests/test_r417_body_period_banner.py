@@ -57,3 +57,10 @@ def test_switch_off_keeps_the_old_reading(tmp_path):
     finally:
         ns._R417_BODY_PERIOD_BANNER = True
     assert [l for l in rows if l.value_won == 44999000]
+
+
+def test_fvtpl_category_is_not_the_current_period():
+    # R417-b: '당기손익인식금융부채>전 기 말>장부금액' (20160513005473 separate table 9) is a prior-period column
+    assert ns.is_prior_period_label("당기손익인식 금융부채>전 기 말>장부금액>금융자산 :>대여금 및 수취채권")
+    assert ns.period_rank("당기손익인식금융자산") is None
+    assert ns.period_rank("당기>매출") == 0 and ns.period_rank("당기손익>전기") == 0

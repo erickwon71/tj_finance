@@ -263,7 +263,7 @@ def _apply_duplicate_period_label_fix(header_cols, rcept_no, statement, basis):
 
 from parser.common.amount_normalizer import (
     detect_unit_declaration, parse_amount, parse_amount_decimal, fractional_or_none,
-    normalize_account_name, strip_cell_whitespace, _CELL_OWN_WON_RE)
+    normalize_account_name, strip_cell_whitespace, is_malformed_comma_amount_cell, _CELL_OWN_WON_RE)
 
 from parser.xml.section_detector import (
     assign_tables_to_dart_sections, assign_note_tables_with_titles,
@@ -2340,7 +2340,10 @@ def _emit_note_lines(
                     # R291: a two-amount cell is not read as a number either, but its row is kept
                     is_unreadable = amount is None and (
                         col_idx in unreadable
-                        or (col_idx < len(row.raw_amounts) and is_pair_amount_cell(row.raw_amounts[col_idx])))
+                        or (col_idx < len(row.raw_amounts) and is_pair_amount_cell(row.raw_amounts[col_idx]))
+                        # R414: a comma-broken amount ('32,75') is not read as a number, row kept
+                        or (col_idx < len(row.raw_amounts)
+                            and is_malformed_comma_amount_cell(row.raw_amounts[col_idx])))
                     raw = row.raw_amounts[col_idx] if col_idx < len(row.raw_amounts) else ""
                     if emit_fx is not None and _R370_NOTE_FX_AMOUNTS:
                         for fx in extract_fx_cell(raw, label=row.account_name,

@@ -42,6 +42,19 @@ _GROUPED_INT_RE = re.compile(r"\d{1,3}(?:,\d{3})*")
 # R2-결측 스위치(2026-12-06): 깨진 콤마 그룹 셀은 금액으로 읽지 않는다(사용자 결정).
 _R2_MALFORMED_COMMA_NULL = True
 _DECIMAL_RE = re.compile(r"\d+\.\d+")
+_MALFORMED_COMMA_CELL_RE = re.compile(r"\(?-?\d[\d,]*(?:\.\d+)?\)?")
+
+
+def is_malformed_comma_amount_cell(text) -> bool:
+    """R414: the whole cell is one comma-broken amount ('581,40', '92,31386,801') that parse_amount refuses.
+
+    Callers keep the row with value NULL and the printed text in value_raw (as R290/R291 do).
+    """
+    t = "".join((text or "").split())
+    if not _R2_MALFORMED_COMMA_NULL or "," not in t or not _MALFORMED_COMMA_CELL_RE.fullmatch(t):
+        return False
+    int_part = t.strip("()-").split(".", 1)[0]
+    return _GROUPED_INT_RE.fullmatch(int_part) is None
 
 # ── 로마숫자 접두어(유니코드 한 글자=Ⅲ 처럼 여러 자리를 나타냄) → ASCII 다중문자 치환표.
 # normalize_account_name() 의 혼합표기('XⅢ.' 처럼 ASCII 와 유니코드가 섞인 접두어) 정규화에 씀

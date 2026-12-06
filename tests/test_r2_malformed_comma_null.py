@@ -22,3 +22,9 @@ def test_broken_comma_group_is_not_an_amount(cell):
 ])
 def test_well_formed_amounts_unchanged(cell, expected):
     assert parse_amount(cell, 1) == expected
+
+
+def test_malformed_comma_cell_detector_for_row_keeping():
+    from parser.common.amount_normalizer import is_malformed_comma_amount_cell as f
+    assert f("32,75") and f("581,40") and f("92,31386,801") and f(" 1,2 ")
+    assert not f("1,234") and not f("(1,234)") and not f("1,106.52") and not f("12") and not f("")

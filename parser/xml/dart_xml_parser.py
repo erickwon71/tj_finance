@@ -302,6 +302,13 @@ _BAD_LT = re.compile(
 _AMOUNT_STACK_BREAK = re.compile(rb"(?<=,\d{3})&cr;(?=(?:&cr;)*(?:\d{1,3}(?:,\d{3})*|\(\d{1,3}(?:,\d{3})+\)|-)(?:&cr;|<|\s|$))"
                                    rb"|(?<=&cr;-)&cr;(?=\d{1,3}(?:,\d{3})*(?:&cr;|<|\s|$))")
 _R296B_DASH_FIRST_LINE = True
+# R413 - a cell that prints the SAME small integer on two lines (`90&cr;90`, 신원종합개발 20170515003358
+# table 149: the day count of a treasury-share row, printed once per line) keeps its line break. R224 deletes
+# `&cr;`, which glued the two lines into `9090`, a value printed nowhere. With the break kept the cell has two
+# numbers, so parse_amount's guard reads it as no number and the raw text stays in value_raw (R6).
+# Only the identical pair is handled: a differing pair (`44&cr;6`) may be one number split across lines (R202).
+_R413_IDENTICAL_LINES_BREAK = re.compile(rb">(\s*)(\d{1,3})&cr;(?=\2\s*<)")
+_R413_IDENTICAL_LINES = True
 _DASH_FIRST_LINE_BREAK = re.compile(rb"(?<=>-)&cr;(?=\d{1,3}(?:,\d{3})+(?:&cr;|<|\s|$))")
 # R301 - the same for dash lines followed by blanks or repeated (`- &cr;- &cr;1,473,000,000`, 피제이전자
 # 20150813000809 table 13): every lone dash line breaks, so the cell is no negative amount either
@@ -414,6 +421,8 @@ def sanitize_dart_xml(raw: bytes) -> bytes:
     &quot;/&lt; 가 다시 이스케이프되지 않는다."""
     out = _mark_stacked_rows(raw) if _R296_STACKED_ROWS else raw
     out = _AMOUNT_STACK_BREAK.sub(b"&#10;", out)               # R246 — before R224 deletes &cr;
+    if _R413_IDENTICAL_LINES:
+        out = _R413_IDENTICAL_LINES_BREAK.sub(rb">\1\2&#10;", out)   # R413 — before R224
     if _R296B_DASH_FIRST_LINE:
         out = _DASH_FIRST_LINE_BREAK.sub(b"&#10;", out)
     if _R301_DASH_LINES:

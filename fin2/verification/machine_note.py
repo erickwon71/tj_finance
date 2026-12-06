@@ -325,12 +325,59 @@ def _prior_columns(grid) -> set:
     return out
 
 
+_R416_LEGACY_SOURCE = True          # mn33 / R416 switch (off = the section TITLE test alone, as before)
+_STATEMENT_TITLE_RE = re.compile(r"^(?:연결)?(?:재무상태표|포괄손익계산서|손익계산서|현금흐름표|자본변동표|대차대조표)제\d+기")
+
+
+def _legacy_zone_tables(root) -> list:
+    """[(basis, table)] of an old-layout document: `XI. 재무제표 등` holds the statements AND the notes, the note
+    zones open at printed marker lines (the same reading as `fin2/extract/legacy_notes.py`, written on the
+    independent HTML tree). A statement table (`연결 재무상태표 제 37 기 ...`) is no note table."""
+    from fin2.extract import legacy_notes as ln
+
+    out: list = []
+    inside = False
+    current = None
+    for el in root.iter():
+        tag = el.tag.lower() if isinstance(el.tag, str) else ""
+        if tag.startswith("section"):
+            t = el.find("title")
+            norm = re.sub(r"\s+", "", re.sub(r"^\s*[IVXⅠ-Ⅻ\d]+\s*[.．]\s*", "", mc._text(t) if t is not None else ""))
+            if inside and norm != "재무제표등":
+                break
+            inside = norm == "재무제표등"
+            continue
+        if not inside or tag not in ("p", "title", "span", "table"):
+            continue
+        anc = el.getparent()
+        nested = False
+        while anc is not None:
+            if isinstance(anc.tag, str) and anc.tag.lower() == "table":
+                nested = True
+                break
+            anc = anc.getparent()
+        if nested:
+            continue
+        txt = " ".join("".join(el.itertext()).split())
+        if tag == "table":
+            if len(txt) <= ln._MARKER_MAX_LEN and ln._is_note_marker(txt):
+                current = ln._marker_kind(txt)
+                continue
+            if current is not None and not _STATEMENT_TITLE_RE.match(re.sub(r"\s+", "", txt)[:40]):
+                out.append(("consolidated" if current == ln.SEC_CONSOL_NOTE else "separate", el))
+            continue
+        if txt and ln._is_note_marker(txt):
+            current = ln._marker_kind(txt)
+    return out
+
+
 def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
     root = mb.parse_source_root(path)
     els = list(root.iter("table"))              # keep the element proxies alive: id() stays stable
     out: list[SrcTable] = []
     seen: set = set()
     found = False
+    zone: list[tuple[str, object]] = []
     for sec in root.iter():
         if not (isinstance(sec.tag, str) and sec.tag.lower().startswith("section")):
             continue
@@ -344,75 +391,80 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
             if id(tb) in seen:
                 continue
             seen.add(id(tb))
-            st = SrcTable(idx=len(out), basis=basis)
-            # mn31 / R375: a row is a blank-label row when its first cell is blank EVEN with the rowspan-inherited
-            # cells filled in (an inherited label cell is a label: R166 loads the row). Row-aligned flags.
-            grid_filled = mb._own_grid(tb, clean=_clean, copies=True)
-            blank_flags = _blank_label_flags(tb, grid_filled)
-            prior_cols = _prior_columns(grid_filled)         # mn32
-            for copies, target in ((False, st.amounts), (True, st.alt_amounts)):
-                grid = mb._own_grid(tb, clean=_clean, copies=copies)
-                flags_ok = len(grid) == len(blank_flags)
-                for row_no, row in enumerate(grid):
-                    # mn24: the loader drops a row whose own label cell is empty (user decision 2026-11-06:
-                    # per-bank detail rows under a blank '구분' cell are not loaded)
-                    if _MN24_BLANK_LABEL and copies and row and not row[0] and any(row[1:]):
-                        continue
-                    blank_row = bool(flags_ok and blank_flags[row_no])        # mn31 / R375
-                    # mn22: a cell the loader reads as an amount ('1,500,000 USD 4,000,000') is no label
-                    label = next((c for c in row if c and mc.parse_amount(c) is None
-                                  and _read_source_cell(c) is None), "")
-                    # mn21: the 주당 test reads the innermost text cell, like the DB side
-                    # (the last text cell BEFORE the first amount: a trailing remark column is no label)
-                    inner = []
-                    for c in row:
-                        if c and mc.parse_amount(c) is None:
-                            inner.append(c)
-                        elif c and _read_source_cell(c) is not None:
-                            break
-                    ps_label = inner[-1] if inner else label
-                    stacked = _stacked_lines(row, label)
-                    if stacked:
-                        for lab_line, items in stacked:
-                            for col, line in items:
-                                if col in prior_cols:
-                                    continue
-                                v = _read_source_cell(line)
-                                if v is None or abs(v) < MIN_AMOUNT or _PER_SHARE.search(lab_line):
-                                    continue
-                                target.append((v, mb.norm(lab_line)[:80], col, blank_row))
-                        continue
-                    row_digits = {re.sub(r"\D", "", c) for c in row if c and "." not in c and _read_source_cell(c) is not None}
-                    for col, cell in enumerate(row):
-                        if not cell or cell == label or col in prior_cols:
-                            continue
-                        v = _read_source_cell(cell)
-                        if _MN30_DOT_GROUPED_FIRST and v is not None and "." in cell:
-                            # mn30: '4,000.000' beside '4,000,000' in the row is the dot-grouped print of 4,000,000 (R158),
-                            # not the decimal 4,000.000
-                            dv = _read_dot_grouped(cell, row_digits)
-                            if dv is not None:
-                                v = dv
-                        if v is None:
-                            v = _read_dot_grouped(cell, row_digits)
-                        if v is None and copies and not _PER_SHARE.search(ps_label):
-                            m = _DECIMAL_CELL.match(cell)
-                            if m:                       # mn17: the loader stores the ROUND_HALF_UP integer
-                                v = int(Decimal(m.group(1).replace(",", "")).to_integral_value(rounding=ROUND_HALF_UP))
-                                if abs(v) >= MIN_AMOUNT:
-                                    target.append((v, mb.norm(label)[:80], col, blank_row))
+            zone.append((basis, tb))
+    if not found and _R416_LEGACY_SOURCE:
+        zone = _legacy_zone_tables(root)            # R416: old-layout document, note zones are printed marker lines
+        found = bool(zone)
+    for basis, tb in zone:
+        st = SrcTable(idx=len(out), basis=basis)
+        # mn31 / R375: a row is a blank-label row when its first cell is blank EVEN with the rowspan-inherited
+        # cells filled in (an inherited label cell is a label: R166 loads the row). Row-aligned flags.
+        grid_filled = mb._own_grid(tb, clean=_clean, copies=True)
+        blank_flags = _blank_label_flags(tb, grid_filled)
+        prior_cols = _prior_columns(grid_filled)         # mn32
+        for copies, target in ((False, st.amounts), (True, st.alt_amounts)):
+            grid = mb._own_grid(tb, clean=_clean, copies=copies)
+            flags_ok = len(grid) == len(blank_flags)
+            for row_no, row in enumerate(grid):
+                # mn24: the loader drops a row whose own label cell is empty (user decision 2026-11-06:
+                # per-bank detail rows under a blank '구분' cell are not loaded)
+                if _MN24_BLANK_LABEL and copies and row and not row[0] and any(row[1:]):
+                    continue
+                blank_row = bool(flags_ok and blank_flags[row_no])        # mn31 / R375
+                # mn22: a cell the loader reads as an amount ('1,500,000 USD 4,000,000') is no label
+                label = next((c for c in row if c and mc.parse_amount(c) is None
+                              and _read_source_cell(c) is None), "")
+                # mn21: the 주당 test reads the innermost text cell, like the DB side
+                # (the last text cell BEFORE the first amount: a trailing remark column is no label)
+                inner = []
+                for c in row:
+                    if c and mc.parse_amount(c) is None:
+                        inner.append(c)
+                    elif c and _read_source_cell(c) is not None:
+                        break
+                ps_label = inner[-1] if inner else label
+                stacked = _stacked_lines(row, label)
+                if stacked:
+                    for lab_line, items in stacked:
+                        for col, line in items:
+                            if col in prior_cols:
                                 continue
-                        if v is None or abs(v) < MIN_AMOUNT or _PER_SHARE.search(ps_label):
-                            if not copies and mc.parse_amount(cell) not in (None, mc._EMPTY):
-                                st.n_skipped += 1
+                            v = _read_source_cell(line)
+                            if v is None or abs(v) < MIN_AMOUNT or _PER_SHARE.search(lab_line):
+                                continue
+                            target.append((v, mb.norm(lab_line)[:80], col, blank_row))
+                    continue
+                row_digits = {re.sub(r"\D", "", c) for c in row if c and "." not in c and _read_source_cell(c) is not None}
+                for col, cell in enumerate(row):
+                    if not cell or cell == label or col in prior_cols:
+                        continue
+                    v = _read_source_cell(cell)
+                    if _MN30_DOT_GROUPED_FIRST and v is not None and "." in cell:
+                        # mn30: '4,000.000' beside '4,000,000' in the row is the dot-grouped print of 4,000,000 (R158),
+                        # not the decimal 4,000.000
+                        dv = _read_dot_grouped(cell, row_digits)
+                        if dv is not None:
+                            v = dv
+                    if v is None:
+                        v = _read_dot_grouped(cell, row_digits)
+                    if v is None and copies and not _PER_SHARE.search(ps_label):
+                        m = _DECIMAL_CELL.match(cell)
+                        if m:                       # mn17: the loader stores the ROUND_HALF_UP integer
+                            v = int(Decimal(m.group(1).replace(",", "")).to_integral_value(rounding=ROUND_HALF_UP))
+                            if abs(v) >= MIN_AMOUNT:
+                                target.append((v, mb.norm(label)[:80], col, blank_row))
                             continue
-                        target.append((v, mb.norm(label)[:80], col, blank_row))
-            if st.amounts or st.alt_amounts:
-                st.values = tuple(a[0] for a in st.amounts)
-                st.alt_values = tuple(a[0] for a in st.alt_amounts)
-                st.valueset = Counter(st.alt_values)           # superset: overlap scoring
-                st.labels = frozenset(a[1] for a in st.alt_amounts if a[1])
-                out.append(st)
+                    if v is None or abs(v) < MIN_AMOUNT or _PER_SHARE.search(ps_label):
+                        if not copies and mc.parse_amount(cell) not in (None, mc._EMPTY):
+                            st.n_skipped += 1
+                        continue
+                    target.append((v, mb.norm(label)[:80], col, blank_row))
+        if st.amounts or st.alt_amounts:
+            st.values = tuple(a[0] for a in st.amounts)
+            st.alt_values = tuple(a[0] for a in st.alt_amounts)
+            st.valueset = Counter(st.alt_values)           # superset: overlap scoring
+            st.labels = frozenset(a[1] for a in st.alt_amounts if a[1])
+            out.append(st)
     return out, found
 
 

@@ -261,6 +261,7 @@ def _apply_duplicate_period_label_fix(header_cols, rcept_no, statement, basis):
     ]
 
 
+from fin2.extract import legacy_notes as _legacy_notes
 from parser.common.amount_normalizer import (
     detect_unit_declaration, parse_amount, parse_amount_decimal, fractional_or_none,
     normalize_account_name, strip_cell_whitespace, is_malformed_comma_amount_cell, _CELL_OWN_WON_RE)
@@ -2258,6 +2259,7 @@ _R370_NOTE_FX_AMOUNTS = True
 
 def _emit_note_lines(
     root, *, emit, corp_code, rcept_no, report_fiscal_year, report_fiscal_period, emit_fx=None,
+    body_table_ids=None,
 ) -> None:
     """주석 섹션(연결/별도) 표를 tree 로 전사한다 — **본문과 동일 원칙**(충실전사·판단 없음).
 
@@ -2277,6 +2279,10 @@ def _emit_note_lines(
       · period_kind = NULL. section_path = 주석 제목(로케이터).
     interim 누적컬럼 로직도 적용 안 함(주석엔 무의미)."""
     sec_tables = assign_note_tables_with_titles(root)
+    if (not sec_tables and _legacy_notes._R416_LEGACY_NOTE_ZONES and body_table_ids is not None
+            and report_fiscal_year >= _legacy_notes.R416_MIN_FY):
+        # R416: an old-layout document has no note SECTION; its note zones are printed marker lines
+        sec_tables = _legacy_notes.legacy_note_tables_with_titles(root, body_table_ids)
     for sec_kind, basis in ((SEC_CONSOL_NOTE, "consolidated"), (SEC_SEP_NOTE, "separate")):
         for table_seq, (table, note_title) in enumerate(sec_tables.get(sec_kind, [])):
             # ★게이트 완화(사용자 결정 D4, 2026-07-31): 콤마 금액 행 **1 개**면 전사한다.
@@ -2739,6 +2745,7 @@ def extract_report_lines(
             root, emit=lines.append, corp_code=corp_code, rcept_no=rcept_no,
             report_fiscal_year=report_fiscal_year, report_fiscal_period=report_fiscal_period,
             emit_fx=lines.note_fx.append,
+            body_table_ids={id(t) for tws in groups.values() for t, _u, _k in tws},
         )
         # R411: current-period cells and non-policy notes only (reading scope, no value change)
         n_scoped = scope_extracted_lines(lines)

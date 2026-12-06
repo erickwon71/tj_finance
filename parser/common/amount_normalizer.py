@@ -37,6 +37,10 @@ _PLAIN_INT_RE = re.compile(r"\d+")
 
 # 정상 금액 표기: 콤마는 3자리 그룹 경계에만 온다. 소수부 허용('1,106.52' 환율·주가).
 _WELL_FORMED_RE = re.compile(r"\d{1,3}(,\d{3})+(\.\d+)?")
+# 정수부 정상 표기(콤마 없음 또는 3자리 그룹). R2-결측 판정에 쓴다.
+_GROUPED_INT_RE = re.compile(r"\d{1,3}(?:,\d{3})*")
+# R2-결측 스위치(2026-12-06): 깨진 콤마 그룹 셀은 금액으로 읽지 않는다(사용자 결정).
+_R2_MALFORMED_COMMA_NULL = True
 _DECIMAL_RE = re.compile(r"\d+\.\d+")
 
 # ── 로마숫자 접두어(유니코드 한 글자=Ⅲ 처럼 여러 자리를 나타냄) → ASCII 다중문자 치환표.
@@ -545,6 +549,15 @@ def parse_amount_decimal(cell_text: str, multiplier: int = 1) -> Optional[Decima
     #   숫자열이 실제로 틀리는 건 **두 숫자가 이어붙은 때**이고, 그때는 자릿수가 폭발한다:
     #     '316,305268,96147,344' → 3경 1,630조 (자릿수 17 — 날조)
     #   그래서 콤마 문법은 못 믿어도 자릿수는 믿을 수 있다 → 아래 _AMOUNT_SANE_MAX 로 가린다.
+    # ── R2-결측(2026-12-06, 사용자 결정): 콤마가 있는데 3자리 그룹 경계가 깨졌으면 금액으로
+    #   읽지 않는다(값 NULL, 원문은 value_raw). 예: 원문 '581,40' 을 58,140 으로 읽으면 원문에
+    #   없는 값이 된다(루트K 20161129000448 등 5필링, R0-2 위반). 정수부는 '1' 또는 '000' 형태
+    #   3자리 그룹이어야 하고, 소수부는 자유롭다('1,106.52' 는 정상).
+    if _R2_MALFORMED_COMMA_NULL and "," in s:
+        int_part = s.split(".", 1)[0]
+        if not _GROUPED_INT_RE.fullmatch(int_part):
+            return None
+
     s = s.replace(',', '')          # 천 단위 구분자 제거
 
     if not s or s in _BLANK_PATTERNS:

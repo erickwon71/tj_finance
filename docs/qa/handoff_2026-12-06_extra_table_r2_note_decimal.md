@@ -1,0 +1,136 @@
+# 핸드오프 2026-12-06 — note extra_table 배치 · R2 결측 · 주석 소수 정확값
+
+다음 세션은 이 문서의 "다음 세션 시작점"부터 읽는다. 작업 워크트리: `camp_err_review`(수정 세션). 이 문서 작성 시점에 **커밋·push 는 하지 않았다**.
+
+---
+
+## 다음 세션 시작점
+
+1. **DB 스키마 변경을 소유자가 먼저 실행해야 한다.** `note_lines` 소유자가 아닌 `tjf_fix` 롤로는 실패한다(`must be owner of table note_lines`). 아래 SQL을 소유자 계정으로 실행한다(또는 `collector/db.py` 마이그레이션을 관리자 경로로 돌린다).
+   ```bash
+   psql "$DATABASE_URL" -c "ALTER TABLE note_lines ADD COLUMN IF NOT EXISTS value_exact NUMERIC"
+   ```
+   **이 컬럼이 생기기 전에는 커밋을 push 하거나 주석을 재적재하지 않는다.** 현재 워크트리의 `_NOTE_INSERT_COLS` 에 `value_exact` 가 들어 있어서, 컬럼이 없으면 주석 insert 가 실패한다.
+2. 컬럼 적용 확인 후 미커밋 변경을 커밋한다(아래 "미커밋 변경" 참고). 커밋 메시지 초안은 아래에 있다.
+3. **재적재 범위 결정**(사용자 판단, 되돌리기 어려움 — 아래 "결정 대기" 참고).
+4. 재적재 전에 룰 문서(R414)와 색인을 추가한다.
+5. 기간 블록 파서 수정(이슈 573982)은 별도 배치로 진행한다(아래 "남은 작업" 6번).
+
+---
+
+## 완료한 것
+
+### A. note extra_table 194건 (batch 328, 329)
+
+- 기계 검증(mn6/mn32)이 `extra_table` 194건을 올렸다. 원인은 **기계 표 매칭 오판**이었다.
+- 샘플(20150813000556, DMS 2015H1)을 보니 DB 표가 원문에 없는 게 아니라 같은 표 번호의 원문 표가 있었다(`&cr;` 로 쪼개진 셀 때문에 겹침 비율이 낮게 나옴).
+- 판정 스크립트(`docs/qa/extra_table_note_classify_2026-12-06.py`, 읽기 전용)로 194건을 확인했다.
+  - 186건: 같은 source 표 번호에 있는 DB 금액이 원문 인쇄 문자열과 모두 일치 → **no_fix**(DB = 원문). 결과는 `docs/qa/extra_table_note_value_check_2026-12-06.tsv`.
+  - 8건: DB 금액이 원문과 다름 또는 판정 불가 → **defer**(보류).
+- 배치 328: `done`. 재적재 대상 72건은 코드 변경이 없어서 재적재하지 않는다(정리 완료).
+- 배치 329: `abandoned`. 보류 8건은 `vq.py issues --type extra_table --scope note --held` 에 보인다.
+- no_fix 186건(+ 기존 3건) = verify 러너가 자동 withdraw 할 대기 상태.
+
+보류 8건 목록과 원인:
+
+| issue_id | rcept | 원인 |
+|---|---|---|
+| 259832 | 20180402005428 (consolidated 112) | 체결가 소수 `6928.76` → DB `6929` (반올림) |
+| 259841 | 20180402005428 (separate 95) | 같은 원인 |
+| 573982 | 20160513005473 (separate 8) | 기간 블록 오독 (아래 B) |
+| 574260 | 20161129000448 (consolidated 35) | 깨진 콤마 `581,40` → 58,140,000 |
+| 574261 | 20161129000448 (separate 33) | 같은 원인 |
+| 574909 | 20181113000047 (separate 25) | 깨진 콤마 `32,75` → 3,275,000 |
+| 577753 | 20240514001079 (separate 47) | 깨진 콤마 `185,76` → 18,576,000 |
+| 578205 | 20251114002476 (separate 49) | 미수수익·리스부채 값 불일치(원인 미확정) |
+
+### B. 573982 는 "원문 XML 손상"이 아니었다
+
+- 이 필링은 본문 XML이 없고 `xbrl_zip` 만 있다. 로더(`fin2/verification/ops.py` `_reload_rcept`)는 이미 `viewer_xml_path`(`20160513005473.viewer.xml`)를 원문으로 쓴다.
+- 앞서 "손상"으로 본 것은 zip 경로를 XML로 파싱한 오판이었다.
+- 웹뷰 XML로 보면 별도 주석 표 8의 원문은 `당1분기말`(파생상품부채 `-`) 블록과 `전기말`(44,999) 블록으로 나뉘어 있다.
+- DB에는 전기말 값 44,999,000 이 `당1분기말` 라벨 아래로 들어가 있다. **표 안의 기간 블록 헤더를 잘못 읽는 파서 문제**다. 미해결.
+
+### C. R2 결측 규칙 (사용자 결정: "결측 처리")
+
+- 원칙: 3자리 그룹이 깨진 콤마 금액(`581,40`, `92,31386,801`, `1,074,7100`)은 금액으로 읽지 않는다. 값 NULL, 원문 문자열은 `value_raw`.
+- 코드: `parser/common/amount_normalizer.py` — `_R2_MALFORMED_COMMA_NULL` 스위치, `_GROUPED_INT_RE`.
+- 테스트: `tests/test_r2_malformed_comma_null.py` (10건 통과). 금액 관련 테스트 125건 통과.
+- 전체 테스트: 2,984건 통과(이 변경 **이전** 기준). 주석 emit 변경 후에는 주석·소수 EPS 관련 235건만 통과 확인.
+- 아직 룰 문서에 없다. **R414 로 `docs/rules/10_layer2_parse.md` 에 적고 `docs/PARSING_RULES.md` 색인에 한 줄 추가**해야 한다(규칙 문서는 main 과 camp_err_review 워크트리에서만 수정).
+
+### D. 주석 소수 정확값 (사용자 결정: "소수는 소수 값으로 저장")
+
+- `collector/db.py`: 마이그레이션 `2026_12_note_lines_value_exact` 추가 (`ALTER TABLE note_lines ADD COLUMN IF NOT EXISTS value_exact NUMERIC`).
+- `fin2/extract/report_lines.py`:
+  - 주석 emit 에서 `parse_amount_decimal` 로 정확값을 구하고, `value_won` 은 기존과 같은 반올림, `value_exact` 는 `fractional_or_none(exact)`.
+  - `_NOTE_INSERT_COLS` 에 `value_exact` 추가.
+- 이 변경은 **컬럼 적용 전에는 주석 적재를 깨뜨린다**(A 항목의 주의 참고).
+
+---
+
+## 미커밋 변경 (워크트리 `camp_err_review`)
+
+```
+M collector/db.py                          # value_exact 마이그레이션
+M fin2/extract/report_lines.py             # 주석 value_exact emit + insert 컬럼
+M parser/common/amount_normalizer.py       # R2 결측 스위치
+?? tests/test_r2_malformed_comma_null.py   # R2 결측 회귀 테스트
+?? docs/qa/malformed_comma_scan_2015plus_2026-12-06.tsv   # 2015+ 깨진 콤마 스캔 결과(20,723필링, 셀 95,455)
+?? docs/qa/malformed_comma_scan_2026-12-06.py              # 위 스캔 스크립트(읽기 전용)
+?? docs/qa/extra_table_note_value_check_2026-12-06.tsv     # extra_table 194건 값 대조 결과
+?? docs/qa/extra_table_note_classify_2026-12-06.py         # 위 대조 스크립트
+?? docs/qa/handoff_2026-12-06_extra_table_r2_note_decimal.md  # 이 문서
+```
+
+커밋 메시지 초안(커밋 전 확인 후 사용):
+
+```
+fix(layer2): R2 malformed comma cells are NULL; note decimals keep value_exact (batch 328/329)
+
+- parse_amount: a comma-broken amount cell ('581,40') is not read as a number (R2 결측, user decision 2026-12-06)
+- note_lines.value_exact NUMERIC added (migration 2026_12_note_lines_value_exact); note decimals keep exact value (R212 style)
+- batch 328: extra_table note 194 -> 186 no_fix (DB = printed), 8 held (defer)
+- batch 329: abandoned (holds recorded)
+- scan: 20,723 filings (2015+) with comma-broken amount cells, 95,455 cells (docs/qa/malformed_comma_scan_2015plus_2026-12-06.tsv)
+```
+
+---
+
+## 결정 대기 (사용자 판단)
+
+1. **재적재 범위**
+   - 2015년 이후 20,723필링 전수 재적재 (1,000필링 이상 → 되돌리기 어려움, 재적재 전 확인 필요).
+   - 보류 8건만 먼저 재적재.
+   - 지금은 보류하고 컬럼 추가·기간 블록 수정 뒤 다시 결정.
+2. **2014년 필링(XML 6,987건)**: 사용자가 2026-12-06 에 **R0-2 경계를 2015+ → 2014+ 로 옮겼다**(2014+ report_lines 검증 완료, biz·note 진행 중). `CLAUDE.local.md` 판정표 F4-b·F7-b·defer·백필 스캔 범위와 `docs/PARSING_RULES.md` 원칙 표·이행 상태를 갱신했다(`as_printed.py` 는 연도 게이트가 없어 코드 변경 없음). 위 깨진 콤마 스캔(20,723필링)은 2015+ 만이라 **2014 스캔이 아직 남아 있다** — 재적재 범위를 정하기 전에 먼저 돌린다.
+3. 2014+ biz·note 캠페인(2026-12-05, 저장된 표만 대조)과 R2 NULL·`value_exact` 는 같은 파서 경로를 지난다. 재적재 때 note 이슈(scope=note)의 2014 건도 대상에 넣는다.
+
+---
+
+## 남은 작업 (순서)
+
+1. [소유자] `note_lines.value_exact` 컬럼 추가 SQL 실행 (위 시작점 1).
+2. 컬럼 적용 확인 후 `pytest -q tests/ fin2/tests/` 전체 재실행(주석 emit 변경 반영).
+2-b. 2014 필링 6,987건 깨진 콤마 스캔(`docs/qa/malformed_comma_scan_2026-12-06.py`, 입력 목록에 2014 추가, 읽기 전용).
+3. 커밋 → `git merge --ff-only origin/main` 확인 → `git push origin HEAD:main`.
+4. R414 룰 작성(`docs/rules/10_layer2_parse.md`) + `docs/PARSING_RULES.md` 색인 한 줄 + 코드·테스트 링크.
+5. 재적재 범위 결정 후 `vq.py batch new` / `vq.py batch reload <id>` 로 실행. 체결가 2필링(259832, 259841)과 깨진 콤마 5필링(574260, 574261, 574909, 577753)이 1차 대상이다. 건수가 1,000 이상이면 `vq.py ask --category irreversible` 로 먼저 묻는다.
+6. 기간 블록 파서 수정(573982, `당1분기말`/`전기말` 블록) 별도 배치. 파서 수정 뒤 `docs/runbook_new_parser_pipeline_integration.md` 체크리스트(데일리 두 call site, 소급 백필, 검증)를 따른다.
+7. 578205 (미수수익·리스부채 불일치) 원인 확인.
+8. 보류 8건 중 extra_table 이 아닌 원인이 확인되면 해당 error_type 으로 옮긴다.
+
+---
+
+## 참고 파일 (scratchpad 는 세션 종료 시 지워질 수 있음 — 필요한 것은 docs/qa 에 복사해 둠)
+
+- 판정 원자료: `/private/tmp/claude-501/s/056620585042/scratchpad/extra_table_open.tsv`, `extra_table_db_rows.tsv`, `extra_table_classified.tsv`
+- 전수 XML 목록: `/private/tmp/claude-501/s/056620585042/scratchpad/xml_2015plus.tsv`
+- 주의: 백그라운드 스캔은 완료 후 종료된 상태다. 재실행이 필요하면 `docs/qa/malformed_comma_scan_2026-12-06.py` 를 `SP` 환경변수와 함께 실행한다(입력 목록 `xml_2015plus.tsv` 는 scratchpad 에 있다).
+
+## 관련 메모리
+
+- `project-2014-r0-2-boundary-user-declares` — 2014 경계는 사용자가 선언(2026-12-06 선언 완료, 2014+ 로 이동)
+- `biz-note-2014plus-campaign-2026-12-05` — 2014+ biz·note 캠페인
+- `feedback-root-cause-over-easy-path` — 근본 해결 우선
+- `feedback-layer2-printed-only-r0-2` — 계층2 는 인쇄값만

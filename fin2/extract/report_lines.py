@@ -2362,7 +2362,10 @@ def _emit_note_lines(
                     mult = None if is_unreadable or share_row else cu.multiplier(col_idx)
                     if own_unit == "won" and mult is not None:
                         mult = 1
-                    value = parse_amount(tail_first or raw, mult) if mult is not None else None
+                    # 2026-12-06(사용자 결정): 소수 금액은 정확값을 value_exact 에 싣는다(R212).
+                    exact = parse_amount_decimal(tail_first or raw, mult) if mult is not None else None
+                    value = (int(exact.to_integral_value(rounding=ROUND_HALF_UP))
+                             if exact is not None else None)   # = parse_amount 와 같은 반올림
                     emit(ReportLineRow(
                         corp_code=corp_code,
                         rcept_no=rcept_no,
@@ -2377,6 +2380,7 @@ def _emit_note_lines(
                         period_kind=None,
                         is_cumulative=False,
                         value_won=value,
+                        value_exact=fractional_or_none(exact),   # R212 — NULL 이면 value_won 이 정확값
                         # 단위를 확정한 열만 원문 문자열을 버린다(값으로 복원 가능).
                         # 확정 못 한 열은 **원문을 남긴다** — 그것이 NULL 을 정보손실이
                         # 아니게 만드는 유일한 장치다(units.py docstring 참고).
@@ -2956,7 +2960,7 @@ _NOTE_INSERT_COLS = (
     "corp_code rcept_no report_fiscal_year report_fiscal_period statement basis "
     "row_order depth node_role table_seq label_raw col_index "
     "col_label context_fiscal_year period_kind is_cumulative value_won value_raw adecimal "
-    "unit_source header_hint source_ref context_raw"
+    "unit_source header_hint source_ref context_raw value_exact"
 ).split()
 
 

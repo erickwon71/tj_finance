@@ -7828,3 +7828,24 @@ Q1 은 3개월 컨텍스트와 누적 컨텍스트의 기간이 같고 FY 는 3�
 > **측정(2026-12-06)** 2014년 이후 원문 XML 116,256개 중 `N&cr;N`·`N&cr;N` 칸이 있는 파일 841개(칸 2,609쌍). DB 적재값이 이어 붙인 값과 같은 칸은 12칸(11 필링). 같은 숫자 쌍 9칸(8 필링: 366·365·365·181·274·90·273·90·90, 20180515000164 에 두 칸) 은 이 규칙 대상. 다른 숫자 쌍 3칸(3 필링: 44·6→446, 1·12→112, 28·2→282)은 R202 해석일 수 있어 이 규칙 밖이고 미결.
 > **하지 않는 것** 값을 바꾸지 않는다. 칸을 NULL + `value_raw` 로 둘 뿐이다(R0-2, R6).
 > **코드·테스트** `tests/test_r413_identical_digit_lines_keep_break.py`(5건), 근거 이슈 #574397.
+
+## R414. 3자리 그룹이 깨진 콤마 금액(`581,40`·`92,31386,801`·`1,074,7100`)은 금액으로 읽지 않는다 — 값 NULL, 원문은 `value_raw` (2026-12-06, 사용자 결정 "결측 처리", 적용 계층: 2 — 읽기)
+
+> **상태** 유효 · **적용 계층** 2 · `parser/common/amount_normalizer.py::parse_amount` 안 `_R2_MALFORMED_COMMA_NULL` 스위치(`_GROUPED_INT_RE`)
+>
+> **규칙** 정수부가 `1~3자리(,3자리)*` 가 아니면(콤마 뒤 그룹이 3자리가 아님) 금액이 아니다. `value_won`·`value_exact` 는 NULL 이고 원문 문자열은 `value_raw` 에 남는다(R6).
+> **왜** 원문이 인쇄한 콤마가 깨진 칸을 숫자로 억지로 읽으면(`581,40`→58,140,000) 인쇄된 어디에도 없는 값이 적재된다(R0-2: 계층2 는 인쇄된 값만). 계층3 이 증명 가능한 경우에만 보정한다.
+> **측정(2026-12-06)** 2015+ 20,723필링·95,455칸(`docs/qa/malformed_comma_scan_2015plus_2026-12-06.tsv`), 2014 1,312필링·5,921칸(`docs/qa/malformed_comma_scan_2014_2026-12-06.tsv`). 스캔은 XML 칸 문자열만 보며 표 종류는 구분하지 않는다.
+> **근거 이슈** 보류 259832·259841(체결가 소수 반올림은 R415), 574260·574261·574909·577753(깨진 콤마).
+> **하지 않는 것** 값을 추정해 채우지 않는다. 소급 재적재 범위는 사용자 결정(1,000필링 이상은 `irreversible`).
+> **코드·테스트** `tests/test_r2_malformed_comma_null.py`(10건).
+
+## R415. 주석(`note_lines`) 소수 금액은 정확값을 `value_exact` 에 싣는다 — R212 와 같은 의미 (2026-12-06, 사용자 결정 "소수는 소수 값으로 저장", 적용 계층: 2 — 읽기)
+
+> **상태** 유효 · **적용 계층** 2 · `fin2/extract/report_lines.py::_emit_note_lines`(`parse_amount_decimal` → `fractional_or_none`), `_NOTE_INSERT_COLS`
+>
+> **규칙** `value_won` 은 종전과 같은 반올림(ROUND_HALF_UP) 정수, `value_exact` 는 반올림이 값을 바꾼 소수일 때만 정확값(정수면 NULL). 소비자는 `COALESCE(value_exact, value_won)`.
+> **왜** 체결가 `6928.76` 이 `6929` 로만 남아 원문과 달랐다(#259832·#259841).
+> **스키마** `collector/db.py` 마이그레이션 `2026_12_note_lines_value_exact`(컬럼 추가, 소유자 실행), `2026_12_verification_scope_hash_note_value_exact`(`fin2/verification/schema.sql` note 해시에 `value_exact` 추가 — NULL 은 `concat_ws` 가 건너뛰어 기존 행 해시 불변).
+> **소급** 기존 행은 재적재 때 채워진다(자동 아님). 범위는 사용자 결정.
+> **코드·테스트** `tests/test_r2_malformed_comma_null.py`, `fin2/tests/test_verification_schema.py`.

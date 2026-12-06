@@ -493,6 +493,15 @@ def _run_migrations() -> None:
         ("2026_07_note_lines_seq_default",
          "ALTER TABLE note_lines ALTER COLUMN id SET DEFAULT nextval('note_lines_id_seq')"),
 
+        # 2026-12-06(사용자 결정): 주석도 소수 금액은 정확값을 싣는다 — report_lines 의 R212
+        # value_exact 와 같은 의미(value_won 이 반올림한 정수일 때만 채움, 정수면 NULL).
+        # 컬럼 추가만 하는 DDL(메타데이터 변경, 기존 행 재작성 없음). 기존 행은 재적재 때 채워진다.
+        ("2026_12_note_lines_value_exact",
+         "ALTER TABLE note_lines ADD COLUMN IF NOT EXISTS value_exact NUMERIC"),
+        # note content hash (verification.compute_scope_hashes) includes value_exact; concat_ws skips
+        # NULL so hashes of rows without a fractional amount do not change.
+        ("2026_12_verification_scope_hash_note_value_exact", _apply_verification_schema),
+
         # 2026-07-28: 위 LIKE INCLUDING ALL 이 **본문용 인덱스 6개를 그대로 복제**하는데
         # 주석에는 맞지 않는 것이 섞여 있다. 아래로 교정한다(신규 DB·기존 DB 모두 동일 상태로 수렴).
         #   · context_fiscal_year : 주석은 연도를 주장하지 않아 이 컬럼이 **전량 NULL**(실측 non-null 0).

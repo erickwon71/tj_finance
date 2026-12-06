@@ -839,7 +839,7 @@ BEGIN
                    concat_ws('|', statement, basis, table_seq, row_order, depth, node_role,
                              label_raw, col_index, col_label, context_fiscal_year, period_kind,
                              is_cumulative, value_won, value_raw, adecimal, unit_source,
-                             header_hint) AS line
+                             header_hint, value_exact) AS line
             FROM public.note_lines WHERE rcept_no = p_rcept
         ), s AS (
             SELECT k, md5(string_agg(line, E'\n' ORDER BY line)) AS h, count(*) AS n FROM r GROUP BY k

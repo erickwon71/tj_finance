@@ -134,3 +134,13 @@ fix(layer2): R2 malformed comma cells are NULL; note decimals keep value_exact (
 - `biz-note-2014plus-campaign-2026-12-05` — 2014+ biz·note 캠페인
 - `feedback-root-cause-over-easy-path` — 근본 해결 우선
 - `feedback-layer2-printed-only-r0-2` — 계층2 는 인쇄값만
+
+---
+
+## 진행 결과 (2026-12-06 저녁, 같은 세션)
+
+- 소유자가 `note_lines.value_exact` 추가, 마이그레이션 `2026_12_verification_scope_hash_note_value_exact` 적용(note 해시에 `value_exact`).
+- 전체 pytest 2,984건 통과 → R414(깨진 콤마 NULL)·R415(주석 value_exact) 규칙 문서·색인 추가 → 커밋 37b562e, `origin/main` push 완료.
+- 2014 깨진 콤마 스캔: 1,312필링·5,921칸(`malformed_comma_scan_2014_2026-12-06.tsv`).
+- batch 330(보류 6건, 대상 rcept 4건) 재적재: 체결가 259832·259841 `fixed`(DB `value_exact` 6928.76 등). 깨진 콤마 4건(574260·574261·574909·577753)은 잘못된 값(58,140,000 등)이 DB에서 사라졌고 해당 셀은 현재 적재되지 않아(R411 당기만 범위로 보임) 검증기 재확인 대기(open).
+- 남음: 전수 재적재 범위 결정(2015+ 20,723 + 2014 1,312필링, `irreversible`), 573982 기간 블록 파서, 578205 원인.

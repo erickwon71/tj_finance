@@ -28,6 +28,7 @@ from parser.common.note_periods import _segments
 _R411_NOTE_SCOPE = True
 _R411_PRIOR_COLUMNS = True
 _R411_POLICY_NOTES = True
+_R417_BODY_PERIOD_BANNER = True      # R417: a period banner row INSIDE the table body re-labels the rows below it
 
 _NUM_HEAD = re.compile(r"^\s*[0-9]+(?:\.[0-9]+)*\s*[\.\)]?\s*")
 # Same normalisation as scripts/db_size_by_item.py: text before the first ':', note number
@@ -74,6 +75,33 @@ def period_rank(col_label: str | None):
         if _PRIOR_SEG.match(seg):
             return 1
     return None
+
+
+_BANNER_MAX_LEN = 14
+
+
+def body_period_banner(label: str | None, amounts) -> int | None:
+    """R417 - 0/1 when a body row is a period banner ('전기말:', '당기말', '전분기:'): a short row that is
+    only a period word and prints no amount. Anything else (a row with a value, a longer text) is None."""
+    if any((a or "").strip() for a in (amounts or ())):
+        return None
+    text = re.sub(r"\s+", "", (label or "")).rstrip(":：")
+    if not text or len(text) > _BANNER_MAX_LEN:
+        return None
+    return period_rank(text)
+
+
+def banner_col_label(banner: str | None, header_label: str | None) -> str | None:
+    """R417 - the column label of a row below a body period banner. When the banner names the same period
+    as the header does, the header label stands; otherwise the banner leads the path (the first period word of
+    the path decides, so a prior banner makes the rows prior)."""
+    if banner is None or not _R417_BODY_PERIOD_BANNER:
+        return header_label
+    rank = body_period_banner(banner, ())
+    if rank is None or rank == period_rank(header_label):
+        return header_label
+    text = " ".join(banner.split())
+    return f"{text}>{header_label}" if header_label else text
 
 
 def is_prior_period_label(col_label: str | None) -> bool:

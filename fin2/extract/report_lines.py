@@ -271,6 +271,7 @@ from parser.xml.section_detector import (
     SEC_CONSOL_NOTE, SEC_SEP_NOTE, table_direct_rows,
 )
 from fin2.extract.other_entity_tables import drop_other_entity_tables
+from fin2.extract import note_scope as _note_scope
 from fin2.extract.note_scope import note_line_excluded, scope_extracted_lines
 from fin2.extract.text import (
     _SECTION_META, _detect_fin_type, _detect_body_statement_tables,
@@ -2332,9 +2333,15 @@ def _emit_note_lines(
             #   상속 조건은 `inherited_declaration_text` docstring 참고(그 외엔 아무것도 안 줍는다).
             cu = note_column_units(table, note_col_labels)
             node_roles = _classify_positions(note_rows)
+            banner: str | None = None           # R417: the period banner row above the current row
             for row in note_rows:
                 if not row.account_name:
                     continue
+                if _note_scope.body_period_banner(row.account_name, row.raw_amounts) is not None:
+                    banner = row.account_name
+                    continue                    # a banner prints no amount: no row to emit either way
+                row_col_labels = ({i: _note_scope.banner_col_label(banner, l) for i, l in note_col_labels.items()}
+                                  if banner is not None else note_col_labels)
                 # R290 — R160 (user decision 2026-10-12) for the notes: an unresolved '.' cell
                 # ('6,193,584.95', '9,588,934.00', '125.605') is NOT read as a number but its ROW is
                 # kept with value_won NULL and the printed text in value_raw. Only the body path
@@ -2356,7 +2363,7 @@ def _emit_note_lines(
                     raw = row.raw_amounts[col_idx] if col_idx < len(row.raw_amounts) else ""
                     if emit_fx is not None and _R370_NOTE_FX_AMOUNTS:
                         for fx in extract_fx_cell(raw, label=row.account_name,
-                                                  col_label=note_col_labels.get(col_idx),
+                                                  col_label=row_col_labels.get(col_idx),
                                                   declaration=cu.raw_decl):
                             emit_fx(NoteFxRow(
                                 corp_code=corp_code, rcept_no=rcept_no,
@@ -2415,7 +2422,7 @@ def _emit_note_lines(
                         node_role=node_roles.get(id(row)),
                         table_seq=table_seq,
                         table_title=local_heading,   # 표 직전 지역 설명(번호제목은 section_path)
-                        col_label=note_col_labels.get(col_idx),  # 열 정체(당기/전기 · 자산분류)
+                        col_label=row_col_labels.get(col_idx),  # 열 정체(당기/전기 · 자산분류)
                         # 헤더 규칙에 걸린 행이라는 **관찰**(판단 아님). 계층3 가 표별로 판단한다.
                         header_hint=row.header_hint,
                         # 표 단위 메타(F3) — 행에는 안 들어가고 report_tables 로 모인다.

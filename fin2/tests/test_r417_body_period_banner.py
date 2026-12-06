@@ -1,0 +1,59 @@
+"""R417 - a period banner row INSIDE a note table body ('전기말:' with no amount) re-labels the rows below it.
+20160513005473 separate table 8 printed `당1분기말:` (all '-') and `전기말:` (44,999) blocks; the prior block was
+loaded under the header's `당1분기말:` label. Now the prior block is read as prior and R411 does not load it."""
+from __future__ import annotations
+
+from fin2.extract import note_scope as ns
+from fin2.extract.report_lines import extract_report_lines
+
+XML = """<?xml version="1.0" encoding="utf-8"?>
+<DOCUMENT><BODY>
+<SECTION-1><TITLE>III. 재무에 관한 사항</TITLE>
+<SECTION-2><TITLE>3. 연결재무제표 주석</TITLE>
+<P>금융상품 수준별 공정가치 (단위: 천원)</P>
+<TABLE>
+<TR><TD>구분</TD><TD>수준 1</TD><TD>수준 2</TD><TD>합계</TD></TR>
+<TR><TD COLSPAN="4">당1분기말:</TD></TR>
+<TR><TD COLSPAN="4">금융부채</TD></TR>
+<TR><TD>파생상품부채</TD><TD>-</TD><TD>-</TD><TD>-</TD></TR>
+<TR><TD COLSPAN="4">전기말:</TD></TR>
+<TR><TD COLSPAN="4">금융부채</TD></TR>
+<TR><TD>파생상품부채</TD><TD>-</TD><TD>44,999</TD><TD>44,999</TD></TR>
+</TABLE>
+</SECTION-2></SECTION-1></BODY></DOCUMENT>"""
+
+
+def _rows(tmp_path):
+    p = tmp_path / "n.xml"
+    p.write_text(XML, encoding="utf-8")
+    lines = extract_report_lines(p, rcept_no="29990101000002", corp_code="99000001",
+                                 report_fiscal_year=2024, report_fiscal_period="Q1", include_notes=True)
+    return [l for l in lines if l.statement == "note"]
+
+
+def test_banner_detection_is_narrow():
+    assert ns.body_period_banner("전기말:", ["", ""]) == 1
+    assert ns.body_period_banner("당기말", []) == 0
+    assert ns.body_period_banner("전기말:", ["1,000"]) is None          # prints an amount: a data row
+    assert ns.body_period_banner("전기오류수정이익 및 기타", []) is None
+    assert ns.body_period_banner("금융부채", []) is None
+
+
+def test_banner_label_leads_only_when_the_period_differs():
+    assert ns.banner_col_label("전기말:", "수준 2>당1분기말:>금융부채") == "전기말:>수준 2>당1분기말:>금융부채"
+    assert ns.banner_col_label("당기말:", "당기말>금융부채") == "당기말>금융부채"
+    assert ns.banner_col_label(None, "x") == "x"
+
+
+def test_prior_block_is_not_loaded_under_the_current_label(tmp_path):
+    rows = _rows(tmp_path)
+    assert not [l for l in rows if l.value_won == 44999000]
+
+
+def test_switch_off_keeps_the_old_reading(tmp_path):
+    ns._R417_BODY_PERIOD_BANNER = False
+    try:
+        rows = _rows(tmp_path)
+    finally:
+        ns._R417_BODY_PERIOD_BANNER = True
+    assert [l for l in rows if l.value_won == 44999000]

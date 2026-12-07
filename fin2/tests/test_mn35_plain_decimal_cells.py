@@ -34,3 +34,10 @@ def test_marker_with_line_break_text_opens_the_note_zone_mn36(tmp_path):
     p.write_text(xml, encoding="utf-8")
     zones = mn._legacy_zone_tables(mb.parse_source_root(str(p)))
     assert [basis for basis, _ in zones] == ["consolidated"]
+
+
+def test_block_marker_with_a_colon_is_a_prior_block_mn37():
+    """mn37: '전기 :' / '당분기 :' are the block markers of a fair-value table (the loader reads them with the colon)."""
+    grid = [["구분", "금액"], ["당분기 :", "당분기 :"], ["- 장기기타금융자산", "242,460"],
+            ["전기 :", "전기 :"], ["- 장기기타금융자산", "230,615"], ["당분기 :", "당분기 :"]]
+    assert mn._prior_block_rows(grid) == {3, 4}

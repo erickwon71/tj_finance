@@ -122,7 +122,10 @@ from fin2.verification import machine_compare as mc
 # text '&cr;' around them ('&cr;나. 연결재무제표 주석&cr;'). The marker test saw '&cr;' as text, so no note zone
 # opened and every stored note table (132 in 20140829000988) was reported as an extra table. The markers are read
 # without '&cr;' (the same text the loader's marker test sees).
-TOOL_VERSION = "mn36"
+# mn37 (2026-12-08, sample of the remaining flood issues): the prior-period row block marker of a fair-value table is
+# printed as '전기 :' (colon). The block test missed it, so the prior block's amounts (230,615) were reported as
+# missing cells of the current period. The loader reads the same marker with its colon ('당분기 :' / '전기 :').
+TOOL_VERSION = "mn37"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN34_PAIR_READ = True
 _MN34_LABEL_LIKE_ELSEWHERE = True
@@ -197,7 +200,8 @@ def _prior_block_rows(grid) -> set:
     out = set()
     state = False
     for i, row in enumerate(grid):
-        lead = next((re.sub(r"\s+", "", c) for c in row[:2] if c and c.strip()), "")
+        # mn37: the loader reads the block markers with a colon too ("전기 :", "당분기 :" as in the DB column labels)
+        lead = next((re.sub(r"[\s:：]+$", "", re.sub(r"\s+", "", c)) for c in row[:2] if c and c.strip()), "")
         if lead in _PRIOR_MARKS:
             state = True
         elif lead in _CURRENT_MARKS:

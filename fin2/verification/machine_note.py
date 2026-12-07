@@ -118,7 +118,11 @@ from fin2.verification import machine_compare as mc
 # 체결가 row of a 수량(톤) table) was not read as its rounded integer (mn17 alternative reading), so the
 # table's source side had 3 of 9 values, paired at 0.42 < MATCH_MIN and became an extra_table. The DB holds the
 # ROUND_HALF_UP integer (6929, 6836 ...): the machine now reads it the same way for grouped and plain decimals.
-TOOL_VERSION = "mn35"
+# mn36 (2026-12-07, FY2014 flood): a half-year filing of 2014 prints its note markers with the line-break
+# text '&cr;' around them ('&cr;나. 연결재무제표 주석&cr;'). The marker test saw '&cr;' as text, so no note zone
+# opened and every stored note table (132 in 20140829000988) was reported as an extra table. The markers are read
+# without '&cr;' (the same text the loader's marker test sees).
+TOOL_VERSION = "mn36"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN34_PAIR_READ = True
 _MN34_LABEL_LIKE_ELSEWHERE = True
@@ -436,15 +440,17 @@ def _legacy_zone_tables(root) -> list:
         if nested:
             continue
         txt = " ".join("".join(el.itertext()).split())
+        # mn36: the printed line breaks '&cr;' are no text; '&cr;나. 연결재무제표 주석&cr;' is the marker '나. 연결재무제표 주석'
+        marker_txt = " ".join(txt.replace("&cr;", " ").split())
         if tag == "table":
-            if len(txt) <= ln._MARKER_MAX_LEN and ln._is_note_marker(txt):
-                current = ln._marker_kind(txt)
+            if len(txt) <= ln._MARKER_MAX_LEN and marker_txt and ln._is_note_marker(marker_txt):
+                current = ln._marker_kind(marker_txt)
                 continue
             if current is not None and not _STATEMENT_TITLE_RE.match(re.sub(r"\s+", "", txt)[:40]):
                 out.append(("consolidated" if current == ln.SEC_CONSOL_NOTE else "separate", el))
             continue
-        if txt and ln._is_note_marker(txt):
-            current = ln._marker_kind(txt)
+        if marker_txt and ln._is_note_marker(marker_txt):
+            current = ln._marker_kind(marker_txt)
     return out
 
 

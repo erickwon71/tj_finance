@@ -21,3 +21,16 @@ def test_plain_decimal_cells_are_alternative_amounts_of_the_source_table(tmp_pat
     tables, _ = mn.load_source_tables(str(p))
     alt = set(tables[0].alt_values)
     assert {2375, 6929, 6836} <= alt          # 625 is below MIN_AMOUNT and not compared (mn2)
+
+
+def test_marker_with_line_break_text_opens_the_note_zone_mn36(tmp_path):
+    """mn36: '&cr;나. 연결재무제표 주석&cr;' is the marker of the consolidated notes (old layout)."""
+    from fin2.verification import machine_biz as mb
+    xml = ("<DOCUMENT><BODY><SECTION-1><TITLE>XI. 재무제표 등</TITLE>"
+           "<P>&cr;나. 연결재무제표 주석&cr;</P>"
+           "<TABLE><TR><TD>매출채권</TD><TD>5,000,000</TD></TR></TABLE>"
+           "</SECTION-1></BODY></DOCUMENT>")
+    p = tmp_path / "m.xml"
+    p.write_text(xml, encoding="utf-8")
+    zones = mn._legacy_zone_tables(mb.parse_source_root(str(p)))
+    assert [basis for basis, _ in zones] == ["consolidated"]

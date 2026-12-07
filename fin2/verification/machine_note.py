@@ -114,7 +114,11 @@ from fin2.verification import machine_compare as mc
 #      bigram similarity >= 0.5; generic total words excluded) is a table paired differently, not missing.
 #  (d) 'A (B)' / 'A &cr;(B)' cells (two printed amounts in one cell) read the first amount on BOTH the source and the
 #      DB side, because the loader stores the printed text in value_raw (the first amount is printed there).
-TOOL_VERSION = "mn34"
+# mn35 (2026-12-07, #259832 / #259841): a decimal cell without thousands grouping ('6928.76', '6836.3' in a
+# 체결가 row of a 수량(톤) table) was not read as its rounded integer (mn17 alternative reading), so the
+# table's source side had 3 of 9 values, paired at 0.42 < MATCH_MIN and became an extra_table. The DB holds the
+# ROUND_HALF_UP integer (6929, 6836 ...): the machine now reads it the same way for grouped and plain decimals.
+TOOL_VERSION = "mn35"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN34_PAIR_READ = True
 _MN34_LABEL_LIKE_ELSEWHERE = True
@@ -246,7 +250,7 @@ def _stacked_lines(row, label: str):
 
 _SPLIT_DIGITS = re.compile(r"^[\d,()\-\s]+$")
 _DOT_GROUPED = re.compile(r"^(\(?-?)(\d{1,3}(?:[.,]\d{3})+)(\)?)$")
-_DECIMAL_CELL = re.compile(r"^\(?-?(\d{1,3}(?:,\d{3})*\.\d+)원?\)?$")
+_DECIMAL_CELL = re.compile(r"^\(?-?(\d{1,3}(?:,\d{3})*\.\d+|\d+\.\d+)원?\)?$")   # mn35: also '6928.76' (no grouping)
 _PAREN_MINUS = re.compile(r"^\(-\d{1,3}(?:,\d{3})*\)$")
 _TRAILING_DOT = re.compile(r"^[(\-]*\d{1,3}(?:,\d{3})+\.\)?$")
 

@@ -105,7 +105,22 @@ from fin2.verification import machine_compare as mc
 # side drops the cells of such a column too (header rows = the rows before the first amount row, joined by '>'
 # per column like the loader's col_label); a policy-note table has no stored counterpart and is only counted
 # (`unmatched_source_tables`), so it needs no rule here.
-TOOL_VERSION = "mn32"
+# mn34 (2026-12-07, approved fix of the reopened missing_row queue): four machine-side changes, no parser change.
+#  (a) a source row block under a prior-period row label ('전기말' / '전분기말' / '전반기말' ... in the first cell)
+#      is dropped like the prior columns of mn32 (R411: the loader stores the current period only).
+#  (b) mn31 (b) compared the source label WITHOUT its innermost-segment normalisation, so an equal label in
+#      another table still reported the amount as missing (612 open issues on 2026-12-07).
+#  (c) a missing amount whose same-basis twin in another DB table carries a similar label (equal, contained, or
+#      bigram similarity >= 0.5; generic total words excluded) is a table paired differently, not missing.
+#  (d) 'A (B)' / 'A &cr;(B)' cells (two printed amounts in one cell) read the first amount on BOTH the source and the
+#      DB side, because the loader stores the printed text in value_raw (the first amount is printed there).
+TOOL_VERSION = "mn34"
+_MN34_PRIOR_ROW_BLOCKS = True
+_MN34_PAIR_READ = True
+_MN34_LABEL_LIKE_ELSEWHERE = True
+_PRIOR_MARKS = frozenset({"전기말", "전분기말", "전반기말", "전기", "전분기", "전반기", "직전기말"})
+_CURRENT_MARKS = frozenset({"당기말", "당분기말", "당반기말", "당기", "당분기", "당반기"})
+_PAIR_READ = re.compile(r"^\s*([\d,]+)\s*\+?\s*(?:&cr;|\n)?\s*\(\s*-?[\d,]+\s*\)\s*$")
 _MN32_DROP_PRIOR_COLUMNS = True
 _BARE_YEAR = re.compile(r"^(19|20)\d\d$")
 
@@ -154,6 +169,58 @@ def _read_amount(cell: str):
 _CR = "&cr;"
 
 
+def _read_pair(cell: str):
+    """mn34 (d) - the first amount of a cell that prints two amounts, the second in brackets ('2,000,000,000 (2,000,000,000)',
+    '1,005,420,627 &cr;(565,351,225)', '45,621,912 +\\n(45,621,912)'). Read the same on both sides; None otherwise."""
+    if not _MN34_PAIR_READ or not cell:
+        return None
+    m = _PAIR_READ.match(cell)
+    if not m:
+        return None
+    return _read_amount(m.group(1))
+
+
+def _prior_block_rows(grid) -> set:
+    """mn34 (a) - indices of the rows that belong to a prior-period row block: from a row whose leading cell is a
+    prior-period marker (exact word, so '전기말 잔액' is no marker) until the next current-period marker. The
+    marker row itself counts. Header rows (leading cell '구분' etc.) do not start a block."""
+    if not _MN34_PRIOR_ROW_BLOCKS or not grid:
+        return set()
+    out = set()
+    state = False
+    for i, row in enumerate(grid):
+        lead = next((re.sub(r"\s+", "", c) for c in row[:2] if c and c.strip()), "")
+        if lead in _PRIOR_MARKS:
+            state = True
+        elif lead in _CURRENT_MARKS:
+            state = False
+        if state:
+            out.add(i)
+    return out
+
+
+def _label_like(a: str, b: str) -> bool:
+    """mn34 (c) - two normalised row labels name the same line: equal, one contains the other (>= 2 characters),
+    or character-bigram similarity >= 0.5. Generic total words never prove a pairing."""
+    if not a or not b or _GENERIC_TOTAL.match(a) or _GENERIC_TOTAL.match(b):
+        return False
+    if a == b:
+        return True
+    short, long_ = (a, b) if len(a) <= len(b) else (b, a)
+    if len(short) >= 2 and short in long_:
+        return True
+    if len(a) < 2 or len(b) < 2:
+        return False
+    ga = {a[i:i + 2] for i in range(len(a) - 1)}
+    gb = {b[i:i + 2] for i in range(len(b) - 1)}
+    return len(ga & gb) / len(ga | gb) >= 0.5
+
+
+def _inner_label(label: str) -> str:
+    """The innermost segment of a label, normalised the way the DB side normalises it (mn31 (b) / mn34 (b))."""
+    return mb.norm((label or "").split(">")[-1])[:80]
+
+
 def _stacked_lines(row, label: str):
     """mn12 - [(label_line, [(col, cell_line), ...]), ...] when `row` is an R296 stacked row, else None. The label
     cell has 3+ lines, every other non-empty cell has exactly as many lines (empty lines count), and each of
@@ -189,6 +256,9 @@ def _read_source_cell(cell: str):
     of an R294 tail, or a number whose digits are split by white space (R150 / `parse_amount`)."""
     if not cell:
         return _read_amount(cell)
+    pair = _read_pair(cell)                      # mn34 (d): 'A (B)' reads A, like the DB side
+    if pair is not None:
+        return pair
     from fin2.extract.report_lines import parse_amount as rl_parse, split_amount_with_tail
     if _CR in cell and re.fullmatch(r"[\d,()\-]+(?:&cr;[\d,()\-]+)+", cell):
         cell = cell.replace(_CR, "\n")          # mn18: digits split by a line break inside one cell
@@ -225,6 +295,9 @@ def _read_db_raw(raw: str):
     v = _read_amount(raw)
     if v is not None:
         return v
+    pair = _read_pair(raw)                       # mn34 (d): the printed 'A (B)' of a value_raw reads A
+    if pair is not None:
+        return pair
     if _MN28_PAREN_JOINED:
         # mn28: a two-line cell whose line break was joined away ('227,478(816)', the loader stores no value for it)
         # is read by its first amount, like the same cell with the line break kept ('13,985\n(1,145)')
@@ -402,10 +475,13 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
         grid_filled = mb._own_grid(tb, clean=_clean, copies=True)
         blank_flags = _blank_label_flags(tb, grid_filled)
         prior_cols = _prior_columns(grid_filled)         # mn32
+        prior_rows = _prior_block_rows(grid_filled)      # mn34 (a)
         for copies, target in ((False, st.amounts), (True, st.alt_amounts)):
             grid = mb._own_grid(tb, clean=_clean, copies=copies)
             flags_ok = len(grid) == len(blank_flags)
             for row_no, row in enumerate(grid):
+                if row_no in prior_rows:
+                    continue                             # mn34 (a): 전기 row block, the loader keeps 당기 only (R411)
                 # mn24: the loader drops a row whose own label cell is empty (user decision 2026-11-06:
                 # per-bank detail rows under a blank '구분' cell are not loaded)
                 if _MN24_BLANK_LABEL and copies and row and not row[0] and any(row[1:]):
@@ -594,10 +670,13 @@ def compare(db_tables: list[DbTable], src_tables: list[SrcTable], section_found:
     # -> the set of table seqs holding it (the table under comparison does not count: a duplicate value of a
     # row printed in two columns of ITS OWN table may well be the missing one)
     db_cells: dict = defaultdict(set)
+    db_amount_labels: dict = defaultdict(list)          # mn34 (c): (basis, amount) -> [(table seq, inner label)]
     for t in db_tables:
         for a in t.amounts:
             if a[1]:
-                db_cells[(t.basis, a[0], mb.norm(a[1].split(">")[-1])[:80])].add(t.seq)
+                inner = mb.norm(a[1].split(">")[-1])[:80]
+                db_cells[(t.basis, a[0], inner)].add(t.seq)
+                db_amount_labels[(t.basis, a[0])].append((t.seq, inner))
     db_union = {v for t in db_tables for v in t.values}
     used: set[int] = set()
     counts = {"db_tables": len(db_tables), "exact": 0, "differs": 0, "extra_table": 0}
@@ -646,10 +725,18 @@ def compare(db_tables: list[DbTable], src_tables: list[SrcTable], section_found:
                 counts["amount_in_label"] = counts.get("amount_in_label", 0) + 1
                 continue
             # mn31 (b): the amount and its row label are both printed in another table of this basis
+            # mn31 (b) with mn34 (b): the innermost label on both sides, normalised the same way
             if _MN31_LABEL_VALUE_ELSEWHERE and f.get("kind") == "missing_cell" and f.get("src") is not None \
-                    and f.get("label") and not _GENERIC_TOTAL.match(f["label"]) \
-                    and (db_cells.get((t.basis, f["src"], f["label"]), set()) - {t.seq}):
+                    and f.get("label") and not _GENERIC_TOTAL.match(_inner_label(f["label"])) \
+                    and (db_cells.get((t.basis, f["src"], _inner_label(f["label"])), set()) - {t.seq}):
                 counts["label_value_elsewhere"] = counts.get("label_value_elsewhere", 0) + 1
+                continue
+            # mn34 (c): the same amount in another DB table of this basis under a similar label
+            if _MN34_LABEL_LIKE_ELSEWHERE and f.get("kind") == "missing_cell" and f.get("src") is not None \
+                    and f.get("label") and any(
+                        seq != t.seq and _label_like(_inner_label(f["label"]), lab)
+                        for seq, lab in db_amount_labels.get((t.basis, f["src"]), [])):
+                counts["label_like_elsewhere"] = counts.get("label_like_elsewhere", 0) + 1
                 continue
             res.findings.append({**f, "basis": t.basis, "table_seq": t.seq, "src_table": best.idx})
     counts["source_numeric_tables"] = len(src_tables)

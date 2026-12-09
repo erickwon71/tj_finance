@@ -272,7 +272,7 @@ from parser.xml.section_detector import (
 )
 from fin2.extract.other_entity_tables import drop_other_entity_tables
 from fin2.extract import note_scope as _note_scope
-from fin2.extract.note_scope import note_line_excluded, scope_extracted_lines
+from fin2.extract.note_scope import note_line_excluded, prior_row_block_keys, scope_extracted_lines
 from fin2.extract.text import (
     _SECTION_META, _detect_fin_type, _detect_body_statement_tables,
     _interim_cumulative_cols, _adecimal_from_unit, _synth_acontext,
@@ -2260,7 +2260,7 @@ _R370_NOTE_FX_AMOUNTS = True
 
 def _emit_note_lines(
     root, *, emit, corp_code, rcept_no, report_fiscal_year, report_fiscal_period, emit_fx=None,
-    body_table_ids=None,
+    body_table_ids=None, emit_mark=None,
 ) -> None:
     """주석 섹션(연결/별도) 표를 tree 로 전사한다 — **본문과 동일 원칙**(충실전사·판단 없음).
 
@@ -2337,6 +2337,10 @@ def _emit_note_lines(
             for row in note_rows:
                 if not row.account_name:
                     continue
+                if emit_mark is not None and row.row_order is not None:
+                    _mk = _note_scope.row_marker(row.account_name)       # R411-d
+                    if _mk is not None:
+                        emit_mark((basis, table_seq, row.row_order, _mk))
                 if _note_scope.body_period_banner(row.account_name, row.raw_amounts) is not None:
                     banner = row.account_name
                     continue                    # a banner prints no amount: no row to emit either way
@@ -2751,7 +2755,7 @@ def extract_report_lines(
         _emit_note_lines(
             root, emit=lines.append, corp_code=corp_code, rcept_no=rcept_no,
             report_fiscal_year=report_fiscal_year, report_fiscal_period=report_fiscal_period,
-            emit_fx=lines.note_fx.append,
+            emit_fx=lines.note_fx.append, emit_mark=lines.note_row_marks.append,
             body_table_ids={id(t) for tws in groups.values() for t, _u, _k in tws},
         )
         # R411: current-period cells and non-policy notes only (reading scope, no value change)
@@ -3017,8 +3021,10 @@ def store_report_tables(session, rcept_no: str, lines: list[ReportLineRow],
     elif scope == "note":
         where.append(ReportTable.statement == "note")
     session.execute(delete(ReportTable).where(*where))
+    _prior_rows = prior_row_block_keys(lines)                                              # R411-c
     stored = [l for l in lines
-              if (scope != "body" and l.statement == "note" and not note_line_excluded(l))   # R411
+              if (scope != "body" and l.statement == "note" and not note_line_excluded(l)
+                  and (l.basis, l.table_seq, l.row_order) not in _prior_rows)   # R411
               or (scope != "note" and l.statement != "note" and _is_loadable(l))]
     if not stored:
         return 0
@@ -3106,7 +3112,9 @@ def store_note_lines(session, rcept_no: str, lines: list[ReportLineRow]) -> int:
     본문과 동일 원칙 — 값판단 없음. mixed lines 를 넘겨도 note 만 걸러 적재한다."""
     from sqlalchemy import text as _text
 
-    notes = [l for l in lines if l.statement == "note" and not note_line_excluded(l)]   # R411
+    _prior_rows = prior_row_block_keys(lines)                                           # R411-c
+    notes = [l for l in lines if l.statement == "note" and not note_line_excluded(l)
+             and (l.basis, l.table_seq, l.row_order) not in _prior_rows]   # R411
     session.execute(_text("DELETE FROM note_lines WHERE rcept_no = :r"), {"r": rcept_no})
     store_note_fx_amounts(session, rcept_no, getattr(lines, "note_fx", None))
     if not notes:

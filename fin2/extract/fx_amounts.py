@@ -85,6 +85,9 @@ class ReportLineList(list):
     def __init__(self, *a):
         super().__init__(*a)
         self.note_fx: list[NoteFxRow] = []
+        # R411-d: (basis, table_seq, row_order, 1 prior / 0 current) of every note row whose leading label is a
+        # period marker, including rows that print no amount (their marker would otherwise be lost)
+        self.note_row_marks: list[tuple] = []
 
 
 def _norm(raw: str | None) -> str:

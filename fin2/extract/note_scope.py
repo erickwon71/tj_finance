@@ -28,6 +28,8 @@ from parser.common.note_periods import _segments
 _R411_NOTE_SCOPE = True
 _R411_PRIOR_COLUMNS = True
 _R411_POLICY_NOTES = True
+_R411D_MARKER_ROWS = True            # R411-d: a marker row that prints no amount still opens/closes a block
+_R411C_PRIOR_ROW_BLOCKS = True       # R411-c: rows under a prior-period ROW label ('전기말' ...) are not loaded
 _R417_BODY_PERIOD_BANNER = True      # R417: a period banner row INSIDE the table body re-labels the rows below it
 
 _NUM_HEAD = re.compile(r"^\s*[0-9]+(?:\.[0-9]+)*\s*[\.\)]?\s*")
@@ -54,7 +56,9 @@ def is_accounting_policy_title(section_path: str | None) -> bool:
 # path like '당기말장부금액>전기말장부금액' still ranks by its first period word.
 _HEADER_WORD = r"(?:장부|금액|잔액|합계|누적|3개월|취득|공정|기말|기초|손익)"
 # R417-b: '당기손익인식금융부채' (FVTPL) is a category, not the current period: the 당기 before 손익인식 names no period
-_CUR_SEG = re.compile(r"^(?:당기(?!손익인식)|당분기|당반기|금기)(?:(?:말|초)|(?![가-힣])|(?=" + _HEADER_WORD + "))")
+# R411-e: '당기손익으로 인식 :' / '당기손익-공정가치…' / '당기손익공정가치측정…' are the FVTPL / profit-or-loss CATEGORY, not the current
+# period ('당기손익인식' was already excluded by R417-b), so the prior-period word later in the path decides
+_CUR_SEG = re.compile(r"^(?:당기(?!손익인식|손익으로|손익[-‐‑–—]|손익공정|손익측정)|당분기|당반기|금기)(?:(?:말|초)|(?![가-힣])|(?=" + _HEADER_WORD + "))")
 # R411-b (2026-12-05): a prior-period word also counts when it is glued to the word that names what the
 # column holds ('전기누계', '전기순이익', '전기 반기', '전기중간기간') and for the one before the prior
 # period ('전전기', '전전기말'). Measured on the loaded notes: ~70k rows of those were left. NOT prior:
@@ -109,6 +113,56 @@ def is_prior_period_label(col_label: str | None) -> bool:
     return period_rank(col_label) == 1
 
 
+# R411-c (2026-12-08, user decision): a table that prints the prior period as ROWS ('당분기말' row block, then a
+# '전기말' row block) keeps only the current block. The marker is the row's leading label, an exact word (so
+# '전기말 잔액' is no marker); the block runs from a prior marker until the next current marker. Same words and
+# same block rule as the verification side (`machine_note._prior_block_rows`, mn34).
+PRIOR_ROW_MARKS = frozenset({"전기말", "전분기말", "전반기말", "전기", "전분기", "전반기", "직전기말"})
+CURRENT_ROW_MARKS = frozenset({"당기말", "당분기말", "당반기말", "당기", "당분기", "당반기"})
+
+
+def row_marker(label: str | None) -> int | None:
+    """1 = prior-period row marker, 0 = current-period row marker, None = neither."""
+    # a hierarchical label carries its parents ('전기말>자산>현금및현금성자산'): the first segment is the marker
+    word = re.sub(r"[\s:：]+$", "", re.sub(r"\s+", "", (label or "").split(">")[0]))
+    if word in PRIOR_ROW_MARKS:
+        return 1
+    if word in CURRENT_ROW_MARKS:
+        return 0
+    return None
+
+
+def prior_row_block_keys(lines, marks=None) -> set:
+    """{(basis, table_seq, row_order)} of the note rows inside a prior-period row block (R411-c/d).
+
+    R411-d (2026-12-08): the marker row of a block often prints no amount ('전반기 | 기초 | 보험계약자산 | - | -'),
+    so it has no line. The extractor hands those markers over as `lines.note_row_marks` (or `marks`)."""
+    if not (_R411_NOTE_SCOPE and _R411C_PRIOR_ROW_BLOCKS):
+        return set()
+    if marks is None:
+        marks = getattr(lines, "note_row_marks", None) if _R411D_MARKER_ROWS else None
+    marker: dict = {}
+    for l in lines:
+        if getattr(l, "statement", None) != "note" or getattr(l, "row_order", None) is None:
+            continue
+        key = (l.basis, l.table_seq, l.row_order)
+        if key not in marker:
+            marker[key] = row_marker(getattr(l, "label_raw", None))
+    for b, t, r, m in (marks or ()):
+        if (b, t, r) not in marker or marker[(b, t, r)] is None:
+            marker[(b, t, r)] = m
+    out: set = set()
+    state: dict = {}
+    for key in sorted(marker, key=lambda k: (str(k[0]), k[1] if k[1] is not None else -1, k[2])):
+        tab = (key[0], key[1])
+        m = marker[key]
+        if m is not None:
+            state[tab] = bool(m)
+        if state.get(tab):
+            out.add(key)
+    return out
+
+
 def note_line_excluded(line) -> bool:
     """True when a note row (ReportLineRow-like: statement, col_label, section_path) is not loaded."""
     if not _R411_NOTE_SCOPE or getattr(line, "statement", None) != "note":
@@ -135,9 +189,13 @@ def scope_extracted_lines(lines) -> int:
     policy_tables: set = set()
     drop = 0
     kept = []
+    prior_rows = prior_row_block_keys(lines)
     for l in lines:
         if l.statement != "note":
             kept.append(l)
+            continue
+        if prior_rows and (l.basis, l.table_seq, getattr(l, "row_order", None)) in prior_rows:
+            drop += 1                      # R411-c: prior-period row block
             continue
         if _R411_POLICY_NOTES and is_accounting_policy_title(l.section_path):
             policy_tables.add((l.basis, l.table_seq))

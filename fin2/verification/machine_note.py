@@ -125,9 +125,17 @@ from fin2.verification import machine_compare as mc
 # mn37 (2026-12-08, sample of the remaining flood issues): the prior-period row block marker of a fair-value table is
 # printed as '전기 :' (colon). The block test missed it, so the prior block's amounts (230,615) were reported as
 # missing cells of the current period. The loader reads the same marker with its colon ('당분기 :' / '전기 :').
-TOOL_VERSION = "mn37"
+# mn38 (2026-12-08, FY2014+ flood after mn34): a DB table that is a PRIOR-period table of its own (sibling table,
+# header banner '전반기' over every column) has no current-period source twin, because the source side drops all of its
+# cells (mn32). The pairing score (labels alone gave 0.5 = MATCH_MIN for two roll-forward tables with the same row
+# labels) then paired it with the CURRENT table and reported value / extra cells. A DB table whose amounts are the
+# prior-period amounts dropped from a source table (Jaccard >= 0.9) is counted (`prior_sibling_tables`), not
+# compared: R411 does not load sibling prior tables yet (plan step (da)), that is a known parser gap, not a value error.
+_MN39_OWN_GRID_MARKER = True
+TOOL_VERSION = "mn39"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN34_PAIR_READ = True
+_MN38_PRIOR_SIBLING = True
 _MN34_LABEL_LIKE_ELSEWHERE = True
 _PRIOR_MARKS = frozenset({"전기말", "전분기말", "전반기말", "전기", "전분기", "전반기", "직전기말"})
 _CURRENT_MARKS = frozenset({"당기말", "당분기말", "당반기말", "당기", "당분기", "당반기"})
@@ -154,6 +162,8 @@ class SrcTable:
     alt_amounts: list = field(default_factory=list)     # merged cells repeated in every covered cell
     alt_values: tuple = ()
     labels: frozenset = frozenset()
+    prior_valueset: Counter = field(default_factory=Counter)   # mn38: amounts of the cells dropped as prior period
+    prior_only: bool = False                                    # mn38: every cell was dropped as prior period
 
 
 @dataclass
@@ -489,12 +499,21 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
         grid_filled = mb._own_grid(tb, clean=_clean, copies=True)
         blank_flags = _blank_label_flags(tb, grid_filled)
         prior_cols = _prior_columns(grid_filled)         # mn32
-        prior_rows = _prior_block_rows(grid_filled)      # mn34 (a)
+        # mn39: the block marker is read from the OWN grid (a rowspan-covered cell stays empty): in the filled grid a
+        # '전기' row under a rowspan category ('판매보증충당부채' | '당분기' / '전기') leads with the copied category, so the
+        # marker was never seen and the row (which the loader drops, R411-c) was expected as a missing_row
+        prior_rows = _prior_block_rows(mb._own_grid(tb, clean=_clean, copies=False) if _MN39_OWN_GRID_MARKER
+                                       else grid_filled)      # mn34 (a)
         for copies, target in ((False, st.amounts), (True, st.alt_amounts)):
             grid = mb._own_grid(tb, clean=_clean, copies=copies)
             flags_ok = len(grid) == len(blank_flags)
             for row_no, row in enumerate(grid):
                 if row_no in prior_rows:
+                    if not copies:                       # mn38: remember what was dropped as prior period
+                        for c in row:
+                            v0 = _read_source_cell(c) if c else None
+                            if v0 is not None and abs(v0) >= MIN_AMOUNT:
+                                st.prior_valueset[v0] += 1
                     continue                             # mn34 (a): 전기 row block, the loader keeps 당기 only (R411)
                 # mn24: the loader drops a row whose own label cell is empty (user decision 2026-11-06:
                 # per-bank detail rows under a blank '구분' cell are not loaded)
@@ -526,7 +545,13 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
                     continue
                 row_digits = {re.sub(r"\D", "", c) for c in row if c and "." not in c and _read_source_cell(c) is not None}
                 for col, cell in enumerate(row):
-                    if not cell or cell == label or col in prior_cols:
+                    if not cell or cell == label:
+                        continue
+                    if col in prior_cols:
+                        if not copies:                   # mn38
+                            v0 = _read_source_cell(cell)
+                            if v0 is not None and abs(v0) >= MIN_AMOUNT:
+                                st.prior_valueset[v0] += 1
                         continue
                     v = _read_source_cell(cell)
                     if _MN30_DOT_GROUPED_FIRST and v is not None and "." in cell:
@@ -549,7 +574,9 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
                             st.n_skipped += 1
                         continue
                     target.append((v, mb.norm(label)[:80], col, blank_row))
-        if st.amounts or st.alt_amounts:
+        if st.prior_valueset and not (st.amounts or st.alt_amounts):
+            st.prior_only = True
+        if st.amounts or st.alt_amounts or st.prior_valueset:
             st.values = tuple(a[0] for a in st.amounts)
             st.alt_values = tuple(a[0] for a in st.alt_amounts)
             st.valueset = Counter(st.alt_values)           # superset: overlap scoring
@@ -672,6 +699,8 @@ def _align(db: DbTable, src_values: tuple, src_amounts: list) -> list[dict]:
 
 def compare(db_tables: list[DbTable], src_tables: list[SrcTable], section_found: bool) -> Result:
     res = Result()
+    prior_tables = [s for s in src_tables if s.prior_valueset]      # mn38
+    src_tables = [s for s in src_tables if not s.prior_only]
     by_basis: dict[str, list[SrcTable]] = defaultdict(list)
     exact: dict[tuple, list[SrcTable]] = defaultdict(list)
     for s in src_tables:
@@ -702,6 +731,10 @@ def compare(db_tables: list[DbTable], src_tables: list[SrcTable], section_found:
             counts["exact"] += 1
             continue
         pool = by_basis.get(t.basis) or src_tables
+        if _MN38_PRIOR_SIBLING and t.values and any(
+                _jaccard(t.valueset, s.prior_valueset) >= 0.9 for s in prior_tables if s.basis == t.basis):
+            counts["prior_sibling_tables"] = counts.get("prior_sibling_tables", 0) + 1
+            continue
         scored = sorted(((_pair_score(t, s), s) for s in pool), key=lambda x: -x[0])
         if not scored or scored[0][0] < MATCH_MIN:
             # mn19: a table the pairing score cannot match (one or two amounts, a source table split

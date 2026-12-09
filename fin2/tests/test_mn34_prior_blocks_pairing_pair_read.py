@@ -130,3 +130,17 @@ def test_equal_innermost_label_in_another_table_is_no_missing_cell_even_with_a_p
     db = _rows(1, [("매출채권", 5000000), ("대여금", 7000000)]) + _rows(2, [("상위>미수금", 13200), ("기타", 99000)])
     res = _compare(db, [src, _src([(13200, "기타>미수금", 1, False), (99000, "기타", 1, False)])])
     assert 13200 not in _missing(res)
+
+
+# mn39: a '전기' row under a rowspan category is a prior-period row (the loader drops it, R411-c)
+def test_mn39_prior_marker_under_a_rowspan_category_is_read_from_the_own_grid(tmp_path):
+    body = ("<TR><TD ROWSPAN='2'>판매보증충당부채</TD><TD>당분기</TD><TD>100,000</TD></TR>"
+            "<TR><TD>전기</TD><TD>115,584</TD></TR>")
+    xml = ("<DOCUMENT><BODY><SECTION-1><TITLE>III. 재무에 관한 사항</TITLE><SECTION-2><TITLE>5. 재무제표 주석</TITLE>"
+           f"<TABLE><THEAD><TR><TH>구분</TH><TH>기간</TH><TH>금액</TH></TR></THEAD><TBODY>{body}</TBODY></TABLE>"
+           "</SECTION-2></SECTION-1></BODY></DOCUMENT>")
+    p = tmp_path / "p.xml"
+    p.write_text(xml, encoding="utf-8")
+    tables, _ = mn.load_source_tables(str(p))
+    amounts = {a[0] for t in tables for a in t.amounts}
+    assert 100000 in amounts and 115584 not in amounts

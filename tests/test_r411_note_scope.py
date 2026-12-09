@@ -110,3 +110,14 @@ def test_real_filing_no_prior_column_left_and_body_unchanged(monkeypatch):
 ])
 def test_r411b_prior_period_words(label, prior):
     assert ns.is_prior_period_label(label) is prior
+
+
+# R411-e: '당기손익...' is the FVTPL / profit-or-loss category, not the current period
+def test_r411e_profit_or_loss_category_is_not_the_current_period():
+    from fin2.extract.note_scope import period_rank
+    assert period_rank("당기손익으로 인식 :>(단위:천원)>확정급여채무>전반기") == 1
+    assert period_rank("당기 손익으로 인식되는 금액 :>x>전 기") == 1
+    assert period_rank("당기손익-공정가치 금융자산>(단위)>전기") == 1
+    assert period_rank("당기손익공정가치측정금융자산:>전기말") == 1
+    assert period_rank("당기손익으로 인식:>당기") == 0
+    assert period_rank("당기손익>전기손익") == 0

@@ -30,8 +30,13 @@ VQ=("$PY" scripts/vq.py)
 STOP_FILE="$HOME/.claude/notify/STOP_MACHINE"
 NOTIFY="$HOME/.claude/notify/telegram.sh"
 LOG_ROOT="$ROOT/logs/verify_runner"
+# Hard cap on concurrent machine-compare processes. Any env override above this is clamped down,
+# so the sharding can never exceed MAX_WORKERS at once (the waves run one after another).
+MAX_WORKERS=6
 WORKERS="${VQ_MACHINE_WORKERS:-6}"
 SCOPE_WORKERS="${VQ_SCOPE_WORKERS:-3}"     # workers per table scope (biz / note) wave
+(( WORKERS > MAX_WORKERS )) && WORKERS=$MAX_WORKERS
+(( SCOPE_WORKERS > MAX_WORKERS )) && SCOPE_WORKERS=$MAX_WORKERS
 SCOPES="biz note"
 POLL_S="${VQ_MACHINE_POLL_S:-600}"
 # Runner autostart (set VQ_RUNNER_AUTOSTART=0 to switch off).

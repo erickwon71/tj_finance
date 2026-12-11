@@ -53,6 +53,7 @@ from fin2.verification import machine_compare as mc
 # a 단위 cell) is body text as well - no DART tag name starts with a digit - but _TAGLIKE only matched
 # names starting with a letter, so the HTML parser dropped the whole "<2021년도" and the source row
 # read "(단위:천원)" alone: false row_extra + row_missing on 8 filings of 비씨엔씨·에스제이엠홀딩스.
+# Also an unclosed "<" (printed inequality "0.5<IB(111)/IH2(200)≤1.5") is text: 와이지-원 4 filings.
 TOOL_VERSION = "mb6"
 
 MATCH_MIN = 0.5            # minimum cell-set Jaccard for a source table to count as counterpart
@@ -90,6 +91,9 @@ _TAGLIKE = re.compile(r"<(/?)([A-Za-z][A-Za-z0-9-]*)([^<>]*)>")
 
 
 _DIGIT_ANGLE = re.compile(r"<(?=\d[^<>]*>)")
+# mb6: a "<" that is not closed by ">" before the next "<" (a printed inequality such as
+# "0.5<IB(111)/IH2(200)≤1.5</P>") is text, never a tag.
+_UNCLOSED_LT = re.compile(r"<(?![^<>]*>)")
 
 
 def _escape_body_angle_text(txt: str) -> str:
@@ -98,7 +102,7 @@ def _escape_body_angle_text(txt: str) -> str:
         a = attrs.strip()
         real = name in REAL_TAGS and (bool(slash) or a in ("", "/") or "=" in a)
         return m.group(0) if real else "&lt;" + m.group(0)[1:]
-    return _DIGIT_ANGLE.sub("&lt;", _TAGLIKE.sub(fix, txt))
+    return _UNCLOSED_LT.sub("&lt;", _DIGIT_ANGLE.sub("&lt;", _TAGLIKE.sub(fix, txt)))
 
 
 def _own_grid(table, clean=None, copies: bool = True) -> list:

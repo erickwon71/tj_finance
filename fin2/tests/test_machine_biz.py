@@ -147,3 +147,17 @@ def test_digit_started_angle_text_is_kept_mb6(tmp_path):
     stored = [["<2021년도>", "(단위: 천원)"]]
     res = mb.compare([_db(stored)], grids[:1], found)
     assert res.verdict == "clean", res.findings
+
+
+def test_unclosed_lt_inequality_is_kept_mb6(tmp_path):
+    """A printed inequality `0.5<IB(111)/IH2(200)≤1.5` (no closing '>') was dropped by the HTML
+    parser, so the source cell came out shorter than the stored (correct) one."""
+    xml = """<?xml version="1.0" encoding="utf-8"?>
+<DOCUMENT><BODY><SECTION-1><TITLE>II. 사업의 내용</TITLE>
+<TABLE><TR><TD>구분</TD><TD><P>[식 1] 0.5<IB(111)/IH2(200)≤1.5</P><P>상기 식 1에서</P></TD></TR></TABLE>
+</SECTION-1></BODY></DOCUMENT>"""
+    p = tmp_path / "u.xml"
+    p.write_text(xml, encoding="utf-8")
+    grids, found = mb.load_source_grids(str(p))
+    assert "0.5<IB(111)/IH2(200)≤1.5" in grids[0].cells[0][1]
+    assert "상기식1에서" in grids[0].cells[0][1]

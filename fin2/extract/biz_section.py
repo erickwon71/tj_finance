@@ -60,8 +60,10 @@ class BizTable:
 # readers) keeps it, because the name is on its tag whitelist ("A" is the anchor tag), and the
 # first parse error then puts libxml2 in recover mode for the whole document, which drops every
 # later `&amp;`. Only this reader escapes them; the shared sanitizer is left untouched on purpose.
+# R287-c: a name followed directly by "(" or "," (`<MPN(가제)>`) is body text too - no DART tag
+# name is followed by those characters.
 _ATTRIBUTELESS_TAG = re.compile(
-    rb"<(?=[A-Za-z][\w-]*(?:\s+[^<>=\"']*[\w\x80-\xff]|[\x80-\xff])[^<>=\"']*>)")
+    rb"<(?=[A-Za-z][\w-]*(?:\s+[^<>=\"']*[\w\x80-\xff]|[\x80-\xff]|[(,][^<>=\"']*)[^<>=\"']*>)")
 
 
 def _escape_attributeless_tags(raw: bytes) -> bytes:

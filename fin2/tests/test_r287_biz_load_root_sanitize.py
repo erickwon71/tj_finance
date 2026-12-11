@@ -60,3 +60,25 @@ def test_attributeless_angle_text_does_not_break_the_parse_r287b(tmp_path):
 def test_shared_sanitizer_is_unchanged_r287b():
     from parser.xml.dart_xml_parser import sanitize_dart_xml
     assert b"<A \xec\x9a\xb0\xec\x84\xa0\xec\xa3\xbc>" in sanitize_dart_xml("<P>x<A 우선주></P>".encode())
+
+
+XML_C = """<?xml version="1.0" encoding="utf-8"?>
+<DOCUMENT><BODY><SECTION-1><TITLE>II. 사업의 내용</TITLE>
+<P>중국영화 <MPN(가제)> VFX 제작</P>
+<TABLE><TR><TD>품목</TD><TD>값</TD></TR>
+<TR><TD>드라마 <A (가제)></TD><TD>1</TD></TR>
+<TR><TD>CJE&M</TD><TD>2</TD></TR></TABLE>
+</SECTION-1></BODY></DOCUMENT>"""
+
+
+def test_name_followed_by_paren_does_not_break_the_parse_r287c(tmp_path):
+    """`<MPN(가제)>` was left as a tag, the parse went into recover mode and every other
+    `<...>` / `&` of the document was dropped."""
+    p = tmp_path / "h.xml"
+    p.write_text(XML_C, encoding="utf-8")
+    root = _load_root(p)
+    (table,) = list(root.iter("TABLE"))
+    g = expand_table_grid(table)
+    assert g[1][0] == "드라마 <A (가제)>"
+    assert g[2][0] == "CJE&M"
+    assert "<MPN(가제)>" in "".join(root.itertext())

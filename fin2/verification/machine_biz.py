@@ -49,7 +49,11 @@ from fin2.verification import machine_compare as mc
 # name is one of the DART tag names collected from 494 filings (REAL_TAGS) and it carries no
 # attribute or attributes with "=". This is written here, not imported from the production
 # reader, so the two stay independent. (2) rows with no text at all are not rows of the grid.
-TOOL_VERSION = "mb5"
+# mb6 (2026-12-11): "<" + digit ("<2021년도>", "<2015.12.31>", table captions such as the one above
+# a 단위 cell) is body text as well - no DART tag name starts with a digit - but _TAGLIKE only matched
+# names starting with a letter, so the HTML parser dropped the whole "<2021년도" and the source row
+# read "(단위:천원)" alone: false row_extra + row_missing on 8 filings of 비씨엔씨·에스제이엠홀딩스.
+TOOL_VERSION = "mb6"
 
 MATCH_MIN = 0.5            # minimum cell-set Jaccard for a source table to count as counterpart
 MAX_FINDINGS = 400         # per filing; more than this is a parser problem, not a list to page
@@ -85,13 +89,16 @@ APPENDIX DOCUMENT-HEADER TOC TFOOT""".split())
 _TAGLIKE = re.compile(r"<(/?)([A-Za-z][A-Za-z0-9-]*)([^<>]*)>")
 
 
+_DIGIT_ANGLE = re.compile(r"<(?=\d[^<>]*>)")
+
+
 def _escape_body_angle_text(txt: str) -> str:
     def fix(m):
         slash, name, attrs = m.group(1), m.group(2).upper(), m.group(3)
         a = attrs.strip()
         real = name in REAL_TAGS and (bool(slash) or a in ("", "/") or "=" in a)
         return m.group(0) if real else "&lt;" + m.group(0)[1:]
-    return _TAGLIKE.sub(fix, txt)
+    return _DIGIT_ANGLE.sub("&lt;", _TAGLIKE.sub(fix, txt))
 
 
 def _own_grid(table, clean=None, copies: bool = True) -> list:

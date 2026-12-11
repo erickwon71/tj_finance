@@ -129,3 +129,21 @@ def test_angle_bracket_body_text_is_kept_and_blank_rows_ignored(tmp_path):
               ["사업부", "<MIRAE>"]]                      # no blank row stored
     res = mb.compare([_db(stored)], grids, found)
     assert res.verdict == "clean", res.findings
+
+
+def test_digit_started_angle_text_is_kept_mb6(tmp_path):
+    """`<2021년도>` / `<2015.12.31>` printed above a 단위 cell is body text; the HTML parser used to
+    drop it, so the source row read '(단위:천원)' alone (false row_extra + row_missing)."""
+    xml = """<?xml version="1.0" encoding="utf-8"?>
+<DOCUMENT><BODY><SECTION-1><TITLE>II. 사업의 내용</TITLE>
+<TABLE><TR><TD><2021년도></TD><TD>(단위: 천원)</TD></TR></TABLE>
+<TABLE><TR><TD><2015.12.31></TD><TD>(단위: 원)</TD></TR></TABLE>
+</SECTION-1></BODY></DOCUMENT>"""
+    p = tmp_path / "d.xml"
+    p.write_text(xml, encoding="utf-8")
+    grids, found = mb.load_source_grids(str(p))
+    assert grids[0].cells[0] == ["<2021년도>", "(단위:천원)"]
+    assert grids[1].cells[0] == ["<2015.12.31>", "(단위:원)"]
+    stored = [["<2021년도>", "(단위: 천원)"]]
+    res = mb.compare([_db(stored)], grids[:1], found)
+    assert res.verdict == "clean", res.findings

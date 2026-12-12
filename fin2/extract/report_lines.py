@@ -1720,9 +1720,25 @@ _TAIL_FIRST = re.compile(r"^(\(?-?\d{1,3}(?:,\d{3})+\)?)(?![\d,.])")
 _TAIL_FX_AMT = r"(?:" + _TAIL_AMT + r"\s*(?:천|백만|억|만)?|\d{1,2}(?:\.\d+)?\s*(?:천|백만|억|만))"
 _TAIL_FX_SCALED = (r"\(\s*(?:US\s?D|(?:US|U|JP)?[$＄￥¥€£]|" + _CCY + r")\s*" + _TAIL_FX_AMT +
                    r"\s*\)")
+# R294-g (2026-12-12, user decision to extend R294): the tail may also be a unit word printed right after the amount
+# ('93,916 주', '35,992,704주', '19,500원'), a footnote reference ('52,478 (주4)', '(*1)') or a parenthesised remark
+# with no digit in it ('9,400,000,000 (후순위)', '5,880,000&cr;(중소기업은행)'). The first-line amount is the printed
+# value (R0-2), the whole print stays in value_raw. A remark with a digit ('(기존: 2,500원)', '(USD 47,625 포함)')
+# stays refused, and a unit word of its own ('주', '좌', '원') is not scaled by the table multiplier.
+_TAIL_G = (r"|(?<![가-힣])(?:주|좌|원)(?![가-힣])"
+           r"|\(\s*(?:주\s*\d{1,2}|\*+\s*\d{0,2})\s*\)"
+           r"|\(\s*(?=[^()\d]*[가-힣])[^()\d]{1,60}\)")
+_TAIL_OWN_UNIT = re.compile(r"^\(?-?\d{1,3}(?:,\d{3})+\)?\s*(?:주|좌|원)(?![가-힣])")
+
+
+def tail_has_own_unit(text: str) -> bool:
+    """R294-g - the cell prints a count/won unit word right after its first amount, so the table multiplier does not apply."""
+    return bool(_TAIL_OWN_UNIT.match(" ".join((text or "").replace("&cr;", " ").split())))
+
+
 _TAIL_ITEM = (r"(?:" + _TAIL_FX_SCALED + r"|\(?(?:(?:US|U)?[$＄￥¥€£]\s*" + _TAIL_AMT + r"|" + _KNOWN_CCY + r"\s*\d{1,2}(?![\d,.])"
               r"|" + _CCY + r"\s*(?:" + _TAIL_AMT + r"|[-－]))\)?"
-              r"|USD|US\$|[$＄￦U]|[-－=]+)")
+              r"|USD|US\$|[$＄￦U]|[-－=]+" + _TAIL_G + r")")
 _TAIL_REST = re.compile(r"^(?:\s*" + _TAIL_ITEM + r")+$")
 
 
@@ -2394,6 +2410,8 @@ def _emit_note_lines(
                     mult = None if is_unreadable or share_row else cu.multiplier(col_idx)
                     if own_unit == "won" and mult is not None:
                         mult = 1
+                    if tail_first is not None and mult is not None and tail_has_own_unit(raw):
+                        mult = 1                                                   # R294-g
                     # 2026-12-06(사용자 결정): 소수 금액은 정확값을 value_exact 에 싣는다(R212).
                     exact = parse_amount_decimal(tail_first or raw, mult) if mult is not None else None
                     value = (int(exact.to_integral_value(rounding=ROUND_HALF_UP))

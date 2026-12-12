@@ -132,7 +132,7 @@ from fin2.verification import machine_compare as mc
 # prior-period amounts dropped from a source table (Jaccard >= 0.9) is counted (`prior_sibling_tables`), not
 # compared: R411 does not load sibling prior tables yet (plan step (da)), that is a known parser gap, not a value error.
 _MN39_OWN_GRID_MARKER = True
-TOOL_VERSION = "mn40"
+TOOL_VERSION = "mn41"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN34_PAIR_READ = True
 _MN38_PRIOR_SIBLING = True
@@ -145,6 +145,7 @@ _MN32_DROP_PRIOR_COLUMNS = True
 # digit string with no thousands separator ('24010700' = a project code, next cell '2024-01-24'). The machine read it as the
 # amount 24,010,700 and took the date as the label, so the loader's (correct) row looked like a missing amount.
 _MN40_STUB_CODE_LABEL = True
+_MN41_THIRD_CELL_MARKER = True      # mn41, see _prior_block_rows
 _STUB_CODE = re.compile(r"^\d{5,}$")
 _BARE_YEAR = re.compile(r"^(19|20)\d\d$")
 
@@ -216,7 +217,9 @@ def _prior_block_rows(grid) -> set:
     state = False
     for i, row in enumerate(grid):
         # mn37: the loader reads the block markers with a colon too ("전기 :", "당분기 :" as in the DB column labels)
-        lead = next((re.sub(r"[\s:：]+$", "", re.sub(r"\s+", "", c)) for c in row[:2] if c and c.strip()), "")
+        # mn41: a marker can sit in the THIRD cell when two label cells above it are rowspan-covered
+        # ('관계기업' | 'Celloram,Inc.' | '당반기말' / '' | '' | '전 기 말'); only the exact marker words count, so a wider look is safe
+        lead = next((re.sub(r"[\s:：]+$", "", re.sub(r"\s+", "", c)) for c in row[:(3 if _MN41_THIRD_CELL_MARKER else 2)] if c and c.strip()), "")
         if lead in _PRIOR_MARKS:
             state = True
         elif lead in _CURRENT_MARKS:

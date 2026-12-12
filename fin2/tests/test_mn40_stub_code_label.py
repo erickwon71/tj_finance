@@ -9,6 +9,5 @@ def test_stub_code_pattern():
     assert not mn._STUB_CODE.match("2024-01-24")
 
 
-def test_switch_exists_and_tool_version():
+def test_switch_exists():
     assert mn._MN40_STUB_CODE_LABEL is True
-    assert mn.TOOL_VERSION == "mn40"

@@ -132,7 +132,7 @@ from fin2.verification import machine_compare as mc
 # prior-period amounts dropped from a source table (Jaccard >= 0.9) is counted (`prior_sibling_tables`), not
 # compared: R411 does not load sibling prior tables yet (plan step (da)), that is a known parser gap, not a value error.
 _MN39_OWN_GRID_MARKER = True
-TOOL_VERSION = "mn39"
+TOOL_VERSION = "mn40"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN34_PAIR_READ = True
 _MN38_PRIOR_SIBLING = True
@@ -141,6 +141,11 @@ _PRIOR_MARKS = frozenset({"전기말", "전분기말", "전반기말", "전기",
 _CURRENT_MARKS = frozenset({"당기말", "당분기말", "당반기말", "당기", "당분기", "당반기"})
 _PAIR_READ = re.compile(r"^\s*([\d,]+)\s*\+?\s*(?:&cr;|\n)?\s*\(\s*-?[\d,]+\s*\)\s*$")
 _MN32_DROP_PRIOR_COLUMNS = True
+# mn40 (2026-12-12, 대창솔루션 20250321001102 표 81): the leading cell of a row is the row label even when it is a bare
+# digit string with no thousands separator ('24010700' = a project code, next cell '2024-01-24'). The machine read it as the
+# amount 24,010,700 and took the date as the label, so the loader's (correct) row looked like a missing amount.
+_MN40_STUB_CODE_LABEL = True
+_STUB_CODE = re.compile(r"^\d{5,}$")
 _BARE_YEAR = re.compile(r"^(19|20)\d\d$")
 
 MIN_AMOUNT = 1000                 # |printed| below this is not compared (see mn2)
@@ -523,6 +528,8 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
                 # mn22: a cell the loader reads as an amount ('1,500,000 USD 4,000,000') is no label
                 label = next((c for c in row if c and mc.parse_amount(c) is None
                               and _read_source_cell(c) is None), "")
+                if _MN40_STUB_CODE_LABEL and row and _STUB_CODE.match(row[0] or "") and len(row) > 2:
+                    label = row[0]              # mn40: a bare-digit code in the leading cell is the row label
                 # mn21: the 주당 test reads the innermost text cell, like the DB side
                 # (the last text cell BEFORE the first amount: a trailing remark column is no label)
                 inner = []

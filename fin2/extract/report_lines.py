@@ -2309,6 +2309,12 @@ def _emit_note_lines(
             #   좌표계가 어긋날 위험). 물리 위치 기반이던 `extract_rows(keep_all_amount_cells=
             #   True)`는 이제 안 쓴다 — 본문 값도 진짜 grid_col로 산출한다(R11 결함 수정 본체).
             grid_rows, n_header, offset, width = _grid_header_split(table)
+            # R417-c: a period banner row ('전기초' with blank amount cells) printed right under the column header is
+            # a body row, not a header row - the header split cannot tell them apart (no amount follows either)
+            if (n_header is not None and n_header >= 2 and _note_scope._R417C_ROLLOVER
+                    and _note_scope._R417_BODY_PERIOD_BANNER
+                    and _note_scope.header_tail_is_period_banner(grid_rows[n_header - 1])):
+                n_header -= 1
             if n_header is None:
                 # 헤더 구간을 못 찾았다(데이터가 첫 행부터 시작 — 실전에서 드묾, `_table_has_
                 # data_rows` 게이트를 통과한 표는 항상 어딘가에 콤마금액 행이 있으므로

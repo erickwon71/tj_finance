@@ -30,6 +30,7 @@ _R411_PRIOR_COLUMNS = True
 _R411_POLICY_NOTES = True
 _R411D_MARKER_ROWS = True            # R411-d: a marker row that prints no amount still opens/closes a block
 _R411C_PRIOR_ROW_BLOCKS = True       # R411-c: rows under a prior-period ROW label ('전기말' ...) are not loaded
+_R417C_ROLLOVER = True               # R417-c: '전기말/당기초' is the current opening balance; '당기 변동액' / '전기 변동액' are period words
 _R417_BODY_PERIOD_BANNER = True      # R417: a period banner row INSIDE the table body re-labels the rows below it
 
 _NUM_HEAD = re.compile(r"^\s*[0-9]+(?:\.[0-9]+)*\s*[\.\)]?\s*")
@@ -54,7 +55,7 @@ def is_accounting_policy_title(section_path: str | None) -> bool:
 # prior period) rejects those, so this module also accepts: the period word + 말/초 with anything after it, or
 # the period word glued to a header word of the list below. Current-period words get the same reading, so a
 # path like '당기말장부금액>전기말장부금액' still ranks by its first period word.
-_HEADER_WORD = r"(?:장부|금액|잔액|합계|누적|3개월|취득|공정|기말|기초|손익)"
+_HEADER_WORD = r"(?:장부|금액|잔액|합계|누적|3개월|취득|공정|기말|기초|손익|변동)"
 # R417-b: '당기손익인식금융부채' (FVTPL) is a category, not the current period: the 당기 before 손익인식 names no period
 # R411-e: '당기손익으로 인식 :' / '당기손익-공정가치…' / '당기손익공정가치측정…' are the FVTPL / profit-or-loss CATEGORY, not the current
 # period ('당기손익인식' was already excluded by R417-b), so the prior-period word later in the path decides
@@ -72,9 +73,17 @@ _PRIOR_SEG = re.compile(
     r"|전전?(?:분기|반기)(?:" + _SUFFIX + r"|(?=" + _PRIOR_EXTRA + "|" + _PRIOR_EXTRA_Q + r")))")
 
 
+# R417-c (2026-12-12): '전기말/당기초' is ONE balance printed as the prior period's end and the current period's
+# opening ('전기말/당기초 | 취득원가 | ...'); its amounts are the current period's opening balance, so the leading
+# prior word must not make the block prior. Only the closing-word + '/' + current-opening shape counts.
+_ROLLOVER_SEG = re.compile(r"^(?:전기말|전분기말|전반기말)\s*[/·,]\s*(?:당기초|당분기초|당반기초)")
+
+
 def period_rank(col_label: str | None):
     """0 = current, 1 = prior, None = no period word (first period word of the '>' path wins)."""
     for seg in _segments(col_label):
+        if _R417C_ROLLOVER and _ROLLOVER_SEG.match(seg):
+            return 0
         if _CUR_SEG.match(seg):
             return 0
         if _PRIOR_SEG.match(seg):
@@ -94,6 +103,17 @@ def body_period_banner(label: str | None, amounts) -> int | None:
     if not text or len(text) > _BANNER_MAX_LEN:
         return None
     return period_rank(text)
+
+
+def header_tail_is_period_banner(grid_row) -> bool:
+    """R417-c - True when a grid row is a period banner that the header split swallowed: its first cell is a
+    banner word ('전기초', '전기말/당기초') and every other cell is blank."""
+    cells = [(getattr(c, "text", "") or "").strip() for c in (grid_row or ())]
+    if len(cells) < 2 or not cells[0] or any(cells[1:]):
+        return False
+    # only a PRIOR banner: a current banner swallowed by the header leaves the rows below it current anyway, and moving
+    # it would shift row_order / relabel every such table for nothing
+    return body_period_banner(cells[0], ()) == 1
 
 
 def banner_col_label(banner: str | None, header_label: str | None) -> str | None:

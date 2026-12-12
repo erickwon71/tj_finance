@@ -83,6 +83,10 @@ def _segments(col_label: Optional[str]) -> list[str]:
     return [s for s in segs if s and not _UNIT_SEG_RE.match(s)]
 
 
+# R417-c (2026-12-12): one balance printed as the prior period's end AND the current period's opening
+_ROLLOVER_RE = re.compile(r"^(?:전기말|전분기말|전반기말)\s*[/·,]\s*(?:당기초|당분기초|당반기초)")
+
+
 def period_rank_from_label(col_label: Optional[str]) -> Optional[int]:
     """열 헤더에서 기간 순위를 읽는다(0=당기). 기간 표기가 아니면 None.
 
@@ -90,6 +94,8 @@ def period_rank_from_label(col_label: Optional[str]) -> Optional[int]:
     처럼 [기간 > 기능] 2단이면 마지막 조각은 기간이 아니다(종전엔 None → 위치 추측 MULTICOL 로
     떨어져 판관비 열이 '전기'가 됐다)."""
     for seg in _segments(col_label):
+        if _ROLLOVER_RE.match(seg):      # R417-c: '전기말/당기초' = the current opening balance
+            return 0
         if _CUR_RE.match(seg):
             return 0
         if _PRIOR_RE.match(seg):

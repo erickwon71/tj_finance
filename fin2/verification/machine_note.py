@@ -132,7 +132,7 @@ from fin2.verification import machine_compare as mc
 # prior-period amounts dropped from a source table (Jaccard >= 0.9) is counted (`prior_sibling_tables`), not
 # compared: R411 does not load sibling prior tables yet (plan step (da)), that is a known parser gap, not a value error.
 _MN39_OWN_GRID_MARKER = True
-TOOL_VERSION = "mn41"
+TOOL_VERSION = "mn42"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN34_PAIR_READ = True
 _MN38_PRIOR_SIBLING = True
@@ -146,6 +146,11 @@ _MN32_DROP_PRIOR_COLUMNS = True
 # amount 24,010,700 and took the date as the label, so the loader's (correct) row looked like a missing amount.
 _MN40_STUB_CODE_LABEL = True
 _MN41_THIRD_CELL_MARKER = True      # mn41, see _prior_block_rows
+# mn42: a cell that prints several amounts one under the other ('2,500,000,000 &cr;2,400,000,000': one amount per bank in a
+# collateral table) is stored by the loader as the printed text in value_raw with the line breaks folded to spaces and no
+# value_won. The source side reads such a cell by its first line; the DB side read nothing, so the stored cell looked missing.
+_MN42_MULTI_AMOUNT_RAW = True
+_MULTI_AMOUNT_RAW = re.compile(r"\(?-?\d{1,3}(?:,\d{3})+\)?(?:\s+\(?-?\d{1,3}(?:,\d{3})+\)?)+")
 _STUB_CODE = re.compile(r"^\d{5,}$")
 _BARE_YEAR = re.compile(r"^(19|20)\d\d$")
 
@@ -334,6 +339,8 @@ def _read_db_raw(raw: str):
         m = _PAREN_JOINED.fullmatch(raw.strip())
         if m:
             return _read_amount(m.group(1))
+    if _MN42_MULTI_AMOUNT_RAW and _MULTI_AMOUNT_RAW.fullmatch(raw.strip()):
+        return _read_amount(raw.split()[0])
     from fin2.extract.report_lines import split_amount_with_tail
     first = split_amount_with_tail(raw)
     if not first and len(raw) >= _RAW_CAP:

@@ -152,3 +152,9 @@ def test_r411h_category_words_and_contract_revenue():
         assert period_rank(lab) == 1, lab
     for lab in ["당기손익>당기", "당반기손익으로 인식:>당반기", "당기말 금융자산>합 계", "당기손익_공정가치금융자산>당기말", "계약수익"]:
         assert period_rank(lab) != 1, lab
+
+
+def test_r411h_prior_year_contract_revenue():
+    from fin2.extract.note_scope import period_rank
+    assert period_rank("전기계약수익(주1)") == 1
+    assert period_rank("당기계약수익") != 1

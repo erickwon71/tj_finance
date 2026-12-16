@@ -140,3 +140,15 @@ def test_r411g_prior_glued_content_words():
         assert period_rank(lab) == 1, lab
     for lab in ["(단위: 천원)>이자수익/비용(*)>누적", "12개월기대신용손실", "당기분양수익", "전기요금", "전기이월결손금"]:
         assert period_rank(lab) != 1, lab
+
+
+# R411-h: FVTPL / OCI-reclassification category words are no current-period word; 계약수익 glued to a prior quarter
+def test_r411h_category_words_and_contract_revenue():
+    from fin2.extract.note_scope import period_rank
+    for lab in ["당기손익_공정가치금융자산>(단위 : 원)>전기말>상각후원가금융자산",
+                "당기손익 재분류 미대상>(단위:원)>전분기>세전금액",
+                "당반기 손익으로 인식되는 금액 :>전반기",
+                "전반기계약수익(주1)", "전분기계약수익(주1)"]:
+        assert period_rank(lab) == 1, lab
+    for lab in ["당기손익>당기", "당반기손익으로 인식:>당반기", "당기말 금융자산>합 계", "당기손익_공정가치금융자산>당기말", "계약수익"]:
+        assert period_rank(lab) != 1, lab

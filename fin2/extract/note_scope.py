@@ -59,14 +59,17 @@ _HEADER_WORD = r"(?:장부|금액|잔액|합계|누적|3개월|취득|공정|기
 # R417-b: '당기손익인식금융부채' (FVTPL) is a category, not the current period: the 당기 before 손익인식 names no period
 # R411-e: '당기손익으로 인식 :' / '당기손익-공정가치…' / '당기손익공정가치측정…' are the FVTPL / profit-or-loss CATEGORY, not the current
 # period ('당기손익인식' was already excluded by R417-b), so the prior-period word later in the path decides
-_CUR_SEG = re.compile(r"^(?:당기(?!손익인식|손익으로|손익[-‐‑–—]|손익공정|손익측정)|당분기|당반기|금기)(?:(?:말|초)|(?![가-힣])|(?=" + _HEADER_WORD + "))")
+# R411-h: the FVTPL / OCI-reclassification CATEGORY words ('당기손익_공정가치…', '당기손익 재분류 미대상', '당반기 손익으로 인식')
+# are no period word for 당기/당분기/당반기 alike
+_CAT = r"손익인식|손익으로|손익[-‐‑–—_]|손익공정|손익측정|손익재분류"
+_CUR_SEG = re.compile(r"^(?:당기(?!" + _CAT + r")|당분기(?!" + _CAT + r")|당반기(?!" + _CAT + r")|금기)(?:(?:말|초)|(?![가-힣])|(?=" + _HEADER_WORD + "))")
 # R411-b (2026-12-05): a prior-period word also counts when it is glued to the word that names what the
 # column holds ('전기누계', '전기순이익', '전기 반기', '전기중간기간') and for the one before the prior
 # period ('전전기', '전전기말'). Measured on the loaded notes: ~70k rows of those were left. NOT prior:
 # '전기이월' (carried forward), '전기통신설비', '전기전자', '전기공사', '전기차', '전기요금',
 # '전기오류수정' (an adjustment line), '전기확정', '전기조정' - the word after 전기 decides.
 _PRIOR_EXTRA = r"반기|누계|중간기간|순손익|순이익|포괄손익|총포괄손익|요약재무|지분법평가|처분확정|처리확정|처분일|분양수익|손상차손누계액|순손실|및전[기분반]"   # R411-f: 처리확정(일); R411-g: 처분일, 분양수익, 손상차손누계액, 순손실
-_PRIOR_EXTRA_Q = r"매출액|매출|인식액"   # only the quarter / half-year words are unambiguous with these
+_PRIOR_EXTRA_Q = r"매출액|매출|인식액|계약수익"   # R411-h: 계약수익   # only the quarter / half-year words are unambiguous with these
 _SUFFIX = r"(?:(?:말|초)|(?![가-힣])|(?=" + _HEADER_WORD + "))"
 _PRIOR_SEG = re.compile(
     r"^(?:(?:전전?기|직전기)(?:" + _SUFFIX + r"|(?=" + _PRIOR_EXTRA + r"))"

@@ -121,3 +121,12 @@ def test_r411e_profit_or_loss_category_is_not_the_current_period():
     assert period_rank("당기손익공정가치측정금융자산:>전기말") == 1
     assert period_rank("당기손익으로 인식:>당기") == 0
     assert period_rank("당기손익>전기손익") == 0
+
+
+# R411-f: '전기처리확정일' (prior-year date of appropriation) is a prior-period column header
+def test_r411f_prior_appropriation_date_header_is_prior():
+    from fin2.extract.note_scope import period_rank
+    assert period_rank("전기처리확정일: 2018년 3월 30일") == 1
+    assert period_rank("전기 처리확정일") == 1
+    assert period_rank("당기 처 리예정일: 2019년 3월 29일") != 1   # current column stays loaded
+    assert period_rank("전기이월미처분이익잉여금") is None

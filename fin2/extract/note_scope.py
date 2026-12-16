@@ -65,7 +65,7 @@ _CUR_SEG = re.compile(r"^(?:당기(?!손익인식|손익으로|손익[-‐‑–
 # period ('전전기', '전전기말'). Measured on the loaded notes: ~70k rows of those were left. NOT prior:
 # '전기이월' (carried forward), '전기통신설비', '전기전자', '전기공사', '전기차', '전기요금',
 # '전기오류수정' (an adjustment line), '전기확정', '전기조정' - the word after 전기 decides.
-_PRIOR_EXTRA = r"반기|누계|중간기간|순손익|순이익|포괄손익|총포괄손익|요약재무|지분법평가|처분확정|및전[기분반]"
+_PRIOR_EXTRA = r"반기|누계|중간기간|순손익|순이익|포괄손익|총포괄손익|요약재무|지분법평가|처분확정|처리확정|및전[기분반]"   # R411-f: 처리확정(일)
 _PRIOR_EXTRA_Q = r"매출액|매출|인식액"   # only the quarter / half-year words are unambiguous with these
 _SUFFIX = r"(?:(?:말|초)|(?![가-힣])|(?=" + _HEADER_WORD + "))"
 _PRIOR_SEG = re.compile(

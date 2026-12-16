@@ -130,3 +130,13 @@ def test_r411f_prior_appropriation_date_header_is_prior():
     assert period_rank("전기 처리확정일") == 1
     assert period_rank("당기 처 리예정일: 2019년 3월 29일") != 1   # current column stays loaded
     assert period_rank("전기이월미처분이익잉여금") is None
+
+
+# R411-g: more prior-period words glued to a content word
+def test_r411g_prior_glued_content_words():
+    from fin2.extract.note_scope import period_rank
+    for lab in ["전기처분일 2020년 3월 26일", "전 기처리확정일:2020년3월25일", "전기분양수익(*1)", "전기분양수익 (*)",
+                "전기 손상차손누계액", "전반기순손실", "전분기순손실"]:
+        assert period_rank(lab) == 1, lab
+    for lab in ["(단위: 천원)>이자수익/비용(*)>누적", "12개월기대신용손실", "당기분양수익", "전기요금", "전기이월결손금"]:
+        assert period_rank(lab) != 1, lab

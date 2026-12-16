@@ -1785,13 +1785,13 @@ def withdraw_released(dry_run: bool = False, ids: list[int] | None = None) -> di
     cond = (f"({_PENDING_WITHDRAW_SQL} OR (i.issue_id = ANY(:ids) AND {_UNTAGGED_RELEASE_SQL}))")
     with engine.connect() as conn:
         rows = [dict(r) for r in conn.execute(text(f"""
-            SELECT i.issue_id, i.rcept_no, i.corp_code, i.fiscal_year, i.fiscal_period,
+            SELECT i.issue_id, i.scope, i.rcept_no, i.corp_code, i.fiscal_year, i.fiscal_period,
                    i.error_type,
                    (SELECT e.evidence FROM verification.issue_events e
                      WHERE e.issue_id = i.issue_id AND e.action = 'transition'
                      ORDER BY e.at DESC, e.event_id DESC LIMIT 1) AS release_evidence
             FROM verification.issues i
-            WHERE i.status = 'open' AND i.scope = 'report' AND {cond}
+            WHERE i.status = 'open' AND {cond}
             ORDER BY i.issue_id"""), {"ids": list(ids or [])}).mappings()]
     missing = sorted(set(ids or ()) - {r["issue_id"] for r in rows})
     if missing:
@@ -1806,10 +1806,54 @@ def withdraw_released(dry_run: bool = False, ids: list[int] | None = None) -> di
         ev = ev.replace(f"released (not fixed): {NO_FIX_TAG} ", "released (not fixed): ", 1)
         transition(r["issue_id"], "closed", f"{WITHDRAWN_NO_FIX_PREFIX} {ev}"[:2000])
         out["withdrawn"].append(r["issue_id"])
-    for rcept in sorted({r["rcept_no"] for r in rows}):
-        if _pass_after_withdraw(rcept):
-            out["passed_filings"].append(rcept)
+    # report filings keep their plain rcept_no in passed_filings (existing callers and tests);
+    # note/biz filings are reported as "<scope>:<rcept_no>" because the same filing can be
+    # pending in several scopes at once.
+    for scope, rcept in sorted({(r["scope"], r["rcept_no"]) for r in rows}):
+        if scope == "report":
+            passed = _pass_after_withdraw(rcept)
+        else:
+            passed = _pass_after_withdraw_scope(scope, rcept)
+        if passed:
+            out["passed_filings"].append(rcept if scope == "report" else f"{scope}:{rcept}")
     return out
+
+
+def _pass_after_withdraw_scope(scope: str, rcept: str) -> bool:
+    """note/biz counterpart of _pass_after_withdraw: same rule, but the filing and slot state
+    live in scope_progress_filings / scope_progress and the load in scope_loads."""
+    with _Tx(evidence=f"withdraw-released[{scope}]: 남은 이슈가 모두 no_fix 결론으로 닫힘, "
+                       "이슈 등록 이후 재적재 없음 → 등록 시 전체대조 결과로 pass") as conn:
+        f = conn.execute(text("""
+            SELECT pf.status, pf.corp_code, pf.fiscal_year, pf.fiscal_period,
+                   sl.load_seq, p.status AS slot_status,
+                   (SELECT count(*) FROM verification.issues i
+                     WHERE i.scope = :sc AND i.rcept_no = pf.rcept_no
+                       AND i.status <> 'closed') AS n_open,
+                   (SELECT max(i.found_load_seq) FROM verification.issues i
+                     WHERE i.scope = :sc AND i.rcept_no = pf.rcept_no) AS found_seq
+            FROM verification.scope_progress_filings pf
+            JOIN verification.scope_progress p
+              ON p.scope = pf.scope AND p.corp_code = pf.corp_code
+             AND p.fiscal_year = pf.fiscal_year AND p.fiscal_period = pf.fiscal_period
+            LEFT JOIN verification.scope_loads sl ON sl.rcept_no = pf.rcept_no AND sl.scope = pf.scope
+            WHERE pf.scope = :sc AND pf.rcept_no = :r FOR UPDATE OF pf"""),
+            {"sc": scope, "r": rcept}).mappings().fetchone()
+        if (f is None or f["status"] != "pending" or f["n_open"] or f["slot_status"] == "in_progress"
+                or f["load_seq"] is None or f["load_seq"] != f["found_seq"]):
+            return False
+        conn.execute(text("""
+            UPDATE verification.scope_progress_filings
+               SET status = 'passed', verified_load_seq = :s, verified_scopes = NULL,
+                   verified_at = now(), verified_by = verification.actor(),
+                   note = :n, updated_at = now()
+             WHERE scope = :sc AND rcept_no = :r"""),
+            {"s": f["load_seq"], "sc": scope, "r": rcept,
+             "n": f"[withdraw-released][{scope}] 미해결 이슈가 모두 수정쪽 no_fix 결론(원문결함·오탐)으로 "
+                  "withdraw 됨 — 등록 시점 전체대조 결과로 pass"})
+        conn.execute(text("SELECT verification.refresh_scope_slot(:sc, :c, :y, :p)"),
+                     {"sc": scope, "c": f["corp_code"], "y": f["fiscal_year"], "p": f["fiscal_period"]})
+    return True
 
 
 def _pass_after_withdraw(rcept: str) -> bool:

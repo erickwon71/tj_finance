@@ -18,9 +18,23 @@ def test_two_line_bracket_stack_is_read_per_line():
     assert got[1][1] == [(1, "(1,322)"), (2, "(660)")]
 
 
-def test_two_line_stack_without_bracket_is_left_alone():
+def test_two_line_stack_without_bracket_is_left_alone_when_mn45_is_off():
     row = ["설비자산&cr;기타", "389,140&cr;1,322"]
-    assert mn._stacked_lines(row, row[0]) is None           # only the bracketed remark shape is a stacked pair
+    mn._MN45_TWO_LINE_ANY = False
+    try:
+        assert mn._stacked_lines(row, row[0]) is None       # mn44 only: the bracketed remark shape is a stacked pair
+    finally:
+        mn._MN45_TWO_LINE_ANY = True
+
+
+def test_mn45_any_two_line_stack_is_read_per_line_and_dash_cells_are_skipped():
+    # the loader splits any two-line stack (R304): '토지&cr;정부보조금' with '9,002,859&cr;(3,722,000)'; '-&cr;-' prints no amount
+    row = ["토지&cr;정부보조금", "9,002,859&cr;(3,722,000)", "-&cr;-", "577,391&cr;-", "-"]
+    got = mn._stacked_lines(row, row[0])
+    assert [g[0] for g in got] == ["토지", "정부보조금"]
+    assert got[0][1] == [(1, "9,002,859"), (3, "577,391")]
+    assert got[1][1] == [(1, "(3,722,000)"), (3, "-")]
+    assert mn._stacked_lines(["설비자산&cr;기타", "389,140&cr;1,322&cr;5"], "설비자산&cr;기타") is None   # line counts differ
 
 
 def test_three_line_stack_unchanged():

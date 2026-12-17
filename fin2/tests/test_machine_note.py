@@ -158,7 +158,8 @@ def test_stacked_row_is_read_line_by_line_like_r296_mn12(tmp_path):
     assert {33042, -32186, 30248, -27585} <= set(tables[0].values)
     # unequal line counts are left to the single-line reading (R296 leaves them alone)
     assert mn._stacked_lines(["a&cr;b&cr;c", "1,000&cr;2,000"], "a&cr;b&cr;c") is None
-    assert mn._stacked_lines(["a&cr;b", "1,000&cr;2,000"], "a&cr;b") is None            # fewer than 3 lines
+    assert mn._stacked_lines(["a&cr;b", "1,000&cr;2,000"], "a&cr;b") is not None         # mn45: two lines are stacked too (loader R304)
+    assert mn._stacked_lines(["a&cr;", "1,000&cr;2,000"], "a&cr;") is None               # a blank label line is no stack
     assert mn._stacked_lines(["a&cr;b&cr;c", "x&cr;y&cr;z"], "a&cr;b&cr;c") is None      # no amount on any line
 
 

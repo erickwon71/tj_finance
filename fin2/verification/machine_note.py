@@ -139,9 +139,10 @@ from fin2.verification import machine_compare as mc
 # extra DB cell (151 issues). Not read: 2-line stacks whose second label line is not bracketed. Measured on the 246 C/D/E
 # issues: C 151 -> 55, D 67 -> 8 still reported; a 150-filing clean sample is unchanged with the rules on or off.
 _MN39_OWN_GRID_MARKER = True
+_MN45_TWO_LINE_ANY = True
 _MN44_TWO_LINE_BRACKET = True       # mn44: two-line stacked row with a bracketed second label line
 _MN43_PERSHARE_TWIN = True            # mn43: a DB cell equal to an amount the source side skipped as per-share is not extra
-TOOL_VERSION = "mn44"
+TOOL_VERSION = "mn45"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN34_PAIR_READ = True
 _MN38_PRIOR_SIBLING = True
@@ -277,12 +278,18 @@ def _stacked_lines(row, label: str):
     # mn44: a TWO-line stacked row whose second label line is a bracketed remark ('설비자산&cr;(국고보조금)' with cells
     # '389,140&cr;(1,322)') is split into two rows by the loader like a 3+ line one; the source side read only the first line
     two_line = _MN44_TWO_LINE_BRACKET and n == 2 and labs[1].strip().startswith("(")
+    # mn45: the loader splits ANY two-line stack (R304), not only a bracketed second line: '토지&cr;정부보조금' with cells
+    # '9,002,859&cr;(3,722)' is two rows; a lone '-' cell prints no amount and is skipped (R304)
+    if _MN45_TWO_LINE_ANY and n == 2 and labs[0].strip() and labs[1].strip():
+        two_line = True
     if n < 3 and not two_line:
         return None
     cols = []
     for col, cell in enumerate(row):
         if not cell or cell == label:
             continue
+        if _MN45_TWO_LINE_ANY and n == 2 and all(x.strip() in ("-", "") for x in cell.split(_CR)):
+            continue                              # '-' or '-&cr;-': no amount on either line
         lines = cell.split(_CR)
         if len(lines) != n or not any(_read_source_cell(x.strip()) is not None for x in lines):
             return None

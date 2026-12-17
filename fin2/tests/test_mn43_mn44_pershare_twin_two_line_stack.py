@@ -64,3 +64,11 @@ def test_mn46_exchange_rate_with_won_tail_is_read_as_the_rounded_integer():
     # '1,161.20원/1USD' (cleaned to '1,161.20원') is stored by the loader as the ROUND_HALF_UP integer 1161 (mn17)
     assert mn._DECIMAL_CELL.match(mn._RATE_TAIL.sub("", "1,161.20원/1USD")) is not None
     assert mn._RATE_TAIL.sub("", "1,161.20원/1USD") == "1,161.20"
+
+
+def test_mn48_year_like_lines_do_not_reject_a_stack():
+    # '1,936&cr;-' reads as no amount ('1,936' looks like a year) but the cell is part of the stack (대상홀딩스 20170331002711)
+    row = ["설비자산&cr;(국고보조금)", "489,766&cr;(1,765)", "1,936&cr;-", "478,064&cr;(1,534)"]
+    got = mn._stacked_lines(row, row[0])
+    assert got is not None and [c for c, _ in got[1][1]] == [1, 2, 3]
+    assert mn._stacked_lines(["a&cr;b", "x&cr;y"], "a&cr;b") is None              # words are no stack cell

@@ -142,10 +142,12 @@ _MN39_OWN_GRID_MARKER = True
 _MN45_TWO_LINE_ANY = True
 _MN46_RATE_TAIL = True
 _MN47_NEWLINE_SPLIT = True
+_MN48_NUMLIKE_LINES = True
+_NUMLIKE_LINE = re.compile(r"^(?:\(?-?[\d,]+\)?|-)$")
 _RATE_TAIL = re.compile(r"원?\s*/\s*\d*\s*[A-Za-z]{3}$")
 _MN44_TWO_LINE_BRACKET = True       # mn44: two-line stacked row with a bracketed second label line
 _MN43_PERSHARE_TWIN = True            # mn43: a DB cell equal to an amount the source side skipped as per-share is not extra
-TOOL_VERSION = "mn47"
+TOOL_VERSION = "mn48"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN34_PAIR_READ = True
 _MN38_PRIOR_SIBLING = True
@@ -294,8 +296,13 @@ def _stacked_lines(row, label: str):
         if _MN45_TWO_LINE_ANY and all(x.strip() in ("-", "") for x in cell.split(_CR)):
             continue                              # '-' or '-&cr;-': no amount on either line
         lines = cell.split(_CR)
-        if len(lines) != n or not any(_read_source_cell(x.strip()) is not None for x in lines):
+        if len(lines) != n:
             return None
+        if not any(_read_source_cell(x.strip()) is not None for x in lines):
+            # mn48: number-shaped lines that read as no amount ('1,936' looks like a year) still belong to the stack;
+            # the loader splits the row line by line whatever the values are
+            if not (_MN48_NUMLIKE_LINES and all(_NUMLIKE_LINE.match(x.strip()) for x in lines)):
+                return None
         cols.append((col, lines))
     if not cols:
         return None

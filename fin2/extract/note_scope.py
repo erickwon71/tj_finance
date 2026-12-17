@@ -68,8 +68,8 @@ _CUR_SEG = re.compile(r"^(?:당기(?!" + _CAT + r")|당분기(?!" + _CAT + r")|�
 # period ('전전기', '전전기말'). Measured on the loaded notes: ~70k rows of those were left. NOT prior:
 # '전기이월' (carried forward), '전기통신설비', '전기전자', '전기공사', '전기차', '전기요금',
 # '전기오류수정' (an adjustment line), '전기확정', '전기조정' - the word after 전기 decides.
-_PRIOR_EXTRA = r"반기|누계|중간기간|순손익|순이익|포괄손익|총포괄손익|요약재무|지분법평가|처분확정|처리확정|처분일|분양수익|손상차손누계액|순손실|계약수익|및전[기분반]"   # R411-f: 처리확정(일); R411-g: 처분일, 분양수익, 손상차손누계액, 순손실
-_PRIOR_EXTRA_Q = r"매출액|매출|인식액|계약수익"   # R411-h: 계약수익   # only the quarter / half-year words are unambiguous with these
+_PRIOR_EXTRA = r"반기|누계|중간기간|순손익|순이익|포괄손익|총포괄손익|요약재무|지분법평가|처분확정|처리확정|처분일|분양수익|손상차손누계액|순손실|계약수익|재작성|단기매매증권|지급액|이자비용|계속영업|미반영손익|투자금액|당기순이익|및전[기분반]"   # R411-f: 처리확정(일); R411-g: 처분일, 분양수익, 손상차손누계액, 순손실
+_PRIOR_EXTRA_Q = r"매출액|매출|인식액|계약수익|공사수익"   # R411-h: 계약수익   # only the quarter / half-year words are unambiguous with these
 _SUFFIX = r"(?:(?:말|초)|(?![가-힣])|(?=" + _HEADER_WORD + "))"
 _PRIOR_SEG = re.compile(
     r"^(?:(?:전전?기|직전기)(?:" + _SUFFIX + r"|(?=" + _PRIOR_EXTRA + r"))"
@@ -82,12 +82,25 @@ _PRIOR_SEG = re.compile(
 _ROLLOVER_SEG = re.compile(r"^(?:전기말|전분기말|전반기말)\s*[/·,]\s*(?:당기초|당분기초|당반기초)")
 
 
+# R411-i: lead segments that are a profit-or-loss CATEGORY (not a period) and the exact prior-period words that follow them
+_R411I_CATEGORY_LEAD = True
+_CAT_LEAD = re.compile(r"^당(?:기|분기|반기)손익|^당기말비용으로인식|^당기:\d")
+_PRIOR_WORD_SEG = re.compile(r"^(?:전전?기|전분기|전반기|직전기)(?:말|초)?(?:\(.*\)|\*+\d*)?[:;]?$")
+
+
 def period_rank(col_label: str | None):
     """0 = current, 1 = prior, None = no period word (first period word of the '>' path wins)."""
-    for seg in _segments(col_label):
+    segs = list(_segments(col_label))
+    for i, seg in enumerate(segs):
         if _R417C_ROLLOVER and _ROLLOVER_SEG.match(seg):
             return 0
         if _CUR_SEG.match(seg):
+            # R411-i: a profit-or-loss CATEGORY lead ('당기손익>전기', '당기손익에 대한 영향>전기말') is no period; a later
+            # segment that is exactly a prior-period word names the column. An exact period lead ('당분기말>합계>전기말',
+            # a swallowed body banner) or '당기 변동액>…>전기초:' stays current.
+            if _R411I_CATEGORY_LEAD and _CAT_LEAD.match(re.sub(r"\s+", "", seg)) and any(
+                    _PRIOR_WORD_SEG.match(re.sub(r"\s+", "", t)) for t in segs[i + 1:]):
+                return 1
             return 0
         if _PRIOR_SEG.match(seg):
             return 1

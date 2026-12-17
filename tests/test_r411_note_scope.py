@@ -158,3 +158,25 @@ def test_r411h_prior_year_contract_revenue():
     from fin2.extract.note_scope import period_rank
     assert period_rank("전기계약수익(주1)") == 1
     assert period_rank("당기계약수익") != 1
+
+
+# R411-i: profit-or-loss category lead + exact prior word later; more glued content words
+def test_r411i_category_lead_then_prior_word():
+    from fin2.extract.note_scope import period_rank
+    for lab in ["당기손익>전 기", "당기손익인금융부채>전기", "(단위: 천원)>당기손익에 대한 영향>전기말",
+                "당기: 250원 (50%)>(단위: 원)>전기", "당기말 비용으로 인식 :>(단위 : 원)>전기말", "당기손익>전분기>토지"]:
+        assert period_rank(lab) == 1, lab
+    # an exact period lead (swallowed body banner) or a current-changes lead stays current
+    for lab in ["당분기말>합계>전기말", "당분기>차량운반구>전기말", "당기 변동액>(단위: 천원)>기계장치>전기초:",
+                "전기말/당기초:>(단위: 천원)>합계>전기초:", "당기손익>전기손익", "당기손익"]:
+        assert period_rank(lab) != 1, lab
+
+
+def test_r411i_glued_content_words():
+    from fin2.extract.note_scope import period_rank
+    for lab in ["전반기재작성 전 금액", "전분기재작성 후 금액", "(단위: 원)>전기단기매매증권", "(단위: 천원)>전기지급액(주1)",
+                "(단위: 천원)>전기 이자비용", "전반기공사수익", "전분기공사수익", "전 기계속영업(주1)",
+                "(단위: 백만원)>전기미반영손익", "전분기투자금액", "전분기당기순이익"]:
+        assert period_rank(lab) == 1, lab
+    assert period_rank("전기공사수익") is None      # 전기공사 = electric works, not the prior period
+    assert period_rank("당기순이익") is None

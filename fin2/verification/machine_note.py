@@ -141,10 +141,11 @@ from fin2.verification import machine_compare as mc
 _MN39_OWN_GRID_MARKER = True
 _MN45_TWO_LINE_ANY = True
 _MN46_RATE_TAIL = True
+_MN47_NEWLINE_SPLIT = True
 _RATE_TAIL = re.compile(r"원?\s*/\s*\d*\s*[A-Za-z]{3}$")
 _MN44_TWO_LINE_BRACKET = True       # mn44: two-line stacked row with a bracketed second label line
 _MN43_PERSHARE_TWIN = True            # mn43: a DB cell equal to an amount the source side skipped as per-share is not extra
-TOOL_VERSION = "mn46"
+TOOL_VERSION = "mn47"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN34_PAIR_READ = True
 _MN38_PRIOR_SIBLING = True
@@ -313,6 +314,10 @@ def _read_source_cell(cell: str):
     of an R294 tail, or a number whose digits are split by white space (R150 / `parse_amount`)."""
     if not cell:
         return _read_amount(cell)
+    if _MN47_NEWLINE_SPLIT and "\n" in cell and re.fullmatch(r"[\d,()\-]+(?:\s*\n\s*[\d,()\-]+)+", cell.strip()):
+        joined47 = re.sub(r"\s*\n\s*", " ", cell.strip())     # mn47: a real line break inside the digits ('2\n0,785,058' = 20,785,058)
+        if _read_source_cell(joined47) not in (None, mc._EMPTY) and _read_source_cell(joined47) != _read_source_cell(joined47.split(" ")[0]):
+            cell = joined47                     # only when the joined text is one valid number; two stacked numbers stay as they were
     pair = _read_pair(cell)                      # mn34 (d): 'A (B)' reads A, like the DB side
     if pair is not None:
         return pair

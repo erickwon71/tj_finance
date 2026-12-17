@@ -1718,7 +1718,9 @@ _TAIL_FIRST = re.compile(r"^(\(?-?\d{1,3}(?:,\d{3})+\)?)(?![\d,.])")
 # R294-f: with a scale word the foreign amount may be 1-2 digits ('(USD 70백만)', '(USD 20백만)'): the word
 # makes it an amount, which the bare-number guard above ("NO 5") cannot do without one.
 _TAIL_FX_AMT = r"(?:" + _TAIL_AMT + r"\s*(?:천|백만|억|만)?|\d{1,2}(?:\.\d+)?\s*(?:천|백만|억|만))"
-_TAIL_FX_SCALED = (r"\(\s*(?:US\s?D|(?:US|U|JP)?[$＄￥¥€£]|" + _CCY + r")\s*" + _TAIL_FX_AMT +
+# R294-h: the currency mark may sit between the code and the amount ('(EUR?350,000천)', '(EUR€350,000천)': the euro sign
+# was printed as '?'), and 'US $' may carry a space ('(US $ 1,000천)').
+_TAIL_FX_SCALED = (r"\(\s*(?:US\s?[D$＄]|(?:US|U|JP)?[$＄￥¥€£]|" + _CCY + r")\s*[?$＄￥¥€£]?\s*" + _TAIL_FX_AMT +
                    r"\s*\)")
 # R294-g (2026-12-12, user decision to extend R294): the tail may also be a unit word printed right after the amount
 # ('93,916 주', '35,992,704주', '19,500원'), a footnote reference ('52,478 (주4)', '(*1)') or a parenthesised remark
@@ -1736,9 +1738,15 @@ def tail_has_own_unit(text: str) -> bool:
     return bool(_TAIL_OWN_UNIT.match(" ".join((text or "").replace("&cr;", " ").split())))
 
 
-_TAIL_ITEM = (r"(?:" + _TAIL_FX_SCALED + r"|\(?(?:(?:US|U)?[$＄￥¥€£]\s*" + _TAIL_AMT + r"|" + _KNOWN_CCY + r"\s*\d{1,2}(?![\d,.])"
-              r"|" + _CCY + r"\s*(?:" + _TAIL_AMT + r"|[-－]))\)?"
-              r"|USD|US\$|[$＄￦U]|[-－=]+" + _TAIL_G + r")")
+# R294-i: a currency-mark amount may be zero, a dash or have decimals ('(￥0) ($4,000,000.00)', '(￥174,000,000) ($-)',
+# 'USD 0.00'); a lost-symbol '?' needs a real amount ('(?18,022)', '? 4,000,000').
+# R294-j: a currency code + amount may carry a scale word outside parentheses ('USD 1,430천 JPY 1,130백만') and a lone
+# '/' may separate foreign amounts ('USD 2,400,000 / USD 3,400,000'). A bare number after the tail stays refused.
+_TAIL_MARK_AMT = r"(?:" + _TAIL_AMT + r"|0(?:\.0+)?(?![\d,.])|[-－])"       # a short non-zero '$5' stays refused (R294-c)
+_TAIL_ITEM = (r"(?:" + _TAIL_FX_SCALED + r"|\(?(?:(?:US|U)?[$＄￥¥€£]\s*" + _TAIL_MARK_AMT + r"|\?\s*" + _TAIL_AMT +
+              r"|" + _KNOWN_CCY + r"\s*\d{1,2}(?:\.\d+)?(?![\d,.])"
+              r"|" + _CCY + r"\s*(?:" + _TAIL_FX_AMT + r"|[-－]))\)?"
+              r"|USD|US\$|[$＄￦U]|[-－=]+|/" + _TAIL_G + r")")
 _TAIL_REST = re.compile(r"^(?:\s*" + _TAIL_ITEM + r")+$")
 
 

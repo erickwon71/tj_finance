@@ -288,7 +288,7 @@ def _stacked_lines(row, label: str):
     for col, cell in enumerate(row):
         if not cell or cell == label:
             continue
-        if _MN45_TWO_LINE_ANY and n == 2 and all(x.strip() in ("-", "") for x in cell.split(_CR)):
+        if _MN45_TWO_LINE_ANY and all(x.strip() in ("-", "") for x in cell.split(_CR)):
             continue                              # '-' or '-&cr;-': no amount on either line
         lines = cell.split(_CR)
         if len(lines) != n or not any(_read_source_cell(x.strip()) is not None for x in lines):

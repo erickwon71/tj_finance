@@ -47,3 +47,14 @@ def test_switches_exist():
     assert mn._MN43_PERSHARE_TWIN is True
     assert Counter().get("x", 0) == 0
     assert mn.SrcTable(idx=1, basis="separate").pershare_valueset == Counter()
+
+
+def test_mn45_all_dash_cells_do_not_reject_a_long_stack():
+    # '현금및현금성자산&cr;정부보조금&cr;...' (11 lines) with '-&cr;-&cr;...' cells: those cells print no amount and are skipped
+    n = 4
+    row = ["&cr;".join(["현금", "정부보조금", "단기", "기타"]), "&cr;".join(["5,762,912,694", "-", "-", "(177,932,345)"]),
+           "&cr;".join(["-"] * n), "&cr;".join(["-", "-", "252,972,000", "-"])]
+    got = mn._stacked_lines(row, row[0])
+    assert got is not None and len(got) == 4
+    assert [c for c, _ in got[0][1]] == [1]            # the all-dash cell (col 2) is skipped on every line
+    assert got[2][1] == [(1, "-"), (3, "252,972,000")]

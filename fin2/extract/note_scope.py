@@ -109,6 +109,8 @@ def period_rank(col_label: str | None):
 
 
 _BANNER_MAX_LEN = 14
+_R423_BANNER_NO_FIGURES = True
+_FIGURE_IN_TEXT = re.compile(r"\d[\d,.]*(?:원|%|주|천원|백만원)")
 
 
 def body_period_banner(label: str | None, amounts) -> int | None:
@@ -119,6 +121,8 @@ def body_period_banner(label: str | None, amounts) -> int | None:
     text = re.sub(r"\s+", "", (label or "")).rstrip(":：")
     if not text or len(text) > _BANNER_MAX_LEN:
         return None
+    if _R423_BANNER_NO_FIGURES and _FIGURE_IN_TEXT.search(text):
+        return None             # R423: '전기 3,300원(66%)' (a line of a dividend label stack) is no period banner
     return period_rank(text)
 
 

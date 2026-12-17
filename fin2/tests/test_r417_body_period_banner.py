@@ -87,3 +87,10 @@ def test_r417d_switch_off():
         assert ns.banner_col_label("당기변동액", "전기말>토지") == "당기변동액>전기말>토지"
     finally:
         ns._R417D_PRIOR_COLUMN_KEEPS = True
+
+
+def test_r423_figure_text_is_no_period_banner():
+    from fin2.extract.note_scope import body_period_banner
+    assert body_period_banner("전기 3,300원(66%)", ()) is None       # a dividend label-stack line, not a banner
+    assert body_period_banner("전기말:", ()) == 1
+    assert body_period_banner("당기말", ()) == 0

@@ -2028,10 +2028,37 @@ def _corner_prior_word(header_rows, offset: int) -> str | None:
                   if not all(c.text.replace(" ", "").startswith("(단위") for c in r if c.text.strip())), None)
     texts = [" ".join(c.text.split()) for c in (first or ())          # R419-c: a '(단위: 천원)' row above the header is skipped
              if not c.inherited and c.grid_col < offset and c.text.strip()]
+    if len(texts) == 0 and _R429_FIRST_VALUE_COL_PRIOR_WORD:
+        return _first_value_col_prior_word(first, offset)
     if len(texts) != 1:
         return None
     word = texts[0].replace(" ", "")
     return texts[0] if _CORNER_PRIOR.match(word) else None
+
+
+# R429 (2026-12-18, 남성 20170515004430 공정가치 수준 표): the corner cell is EMPTY and the first VALUE column header is only a
+# prior-period word ('| 전기말 | 수준 1 | 수준 2 | 수준 3 |' - the word heads the total column of a level table and names
+# the period of the whole table). Only that one column was read as prior (and dropped), the 수준 columns were stored as
+# current. When the other value columns of the header row print no period word at all (and there are at least two of
+# them), the word names every value column, as in R419. Roll-forward headers ('전기말 | 증가 | 감소 | 당기말') are untouched.
+_R429_FIRST_VALUE_COL_PRIOR_WORD = True
+_ANY_PERIOD_WORD = re.compile(r"전전?기|당기|전분기|당분기|전반기|당반기|직전기|전년|당년|당해|전기말|당기말")
+
+
+def _first_value_col_prior_word(first, offset: int) -> str | None:
+    cells = [c for c in (first or ()) if not c.inherited and c.grid_col >= offset and c.text.strip()]
+    if not cells:
+        return None
+    head = min(cells, key=lambda c: c.grid_col)
+    if head.grid_col != offset:
+        return None
+    word = " ".join(head.text.split())
+    if not _CORNER_PRIOR.match(word.replace(" ", "")):
+        return None
+    rest = [" ".join(c.text.split()) for c in cells if c is not head]
+    if len(rest) < 2 or any(_ANY_PERIOD_WORD.search(t) for t in rest):
+        return None
+    return word
 
 
 _PRIOR_LEAD_LINE = re.compile(r"^[-\u2022\u00b7\s]*(전전?기|전분기|전반기|직전기)(?:말)?\s*(?:\(\s*단위[^)]*\))?$")
@@ -2085,7 +2112,7 @@ def _label_dict_from_header(header_rows, n_header: int, offset: int, width: int)
             if t and (not parts or parts[-1] != t):  # 같은 셀이 세로로 늘어난 중복 제거
                 parts.append(t)
         if parts:
-            if corner_prior:
+            if corner_prior and parts[0] != corner_prior:
                 parts.insert(0, corner_prior)        # R419: the corner cell names the prior period
             out[col - offset] = ">".join(parts)      # 금액열 인덱스로 변환
     return out

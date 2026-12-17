@@ -68,3 +68,22 @@ def test_fvtpl_category_is_not_the_current_period():
     assert ns.period_rank("당기>매출") == 0
     assert ns.period_rank("당기손익>전기손익") == 0      # '전기손익' is no bare prior word
     assert ns.period_rank("당기손익>전기") == 1          # R411-i: category lead + exact prior word is the prior column
+
+
+def test_r417d_prior_column_is_not_made_current_by_a_current_banner():
+    # R417-d: '당기말' banner row above a column that names the prior period ('전기말>토지') keeps the column prior
+    assert ns.banner_col_label("당기변동액", "전기말>토지") == "전기말>토지"
+    assert ns.is_prior_period_label(ns.banner_col_label("당기말", "전기>소프트웨어"))
+    # a swallowed body banner with a colon ('전기초:') is no column header: the later '당기말:' banner still leads
+    assert ns.banner_col_label("당기말:", "전기초:") == "당기말:>전기초:"
+    # no period word in the column: the banner still leads, a prior banner above a current header still wins
+    assert ns.banner_col_label("당기말", "소프트웨어") == "당기말>소프트웨어"
+    assert ns.banner_col_label("전기말:", "당1분기말:>금융부채") == "전기말:>당1분기말:>금융부채"
+
+
+def test_r417d_switch_off():
+    ns._R417D_PRIOR_COLUMN_KEEPS = False
+    try:
+        assert ns.banner_col_label("당기변동액", "전기말>토지") == "당기변동액>전기말>토지"
+    finally:
+        ns._R417D_PRIOR_COLUMN_KEEPS = True

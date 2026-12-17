@@ -132,6 +132,18 @@ def header_tail_is_period_banner(grid_row) -> bool:
     return body_period_banner(cells[0], ()) == 1
 
 
+_R417D_PRIOR_COLUMN_KEEPS = True
+_BARE_PRIOR_LEAD = re.compile(r"^(?:전전?기|전분기|전반기|직전기)(?:말|초)?$")
+
+
+def _header_leads_with_prior_word(header_label: str | None) -> bool:
+    """The FIRST path segment is a bare prior-period word without a colon ('전기', '전기말'): a real column header.
+    '전기초:' (a colon) is a body banner row the header split swallowed - the rows below a later '당기말:' banner
+    are current rows, so it must not make them prior."""
+    segs = list(_segments(header_label))
+    return bool(segs) and bool(_BARE_PRIOR_LEAD.match(re.sub(r"\s+", "", segs[0])))
+
+
 def banner_col_label(banner: str | None, header_label: str | None) -> str | None:
     """R417 - the column label of a row below a body period banner. When the banner names the same period
     as the header does, the header label stands; otherwise the banner leads the path (the first period word of
@@ -141,6 +153,8 @@ def banner_col_label(banner: str | None, header_label: str | None) -> str | None
     rank = body_period_banner(banner, ())
     if rank is None or rank == period_rank(header_label):
         return header_label
+    if _R417D_PRIOR_COLUMN_KEEPS and rank == 0 and period_rank(header_label) == 1 and _header_leads_with_prior_word(header_label):
+        return header_label         # R417-d: a column that names the prior period is not made current by a '당기말' banner row
     text = " ".join(banner.split())
     return f"{text}>{header_label}" if header_label else text
 

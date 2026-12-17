@@ -240,15 +240,27 @@ _R298_AREA_COLUMNS = True
 _AREA_COL_RE = re.compile(r"㎡|㎥|면적")
 
 
+# R428 (2026-12-17, 이엠앤아이 20210324000850 table 11): an expected-credit-loss table prints a RATE row ('채무불이행율 | 2.2% |
+# 49.7% | ...') above its 총 장부금액 / 손실충당금 rows; the header split takes it for a header row, so the column path ends
+# in a bare percentage ('(단위: 천원)>3개월 이내 정상>당기말 매출채권>2.2%') and the '%'-at-the-end test stored every 천원 amount of
+# the column as non-monetary (value_won NULL, 282,291 comma-grouped cells in 14,240 filings). A path segment that is only a
+# number and '%' is such a folded rate row, not a unit mark: it no longer makes the column non-monetary. A column whose
+# ONLY segment is a bare percentage keeps the old reading.
+_R428_BARE_PCT_SEGMENT = True
+_BARE_PCT_SEG_RE = re.compile(r"^\s*[-+]?\d[\d,]*(?:\.\d+)?\s*%\s*(?:\(\s*\*\s*\d*\s*\))?\s*$")
+
+
 def column_is_non_money(col_label: str | None) -> bool:
     """열 헤더 원문이 **비금액이라고 말하는가**. 헤더가 없으면 말해주는 것이 없다 → False.
 
     어느 단에서든 비금액 표지가 나오면 비금액으로 본다 — '전기말>지분율(%)' 처럼 상위 단이
     기간이고 하위 단이 비율인 경우를 잡아야 한다.
     """
-    return any(NON_MONEY_COL_RE.search(_FX_AMOUNT_WORDS_RE.sub("", seg))
+    segs = label_segments(col_label)
+    return any((NON_MONEY_COL_RE.search(_FX_AMOUNT_WORDS_RE.sub("", seg))
+                and not (_R428_BARE_PCT_SEGMENT and len(segs) > 1 and _BARE_PCT_SEG_RE.match(seg)))
                or (_R298_AREA_COLUMNS and _AREA_COL_RE.search(seg))
-               for seg in label_segments(col_label))
+               for seg in segs)
 
 
 # R300 - a ROW whose label (last segment) names a share count ('발행주식수', '가중평균유통보통주식수(주)',

@@ -140,9 +140,11 @@ from fin2.verification import machine_compare as mc
 # issues: C 151 -> 55, D 67 -> 8 still reported; a 150-filing clean sample is unchanged with the rules on or off.
 _MN39_OWN_GRID_MARKER = True
 _MN45_TWO_LINE_ANY = True
+_MN46_RATE_TAIL = True
+_RATE_TAIL = re.compile(r"원?\s*/\s*\d*\s*[A-Za-z]{3}$")
 _MN44_TWO_LINE_BRACKET = True       # mn44: two-line stacked row with a bracketed second label line
 _MN43_PERSHARE_TWIN = True            # mn43: a DB cell equal to an amount the source side skipped as per-share is not extra
-TOOL_VERSION = "mn45"
+TOOL_VERSION = "mn46"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN34_PAIR_READ = True
 _MN38_PRIOR_SIBLING = True
@@ -599,8 +601,13 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
                             v = dv
                     if v is None:
                         v = _read_dot_grouped(cell, row_digits)
+                    if v is None and _MN46_RATE_TAIL and cell.rstrip().endswith("원") and not _PER_SHARE.search(ps_label):
+                        m46 = _DECIMAL_CELL.match(_RATE_TAIL.sub("", cell))
+                        if m46:                     # mn46: both passes - the loader stores the ROUND_HALF_UP integer of '1,161.20원/1USD'
+                            v = int(Decimal(m46.group(1).replace(",", "")).to_integral_value(rounding=ROUND_HALF_UP))
                     if v is None and copies and not _PER_SHARE.search(ps_label):
-                        m = _DECIMAL_CELL.match(cell)
+                        # mn46: '1,161.20원/1USD' (an exchange rate with a unit tail) is read as 1,161.20 like the loader
+                        m = _DECIMAL_CELL.match(_RATE_TAIL.sub("", cell) if _MN46_RATE_TAIL else cell)
                         if m:                       # mn17: the loader stores the ROUND_HALF_UP integer
                             v = int(Decimal(m.group(1).replace(",", "")).to_integral_value(rounding=ROUND_HALF_UP))
                             if abs(v) >= MIN_AMOUNT:

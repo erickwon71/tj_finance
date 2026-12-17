@@ -58,3 +58,9 @@ def test_mn45_all_dash_cells_do_not_reject_a_long_stack():
     assert got is not None and len(got) == 4
     assert [c for c, _ in got[0][1]] == [1, 3]         # the all-dash cell (col 2) is skipped on every line
     assert got[2][1] == [(1, "-"), (3, "252,972,000")]
+
+
+def test_mn46_exchange_rate_with_won_tail_is_read_as_the_rounded_integer():
+    # '1,161.20원/1USD' (cleaned to '1,161.20원') is stored by the loader as the ROUND_HALF_UP integer 1161 (mn17)
+    assert mn._DECIMAL_CELL.match(mn._RATE_TAIL.sub("", "1,161.20원/1USD")) is not None
+    assert mn._RATE_TAIL.sub("", "1,161.20원/1USD") == "1,161.20"

@@ -147,9 +147,10 @@ _NUMLIKE_LINE = re.compile(r"^(?:\(?-?[\d,.]+%?\)?|-)$")
 _RATE_TAIL = re.compile(r"원?\s*/\s*\d*\s*[A-Za-z]{3}$")
 _MN44_TWO_LINE_BRACKET = True       # mn44: two-line stacked row with a bracketed second label line
 _MN43_PERSHARE_TWIN = True            # mn43: a DB cell equal to an amount the source side skipped as per-share is not extra
-TOOL_VERSION = "mn52"
+TOOL_VERSION = "mn53"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN50_MOVEMENT_TABLE = True
+_MN53_QUALIFIED_MARKER = True          # mn53: a marker row may carry a parenthesised qualifier ('전기말(재작성된 금액):') when it prints no amount
 _MN52_CR_IN_MARKER = True               # mn52: line breaks inside a marker ('&cr;전기말', '전&cr;기&cr;말') are dropped
 _MN51_SEMICOLON_MARKER = True          # mn51: a block marker may end in ';' ('전기말;', '당반기말;')
 _MARKER_TAIL = r"[\s:：;；]+$"
@@ -246,6 +247,13 @@ def _prior_block_rows(grid) -> set:
         # mn41: a marker can sit in the THIRD cell when two label cells above it are rowspan-covered
         # ('관계기업' | 'Celloram,Inc.' | '당반기말' / '' | '' | '전 기 말'); only the exact marker words count, so a wider look is safe
         lead = next((re.sub(_MARKER_TAIL if _MN51_SEMICOLON_MARKER else r"[\s:：]+$", "", re.sub(r"\s+", "", c.replace("&cr;", "") if _MN52_CR_IN_MARKER else c)) for c in row[:(3 if _MN41_THIRD_CELL_MARKER else 2)] if c and c.strip()), "")
+        # mn53 (20200330004464 table 18): the loader reads a short amount-free row as a period banner, so '전기말(재작성된 금액):'
+        # opens the prior block there too; the exact-word test missed it and the block's amounts were reported as missing cells
+        if (_MN53_QUALIFIED_MARKER and lead not in _PRIOR_MARKS and lead not in _CURRENT_MARKS
+                and not any(_read_source_cell(c) is not None for c in row[1:])):
+            q = re.sub(r"\([^()]*\)$", "", lead)
+            if q != lead and q:
+                lead = q
         if lead in _PRIOR_MARKS:
             state = True
             marks.append((i, 1))

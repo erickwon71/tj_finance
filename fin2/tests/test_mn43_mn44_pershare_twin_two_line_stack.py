@@ -72,3 +72,10 @@ def test_mn48_year_like_lines_do_not_reject_a_stack():
     got = mn._stacked_lines(row, row[0])
     assert got is not None and [c for c, _ in got[1][1]] == [1, 2, 3]
     assert mn._stacked_lines(["a&cr;b", "x&cr;y"], "a&cr;b") is None              # words are no stack cell
+
+
+def test_mn49_rate_lines_do_not_reject_a_stack():
+    # '29.66 &cr;18.83 &cr; 51.51' (지분율 lines, no amount) is part of the three-line stack (원익 20150331000359)
+    row = ["㈜ 원 익&cr;㈜ 원 익 큐 엔 씨&cr;기 타", "29,857,858 &cr;18,958,018 &cr;51,864,402 ", "29.66 &cr;18.83 &cr; 51.51 "]
+    got = mn._stacked_lines(row, row[0])
+    assert got is not None and len(got) == 3

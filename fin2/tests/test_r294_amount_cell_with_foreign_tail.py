@@ -82,6 +82,6 @@ def test_dollar_and_any_currency_code_tails_r294b():
     assert f("5,000 USD 4,650,000 DEM 1,285,000") == "5,000" and f("6,000 RMB 6,000,000") == "6,000"
     assert f("7,000 RS 90,000") == "7,000" and f("8,000 CNY - USD 4,000,000") == "8,000"
     # still refused: Korean / note references / bare numbers / a code without a real amount
-    assert f("9,000 USD 1,000,000 (미주,USD 5,000,000)") is None
+    assert f("9,000 USD 1,000,000 (미주,USD 5,000,000)") == "9,000"      # R294-k: read since 2026-12-17
     assert f("1,000 - 101,259,961 140,641,247") is None
     assert f("1,234 NO 5") is None and f("1,234 ABC") is None and f("10,000 한화") is None

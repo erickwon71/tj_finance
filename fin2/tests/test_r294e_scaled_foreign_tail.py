@@ -21,7 +21,6 @@ def test_scaled_foreign_tail_is_read_by_its_first_amount(cell, first):
 
 @pytest.mark.parametrize("cell", [
     "21,312원&cr; 20,000원&cr; 2.03%",       # won suffix list
-    "11,700,993 (US$ 5,717,069 포함)",        # '포함' remark stays refused (R294-d)
     "5,000 (USD 300,000 담보)",              # remark word other than 포함
 ])
 def test_other_tails_stay_refused(cell):

@@ -1743,7 +1743,12 @@ def tail_has_own_unit(text: str) -> bool:
 # R294-j: a currency code + amount may carry a scale word outside parentheses ('USD 1,430천 JPY 1,130백만') and a lone
 # '/' may separate foreign amounts ('USD 2,400,000 / USD 3,400,000'). A bare number after the tail stays refused.
 _TAIL_MARK_AMT = r"(?:" + _TAIL_AMT + r"|0(?:\.0+)?(?![\d,.])|[-－])"       # a short non-zero '$5' stays refused (R294-c)
-_TAIL_ITEM = (r"(?:" + _TAIL_FX_SCALED + r"|\(?(?:(?:US|U)?[$＄￥¥€£]\s*" + _TAIL_MARK_AMT + r"|\?\s*" + _TAIL_AMT +
+# R294-k (2026-12-17, user decision A): a parenthesised foreign amount may carry the printed remark words '포함',
+# '한도지급보증 포함' and the region prefix '미주,' ('(USD 47,500포함)', '(USD 2,394,000 한도지급보증 포함)',
+# '(미주,USD 5,000,000)'). Only these words; any other Korean text ('(중소기업은행)', 'USD 300,000 담보') stays refused.
+_TAIL_FX_ONE = (r"(?:US\s?[D$＄]|(?:US|U|JP)?[$＄￥¥€£]|" + _CCY + r")\s*[?$＄￥¥€£]?\s*" + _TAIL_FX_AMT)
+_TAIL_FX_REMARK = (r"\(\s*(?:미주\s*,\s*)?" + _TAIL_FX_ONE + r"\s*(?:한도지급보증\s*)?(?:포함)?\s*\)")
+_TAIL_ITEM = (r"(?:" + _TAIL_FX_SCALED + r"|" + _TAIL_FX_REMARK + r"|\(?(?:(?:US|U)?[$＄￥¥€£]\s*" + _TAIL_MARK_AMT + r"|\?\s*" + _TAIL_AMT +
               r"|" + _KNOWN_CCY + r"\s*\d{1,2}(?:\.\d+)?(?![\d,.])"
               r"|" + _CCY + r"\s*(?:" + _TAIL_FX_AMT + r"|[-－]))\)?"
               r"|USD|US\$|[$＄￦U]|[-－=]+|/" + _TAIL_G + r")")

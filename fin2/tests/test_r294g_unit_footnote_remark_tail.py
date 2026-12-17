@@ -19,7 +19,6 @@ def test_tail_is_read(cell, expected):
 
 @pytest.mark.parametrize("cell", [
     "1,315원 (기존: 2,500원)",
-    "111,059,114 &cr;(USD 47,625 포함)",
     "1,234 (주 5만)",
     "1,234(NO 5)",
     "1,234 주식회사",

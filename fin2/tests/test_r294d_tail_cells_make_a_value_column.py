@@ -37,4 +37,4 @@ def test_more_tail_marks():
     assert f("50,832,521 USD 5,548 EUR 41") == "50,832,521"
     assert f("1,000 €2,000 £300") == "1,000"
     assert f("1,234 NO 5") is None and f("6,000\n USD 1,2 (주1)") is None
-    assert f("11,700,993 (US$ 5,717,069 포함)") is None
+    assert f("11,700,993 (US$ 5,717,069 포함)") == "11,700,993"      # R294-k: 포함 remark is read now

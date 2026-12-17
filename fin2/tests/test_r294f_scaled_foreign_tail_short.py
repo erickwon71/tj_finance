@@ -18,7 +18,6 @@ def test_short_scaled_foreign_tail_is_read(cell, expected):
 @pytest.mark.parametrize("cell", [
     "1,234(NO 5)",
     "1,234 (주 5만)",
-    "(US$ 5,717,069 포함)",
     "1,234 (주 5만)x",
 ])
 def test_other_tails_stay_refused(cell):

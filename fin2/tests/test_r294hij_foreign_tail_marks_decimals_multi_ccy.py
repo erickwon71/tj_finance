@@ -27,7 +27,7 @@ def test_new_tails_read_the_first_line(text, first):
 
 @pytest.mark.parametrize("text", [
     "5,000 ?", "5,000 ?5", "5,000 / 14,040,000", "5,000 USD 12,000,000 2,000,000,000",
-    "5,000 서울", "5,000 (USD 47,625 포함)", "5,000 (미주,USD 5,000,000)", "5,000 USD 1 2",
+    "5,000 서울", "5,000 USD 1 2",
 ])
 def test_unrelated_tails_stay_refused(text):
     assert f(text) is None

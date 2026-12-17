@@ -1752,6 +1752,7 @@ _TAIL_ITEM = (r"(?:" + _TAIL_FX_SCALED + r"|" + _TAIL_FX_REMARK + r"|\(?(?:(?:US
               r"|" + _KNOWN_CCY + r"\s*\d{1,2}(?:\.\d+)?(?![\d,.])"
               r"|" + _CCY + r"\s*(?:" + _TAIL_FX_AMT + r"|[-－]))\)?"
               r"|USD|US\$|[$＄￦U]|[-－=]+|/" + _TAIL_G + r")")
+_R427_FIRST_LINE_AMOUNT = True                      # R427: see parser/xml/dart_xml_parser.py
 _TAIL_REST = re.compile(r"^(?:\s*" + _TAIL_ITEM + r")+$")
 
 
@@ -1763,7 +1764,17 @@ def split_amount_with_tail(text: str) -> str | None:
     m = _TAIL_FIRST.match(t)
     if not m:
         return None
-    return m.group(1) if _TAIL_REST.match(t[m.end():]) else None
+    if _TAIL_REST.match(t[m.end():]):
+        return m.group(1)
+    # R427 (user decision A): a cell stacked over several lines whose first line is exactly one grouped amount - the
+    # first line is the printed amount, the later lines (other amounts, remarks) are not stored.
+    first_line = (text or "").lstrip().split("\n", 1)
+    if (_R427_FIRST_LINE_AMOUNT and len(first_line) == 2 and first_line[1].strip()
+            and re.search(r"\d{1,3}(?:,\d{3})+|\d{4,}", first_line[1])):   # a later line prints another amount
+        fm = _TAIL_FIRST.match(first_line[0].strip())
+        if fm and fm.end() == len(first_line[0].strip()):
+            return fm.group(1)
+    return None
 
 
 # R296 - the reader (parser/xml/dart_xml_parser.py::_mark_stacked_rows) marks each in-cell line break of a

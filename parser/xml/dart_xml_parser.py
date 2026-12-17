@@ -416,10 +416,50 @@ def _mark_stacked_rows(raw: bytes) -> bytes:
     return _TR_BLOCK.sub(fix, raw)
 
 
+# R427 (2026-12-17, user decision A): a note cell whose FIRST line is a comma-grouped amount and whose later lines
+# print another amount ('3,600,000 &cr;(중소기업진흥공단, 선순위)&cr;13,400,000&cr;(중소기업은행, 후순위)') keeps the
+# line break after the first line as a newline character instead of letting R224 glue the lines. The reader of the
+# value column then knows the first line is the printed amount of the cell (report_lines.split_amount_with_tail).
+# Notes only (like R296); a row that R296/R304 already marked has no '&cr;' left.
+_R427_FIRST_LINE_BREAK = True
+_R427_FIRST = re.compile(rb"(\s*\(?-?\d{1,3}(?:,\d{3})+\)?[ \t]*)&cr;(?=\s*\S)")
+_R427_MORE = re.compile(rb"\d{1,3}(?:,\d{3})+|\d{4,}")
+
+
+def _break_first_line_amount(raw: bytes) -> bytes:
+    if b"&cr;" not in raw:
+        return raw
+    starts, notes = _note_section_starts(raw)
+    if not any(notes):
+        return raw
+
+    def cell(m):
+        c = m.group(0)
+        body = m.group(2)
+        fm = _R427_FIRST.match(body)
+        if not fm or b"<" in body or not _R427_MORE.search(body[fm.end():]):
+            return c
+        return c.replace(body, fm.group(1) + b"&#10;" + body[fm.end():], 1)
+
+    def fix(m):
+        tr = m.group(0)
+        i = bisect.bisect_right(starts, m.start()) - 1
+        if i < 0 or not notes[i] or b"&cr;" not in tr:
+            return tr
+        first = _CELL_BLOCK.search(tr)
+        if first is None or b"&cr;" in first.group(2):
+            return tr          # a multi-line label cell is a stacked row (R296/R304 or left alone): no label for line 1 alone
+        return _CELL_BLOCK.sub(cell, tr)
+
+    return _TR_BLOCK.sub(fix, raw)
+
+
 def sanitize_dart_xml(raw: bytes) -> bytes:
     """파싱 전 원문 이스케이프 복구. 순서 주의 — '&' 를 먼저 고쳐야 뒤에서 넣는
     &quot;/&lt; 가 다시 이스케이프되지 않는다."""
     out = _mark_stacked_rows(raw) if _R296_STACKED_ROWS else raw
+    if _R427_FIRST_LINE_BREAK:
+        out = _break_first_line_amount(out)                    # R427 — after R296, before R224
     out = _AMOUNT_STACK_BREAK.sub(b"&#10;", out)               # R246 — before R224 deletes &cr;
     if _R413_IDENTICAL_LINES:
         out = _R413_IDENTICAL_LINES_BREAK.sub(rb">\1\2&#10;", out)   # R413 — before R224

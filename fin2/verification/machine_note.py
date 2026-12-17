@@ -131,8 +131,17 @@ from fin2.verification import machine_compare as mc
 # labels) then paired it with the CURRENT table and reported value / extra cells. A DB table whose amounts are the
 # prior-period amounts dropped from a source table (Jaccard >= 0.9) is counted (`prior_sibling_tables`), not
 # compared: R411 does not load sibling prior tables yet (plan step (da)), that is a known parser gap, not a value error.
+# mn43 (2026-12-17, batch#353 reopened-910 classification D): the DB labels a row by its FIRST text cell ('전환권에 관한 사항:'),
+# the source side judged per-share by the LAST text cell ('1주당 전환가격(주1)') and skipped '3,726원' -> the stored 3,726 was an
+# extra cell (65 issues). Amounts skipped as per-share are kept per source table; an extra DB cell equal to one is that cell.
+# mn44 (same batch, C): a TWO-line stacked row whose second label line is a bracketed remark ('설비자산&cr;(국고보조금)' with
+# '389,140&cr;(1,322)') is split into two rows by the loader; mn12 only read 3+ line stacks, so the second line (-1,322) was an
+# extra DB cell (151 issues). Not read: 2-line stacks whose second label line is not bracketed. Measured on the 246 C/D/E
+# issues: C 151 -> 55, D 67 -> 8 still reported; a 150-filing clean sample is unchanged with the rules on or off.
 _MN39_OWN_GRID_MARKER = True
-TOOL_VERSION = "mn42"
+_MN44_TWO_LINE_BRACKET = True       # mn44: two-line stacked row with a bracketed second label line
+_MN43_PERSHARE_TWIN = True            # mn43: a DB cell equal to an amount the source side skipped as per-share is not extra
+TOOL_VERSION = "mn44"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN34_PAIR_READ = True
 _MN38_PRIOR_SIBLING = True
@@ -175,6 +184,7 @@ class SrcTable:
     labels: frozenset = frozenset()
     prior_valueset: Counter = field(default_factory=Counter)   # mn38: amounts of the cells dropped as prior period
     prior_only: bool = False                                    # mn38: every cell was dropped as prior period
+    pershare_valueset: Counter = field(default_factory=Counter)  # mn43: amounts skipped on the source side as per-share cells
 
 
 @dataclass
@@ -264,7 +274,10 @@ def _stacked_lines(row, label: str):
         return None
     labs = label.split(_CR)
     n = len(labs)
-    if n < 3:
+    # mn44: a TWO-line stacked row whose second label line is a bracketed remark ('설비자산&cr;(국고보조금)' with cells
+    # '389,140&cr;(1,322)') is split into two rows by the loader like a 3+ line one; the source side read only the first line
+    two_line = _MN44_TWO_LINE_BRACKET and n == 2 and labs[1].strip().startswith("(")
+    if n < 3 and not two_line:
         return None
     cols = []
     for col, cell in enumerate(row):
@@ -587,6 +600,8 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
                                 target.append((v, mb.norm(label)[:80], col, blank_row))
                             continue
                     if v is None or abs(v) < MIN_AMOUNT or _PER_SHARE.search(ps_label):
+                        if v is not None and abs(v) >= MIN_AMOUNT and not copies:
+                            st.pershare_valueset[v] += 1      # mn43
                         if not copies and mc.parse_amount(cell) not in (None, mc._EMPTY):
                             st.n_skipped += 1
                         continue
@@ -726,6 +741,7 @@ def compare(db_tables: list[DbTable], src_tables: list[SrcTable], section_found:
         if s.alt_values != s.values:
             exact[(s.basis, s.alt_values)].append(s)
     src_union = {v for s in src_tables for v in s.alt_values}
+    pershare_left = {s.idx: Counter(s.pershare_valueset) for s in src_tables}      # mn43
     # mn31 (b): (basis, amount, innermost label) of every DB cell
     # -> the set of table seqs holding it (the table under comparison does not count: a duplicate value of a
     # row printed in two columns of ITS OWN table may well be the missing one)
@@ -801,6 +817,12 @@ def compare(db_tables: list[DbTable], src_tables: list[SrcTable], section_found:
                         seq != t.seq and _label_like(_inner_label(f["label"]), lab)
                         for seq, lab in db_amount_labels.get((t.basis, f["src"]), [])):
                 counts["label_like_elsewhere"] = counts.get("label_like_elsewhere", 0) + 1
+                continue
+            # mn43: the DB labels the row by its first cell, the source side judged per-share by the LAST text cell
+            # ('전환권에 관한 사항: | 1주당 전환가격(주1) | 3,726원'): an extra DB cell equal to such a skipped amount is that cell
+            if _MN43_PERSHARE_TWIN and f.get("kind") == "extra_cell" and pershare_left.get(best.idx, Counter()).get(f.get("db"), 0) > 0:
+                pershare_left[best.idx][f["db"]] -= 1
+                counts["pershare_twin"] = counts.get("pershare_twin", 0) + 1
                 continue
             res.findings.append({**f, "basis": t.basis, "table_seq": t.seq, "src_table": best.idx})
     counts["source_numeric_tables"] = len(src_tables)

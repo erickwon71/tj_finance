@@ -1999,7 +1999,8 @@ _CORNER_PRIOR = re.compile(r"^(?:전전?기|전분기|전반기|직전기)(?:말
 
 
 def _corner_prior_word(header_rows, offset: int) -> str | None:
-    texts = [" ".join(c.text.split()) for row in header_rows for c in row
+    # only the FIRST header row counts: a banner row the header split swallowed under it ('취득원가:') is no corner word
+    texts = [" ".join(c.text.split()) for c in (header_rows[0] if header_rows else ())
              if not c.inherited and c.grid_col < offset and c.text.strip()]
     if len(texts) != 1:
         return None

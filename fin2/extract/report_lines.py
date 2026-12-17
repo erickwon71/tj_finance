@@ -1801,6 +1801,32 @@ def _stacked_subrows(label: str, value_cells, offset: int):
     return out
 
 
+# R418: a header block can continue past a row that prints only dashes ('액면이자율 | - | - | -', a printed row with no
+# amount) when the row right below it is the period header of the value columns ('| 당반기말 | 전기말 | 당반기말 | ...'). The
+# dash row has no amount, so the first-amount-row test ended the header there and the period row fell into the body: the
+# value columns then had no period word in their path and the prior-period (전기말) values were stored as current.
+_R418_DASH_ROW_THEN_PERIOD_HEADER = True
+_DASH_CELL = re.compile(r"^[-\u2013\u2014]+$")
+_PERIOD_WORD_CELL = re.compile(r"^(?:당|전)(?:분|반)?기(?:말|초)?$")
+
+
+def _physical_texts(row) -> list[str]:
+    return [" ".join(c.text.split()) for c in row if not c.inherited]
+
+
+def _is_dash_only_row(row) -> bool:
+    """First cell is the row label; every other non-empty physical cell is only dashes (at least one)."""
+    cells = [t for t in _physical_texts(row)[1:] if t]
+    return bool(cells) and all(_DASH_CELL.match(t) for t in cells)
+
+
+def _is_period_word_row(row) -> bool:
+    """First cell empty (or a label-less corner); every other non-empty physical cell is a bare period word."""
+    texts = _physical_texts(row)
+    cells = [t.replace(" ", "") for t in texts[1:] if t]
+    return len(texts) > 2 and not texts[0] and bool(cells) and all(_PERIOD_WORD_CELL.match(t) for t in cells)
+
+
 def _grid_header_split(table, *, use_header_span: bool = False):
     """`expand_table_grid`로 표를 펼치고 헤더 구간(n_header)·라벨 영역 폭(offset=LV′)·
     헤더 그리드 폭(width)을 계산한다 — **한 곳에서만** 한다.
@@ -1831,6 +1857,9 @@ def _grid_header_split(table, *, use_header_span: bool = False):
                                            for t in physical_texts[1:]):
             break
         n_header += 1
+    if _R418_DASH_ROW_THEN_PERIOD_HEADER and 0 < n_header < len(grid_rows) - 1 \
+            and _is_dash_only_row(grid_rows[n_header]) and _is_period_word_row(grid_rows[n_header + 1]):
+        n_header += 2        # R418: '액면이자율 | - | - | -' then '| 당반기말 | 전기말 | ...' is still the header
     if (n_header == 0 or n_header >= len(grid_rows)) and len(grid_rows) > 1:
         # ★2026-08-08(T3.6 회귀 수정): 판정 실패의 두 형태를 전부 헤더=1행으로 강제 폴백한다.
         #   ①n_header==0 — 첫 행 자체가 "숫자처럼" 보여 즉시 break(예: 헤더 셀이 연도 "2020"
@@ -1968,7 +1997,9 @@ def _label_dict_from_header(header_rows, n_header: int, offset: int, width: int)
     # 물리 셀만 자기 (rowspan×colspan) 영역에 텍스트를 새긴다(상속 칸은 origin 텍스트를 이미
     # 복사해 두므로 다시 채울 필요 없음 — 중복 방지를 위해 물리 셀만).
     grid: dict[tuple[int, int], str] = {}
-    for row in header_rows:
+    for hi, row in enumerate(header_rows):
+        if _R418_DASH_ROW_THEN_PERIOD_HEADER and hi > 0 and _is_dash_only_row(row):
+            continue                         # R418: the dash row is no column header level
         for c in row:
             if c.inherited:
                 continue

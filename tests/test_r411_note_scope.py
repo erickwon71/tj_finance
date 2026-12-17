@@ -188,3 +188,15 @@ def test_r411j_prior_share_count_columns():
         assert ns.period_rank(c) == 1
     assert ns.period_rank("당반기주식수>당반기 중 보통주 발행") is None
     assert ns.period_rank("전기소멸수량") is None            # '소멸수량' is not a prior-period column word
+
+
+def test_r421_movement_table_opening_marker_keeps_the_current_movement_rows():
+    # 대손충당금 변동내역: 전기말 / 기초 / 손상차손 / 당분기말 - the rows between are current-period movements
+    class L:
+        statement = "note"
+        def __init__(s, t, r, label): s.basis, s.table_seq, s.row_order, s.label_raw = "consolidated", t, r, label
+    rows = [L(1, 0, "전기말"), L(1, 1, "기초"), L(1, 2, "손상차손"), L(1, 3, "당분기말")]
+    assert ns.prior_row_block_keys(rows, marks=()) == {("consolidated", 1, 0)}
+    # a prior block with items under it and a current block after it is unchanged
+    rows2 = [L(2, 0, "전기말"), L(2, 1, "자산"), L(2, 2, "당기말"), L(2, 3, "자산")]
+    assert ns.prior_row_block_keys(rows2, marks=()) == {("consolidated", 2, 0), ("consolidated", 2, 1)}

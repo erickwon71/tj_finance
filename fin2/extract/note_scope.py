@@ -29,6 +29,7 @@ _R411_NOTE_SCOPE = True
 _R411_PRIOR_COLUMNS = True
 _R411_POLICY_NOTES = True
 _R411D_MARKER_ROWS = True            # R411-d: a marker row that prints no amount still opens/closes a block
+_R421_MOVEMENT_TABLE_OPENING = True  # R421: '전기말' first row + '당기말' last row = the opening balance of a CURRENT-period movement table
 _R411C_PRIOR_ROW_BLOCKS = True       # R411-c: rows under a prior-period ROW label ('전기말' ...) are not loaded
 _R417C_ROLLOVER = True               # R417-c: '전기말/당기초' is the current opening balance; '당기 변동액' / '전기 변동액' are period words
 _R417_BODY_PERIOD_BANNER = True      # R417: a period banner row INSIDE the table body re-labels the rows below it
@@ -203,11 +204,29 @@ def prior_row_block_keys(lines, marks=None) -> set:
             marker[(b, t, r)] = m
     out: set = set()
     state: dict = {}
-    for key in sorted(marker, key=lambda k: (str(k[0]), k[1] if k[1] is not None else -1, k[2])):
+    ordered = sorted(marker, key=lambda k: (str(k[0]), k[1] if k[1] is not None else -1, k[2]))
+    # R421: a table that opens with a prior marker ('전기말') and closes with a current marker ('당분기말') as its
+    # LAST row is a movement table of the current period (대손충당금 변동내역: 전기말 / 기초 / 손상차손 / ... / 당분기말);
+    # the rows between are current-period movements, only the marker row itself is prior.
+    movement: dict = {}
+    if _R421_MOVEMENT_TABLE_OPENING:
+        by_tab: dict = {}
+        for key in ordered:
+            by_tab.setdefault((key[0], key[1]), []).append(key)
+        for tab, keys in by_tab.items():
+            marked = [k for k in keys if marker[k] is not None]
+            if (len(marked) == 2 and marker[marked[0]] == 1 and marker[marked[1]] == 0
+                    and marked[0] == keys[0] and marked[1] == keys[-1] and len(keys) > 2):
+                movement[tab] = marked[0]
+    for key in ordered:
         tab = (key[0], key[1])
         m = marker[key]
         if m is not None:
             state[tab] = bool(m)
+        if tab in movement:
+            if key == movement[tab]:
+                out.add(key)
+            continue
         if state.get(tab):
             out.add(key)
     return out

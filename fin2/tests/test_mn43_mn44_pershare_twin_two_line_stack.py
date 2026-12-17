@@ -56,5 +56,5 @@ def test_mn45_all_dash_cells_do_not_reject_a_long_stack():
            "&cr;".join(["-"] * n), "&cr;".join(["-", "-", "252,972,000", "-"])]
     got = mn._stacked_lines(row, row[0])
     assert got is not None and len(got) == 4
-    assert [c for c, _ in got[0][1]] == [1]            # the all-dash cell (col 2) is skipped on every line
+    assert [c for c, _ in got[0][1]] == [1, 3]         # the all-dash cell (col 2) is skipped on every line
     assert got[2][1] == [(1, "-"), (3, "252,972,000")]

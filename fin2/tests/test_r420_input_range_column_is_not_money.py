@@ -37,3 +37,12 @@ def test_range_column_keeps_the_printed_decimal(tmp_path):
 def test_column_marker():
     assert units.column_is_non_money("(단위: 천원)>유의적이지만관측가능하지 않은투입변수의 범위>채무상품:")
     assert not units.column_is_non_money("(단위: 천원)>금액>채무상품:")
+
+
+def test_r422_currency_code_columns_are_non_money():
+    # '적용환율' row: MXN 1279.25 was stored as 1,279 won (20180515001879 table 75)
+    assert units.column_is_non_money("(단위: 원)>MXN")
+    assert units.column_is_non_money("(단위: 원)>AUD")
+    assert not units.column_is_non_money("PT. CHANGSHIN TRY CO")      # TRY, PEN, CLP, COP are ordinary words: not listed
+    assert not units.column_is_non_money("ENTRY")                    # letters around the code: no match
+    assert not units.column_is_non_money("당기말")

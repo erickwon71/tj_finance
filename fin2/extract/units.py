@@ -55,14 +55,17 @@ _PCT_AS_UNIT = r"\(\s*%\s*\)|%\s*$|율|률"
 #   그래서 여기에는 **그 자체로 비금액인 표지만** 둔다(비율·주식수·외화·수량).
 # R420: the '투입변수의 범위' column of a fair-value table prints valuation inputs (기준가 1,121.66, 할인율 14.12%), never amounts
 _R420_INPUT_RANGE = True
+_R422_MORE_CURRENCIES = True
 _EXTRA_NON_MONEY = (
     (r"투입변수의\s*범위|" if _R420_INPUT_RANGE else "")
     + r"주식수|소유주식|보유주식|발행주식|의결권|주식총수"
     r"|일수|적수|CNY|HKD|GBP|CHF|VND|IDR|천주|백만주|인원|건수|톤"
+    # R422: more currency codes as column headers of a foreign-currency table ('적용환율' row: MXN 1279.25 was stored as 1,279 won)
+    + (r"|(?<![A-Za-z])(?:MXN|AUD|CAD|SGD|THB|MYR|INR|PHP|RUB|BRL|TWD|NZD|SEK|NOK|DKK|PLN|HUF|ZAR|AED|SAR|KZT|CZK|EGP)(?![A-Za-z])" if _R422_MORE_CURRENCIES else "")
     # ★외화 표기 — 원문 대조에서 잡은 오염: '계약금액($)' 열(USD 1,000,000)에 천원 배수가
     #   적용돼 10억원으로 들어갔다(에쎈테크 20150817000851 18.파생상품). '금액' 이라는 단어가
     #   있어도 통화가 원이 아니면 원 단위 금액이 아니다.
-    r"|\$|달러|USD|EUR|JPY|위안|엔화"
+    + r"|\$|달러|USD|EUR|JPY|위안|엔화"
 )
 # '%' 만 위 `_PCT_AS_UNIT` 로 좁히고 나머지 표지는 그대로 쓴다.
 # R303: a '가중치' (weight) column of a weighted-average share table holds ratios ('1.00', '0.63'); R158 took

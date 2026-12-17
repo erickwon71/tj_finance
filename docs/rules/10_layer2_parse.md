@@ -7868,6 +7868,14 @@ Q1 은 3개월 컨텍스트와 누적 컨텍스트의 기간이 같고 FY 는 3�
 > **코드·테스트** `fin2/extract/note_scope.py::period_rank`(`_R411I_CATEGORY_LEAD`·`_CAT_LEAD`·`_PRIOR_WORD_SEG`·`_PRIOR_EXTRA`·`_PRIOR_EXTRA_Q`), `tests/test_r411_note_scope.py::test_r411i_*`.
 > **소급** 378필링 note 재적재(batch 354). 남은 `당분기말>…>전기말` 류의 열 이름(당기 행에 붙은 `전기말`)은 값이 아니라 열 이름의 문제라 이 규칙 밖이다(R417-c 계열 별도 검토).
 
+## R422. 외화 코드(MXN·AUD·CAD·INR·BRL …)가 열 이름인 열은 비금액 열이다 (2026-12-17, 적용 계층: 2 — 읽기)
+
+> **상태** 유효 · **적용 계층** 2 · `fin2/extract/units.py`(`_R422_MORE_CURRENCIES`, `_EXTRA_NON_MONEY`)
+>
+> **규칙** 열 이름 어느 단에 통화 코드 `MXN AUD CAD SGD THB MYR INR PHP RUB BRL TWD NZD SEK NOK DKK PLN HUF ZAR AED SAR KZT CZK EGP`(앞뒤가 영문자가 아닐 때만)가 있으면 R293 의 비금액 열이다. 기존 `USD EUR JPY CNY HKD GBP CHF VND IDR` 과 같은 처리다: `value_won` 은 NULL, 인쇄값은 `value_raw`.
+> **왜** 외화 표에서 `적용환율` 행의 MXN 열 `1279.25` 가 USD·JPY 열처럼 NULL 이 아니라 1,279 원으로 적재됐다(20180515001879 표 75). 외화 금액 열(INR·BRL …)도 원화로 곱해져 실렸다.
+> **하지 않는 것** `TRY·PEN·CLP·COP` 는 일반 영단어(회사명 'PT. … TRY')와 겹쳐 목록에 넣지 않는다. **테스트** `fin2/tests/test_r420_input_range_column_is_not_money.py`. **소급** 열린 이슈 필링 스캔 110필링 1,185셀(표본 60필링 전부 헤더에 코드 있음) → 재적재(배치 아래 커밋 메시지).
+
 ## R421. 첫 행 `전기말`·마지막 행 `당기말` 인 표는 당기 변동표다 — 사이 행은 전기 블록이 아니다 (2026-12-17, 적용 계층: 2 — 읽기)
 
 > **상태** 유효 · **적용 계층** 2 · `fin2/extract/note_scope.py`(`_R421_MOVEMENT_TABLE_OPENING`, `prior_row_block_keys`)

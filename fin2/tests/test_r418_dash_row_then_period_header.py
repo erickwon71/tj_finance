@@ -50,5 +50,7 @@ def test_dash_row_not_followed_by_a_period_row_is_unchanged():
     assert rl._is_dash_only_row([cell("합계"), cell("-"), cell("-")]) is True
     assert rl._is_dash_only_row([cell("합계"), cell("-"), cell("1,000")]) is False
     assert rl._is_period_word_row([cell(""), cell("당반기말"), cell("전기말")]) is True
-    assert rl._is_period_word_row([cell("구분"), cell("당반기말"), cell("전기말")]) is False
+    assert rl._is_period_word_row([cell("구분"), cell("당반기말"), cell("전기말")]) is True      # corner word
+    assert rl._is_period_word_row([cell("1,000"), cell("당반기말"), cell("전기말")]) is False
+    assert rl._is_period_word_row([cell(""), cell("당반기말")]) is False                        # one period word is not a header row
     assert rl._is_period_word_row([cell(""), cell("당반기말"), cell("1,000")]) is False

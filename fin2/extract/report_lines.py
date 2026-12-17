@@ -1821,10 +1821,11 @@ def _is_dash_only_row(row) -> bool:
 
 
 def _is_period_word_row(row) -> bool:
-    """First cell empty (or a label-less corner); every other non-empty physical cell is a bare period word."""
+    """Every non-empty physical cell after the first is a bare period word (at least two of them); the first cell is the
+    corner of the header (empty, or a corner word such as '구분') and prints no amount."""
     texts = _physical_texts(row)
     cells = [t.replace(" ", "") for t in texts[1:] if t]
-    return len(texts) > 2 and not texts[0] and bool(cells) and all(_PERIOD_WORD_CELL.match(t) for t in cells)
+    return len(cells) >= 2 and all(_PERIOD_WORD_CELL.match(t) for t in cells) and not _NUMBER_PATTERN.search(texts[0])
 
 
 def _grid_header_split(table, *, use_header_span: bool = False):

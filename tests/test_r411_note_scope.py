@@ -180,3 +180,11 @@ def test_r411i_glued_content_words():
         assert period_rank(lab) == 1, lab
     assert period_rank("전기공사수익") is None      # 전기공사 = electric works, not the prior period
     assert period_rank("당기순이익") is None
+
+
+def test_r411j_prior_share_count_columns():
+    # R411-j: '전분기주식수' / '전반기주식수' / '전기주식수' are the prior period's share-count columns
+    for c in ("전분기주식수>당분기 중 보통주 발행", "전반기주식수>당반기 중 보통주 발행", "전기주식수"):
+        assert ns.period_rank(c) == 1
+    assert ns.period_rank("당반기주식수>당반기 중 보통주 발행") is None
+    assert ns.period_rank("전기소멸수량") is None            # '소멸수량' is not a prior-period column word

@@ -68,8 +68,8 @@ _CUR_SEG = re.compile(r"^(?:당기(?!" + _CAT + r")|당분기(?!" + _CAT + r")|�
 # period ('전전기', '전전기말'). Measured on the loaded notes: ~70k rows of those were left. NOT prior:
 # '전기이월' (carried forward), '전기통신설비', '전기전자', '전기공사', '전기차', '전기요금',
 # '전기오류수정' (an adjustment line), '전기확정', '전기조정' - the word after 전기 decides.
-_PRIOR_EXTRA = r"반기|누계|중간기간|순손익|순이익|포괄손익|총포괄손익|요약재무|지분법평가|처분확정|처리확정|처분일|분양수익|손상차손누계액|순손실|계약수익|재작성|단기매매증권|지급액|이자비용|계속영업|미반영손익|투자금액|당기순이익|및전[기분반]"   # R411-f: 처리확정(일); R411-g: 처분일, 분양수익, 손상차손누계액, 순손실
-_PRIOR_EXTRA_Q = r"매출액|매출|인식액|계약수익|공사수익"   # R411-h: 계약수익   # only the quarter / half-year words are unambiguous with these
+_PRIOR_EXTRA = r"반기|누계|중간기간|순손익|순이익|포괄손익|총포괄손익|요약재무|지분법평가|처분확정|처리확정|처분일|분양수익|손상차손누계액|순손실|계약수익|재작성|단기매매증권|지급액|이자비용|계속영업|미반영손익|투자금액|당기순이익|및전[기분반]|주식수"   # R411-j: 주식수 (전기주식수); R411-f: 처리확정(일); R411-g: 처분일, 분양수익, 손상차손누계액, 순손실
+_PRIOR_EXTRA_Q = r"매출액|매출|인식액|계약수익|공사수익|주식수"   # R411-h: 계약수익; R411-j: 주식수 (전분기주식수, 전반기주식수)   # only the quarter / half-year words are unambiguous with these
 _SUFFIX = r"(?:(?:말|초)|(?![가-힣])|(?=" + _HEADER_WORD + "))"
 _PRIOR_SEG = re.compile(
     r"^(?:(?:전전?기|직전기)(?:" + _SUFFIX + r"|(?=" + _PRIOR_EXTRA + r"))"

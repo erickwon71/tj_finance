@@ -147,9 +147,11 @@ _NUMLIKE_LINE = re.compile(r"^(?:\(?-?[\d,.]+%?\)?|-)$")
 _RATE_TAIL = re.compile(r"원?\s*/\s*\d*\s*[A-Za-z]{3}$")
 _MN44_TWO_LINE_BRACKET = True       # mn44: two-line stacked row with a bracketed second label line
 _MN43_PERSHARE_TWIN = True            # mn43: a DB cell equal to an amount the source side skipped as per-share is not extra
-TOOL_VERSION = "mn50"
+TOOL_VERSION = "mn51"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN50_MOVEMENT_TABLE = True
+_MN51_SEMICOLON_MARKER = True          # mn51: a block marker may end in ';' ('전기말;', '당반기말;')
+_MARKER_TAIL = r"[\s:：;；]+$"
 _MN34_PAIR_READ = True
 _MN38_PRIOR_SIBLING = True
 _MN34_LABEL_LIKE_ELSEWHERE = True
@@ -242,7 +244,7 @@ def _prior_block_rows(grid) -> set:
         # mn37: the loader reads the block markers with a colon too ("전기 :", "당분기 :" as in the DB column labels)
         # mn41: a marker can sit in the THIRD cell when two label cells above it are rowspan-covered
         # ('관계기업' | 'Celloram,Inc.' | '당반기말' / '' | '' | '전 기 말'); only the exact marker words count, so a wider look is safe
-        lead = next((re.sub(r"[\s:：]+$", "", re.sub(r"\s+", "", c)) for c in row[:(3 if _MN41_THIRD_CELL_MARKER else 2)] if c and c.strip()), "")
+        lead = next((re.sub(_MARKER_TAIL if _MN51_SEMICOLON_MARKER else r"[\s:：]+$", "", re.sub(r"\s+", "", c)) for c in row[:(3 if _MN41_THIRD_CELL_MARKER else 2)] if c and c.strip()), "")
         if lead in _PRIOR_MARKS:
             state = True
             marks.append((i, 1))

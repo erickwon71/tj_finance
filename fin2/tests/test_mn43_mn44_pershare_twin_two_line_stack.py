@@ -86,3 +86,8 @@ def test_mn50_movement_table_keeps_the_current_period_rows():
     assert mn._prior_block_rows(grid) == {0}
     grid2 = [["전기말", ""], ["자산", "1"], ["당기말", ""], ["자산", "2"]]
     assert mn._prior_block_rows(grid2) == {0, 1}
+
+
+def test_mn51_marker_with_semicolon_starts_a_prior_block():
+    grid = [["구 분", "장부금액"], ["당반기말;", ""], ["현금", "1,000"], ["전기말;", ""], ["현금", "2,313,333"], ["합계", "9"]]
+    assert mn._prior_block_rows(grid) == {3, 4, 5}

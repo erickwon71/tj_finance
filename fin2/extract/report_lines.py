@@ -2099,6 +2099,7 @@ def _note_heading(table) -> str | None:
 # R284 - SCE/note grid rows whose label cells continue by ROWSPAN from the previous row take that
 # row's own label (e.g. 지분법자본변동>지분법자본변동), not the outermost group cell (`자본의 변동`).
 _R284_CONTINUATION_ROW_OWN_LABEL = True
+_R424_BLANK_OWN_CELL_INHERITED_LABEL = True
 _R382_SCE_BLANK_LABEL_ROWS = True      # R382: SCE rows with a blank label but printed amounts
 
 
@@ -2234,6 +2235,12 @@ def _grid_body_rows(
                              if c.grid_col < offset and c.text.strip())
             if not label.strip():
                 label = _value_area_total_label(physical, offset)     # R295-b: '합 계' in a value column
+            if not label.strip() and _R424_BLANK_OWN_CELL_INHERITED_LABEL:
+                # R424: the row has a physical BLANK label-area cell ('' next to a ROWSPAN label cell of the row
+                # above: '제주축산농협' | '운전자금' / '' | 5.14 | 2,460,000), so it is no R166 continuation row; the
+                # label the ROWSPAN carries over is printed structure, take it (same as a continuation row)
+                label = ">".join(c.text.strip() for c in row
+                                 if c.grid_col < offset and c.inherited and c.text.strip())
         if not label:
             # R382 - SCE only (keep_header_rows=False): a blank label cell with printed amounts is
             # a printed unlabeled row; keep it with label ''. Notes (keep_header_rows=True) still

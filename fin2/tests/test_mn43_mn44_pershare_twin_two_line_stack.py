@@ -79,3 +79,10 @@ def test_mn49_rate_lines_do_not_reject_a_stack():
     row = ["㈜ 원 익&cr;㈜ 원 익 큐 엔 씨&cr;기 타", "29,857,858 &cr;18,958,018 &cr;51,864,402 ", "29.66 &cr;18.83 &cr; 51.51 "]
     got = mn._stacked_lines(row, row[0])
     assert got is not None and len(got) == 3
+
+
+def test_mn50_movement_table_keeps_the_current_period_rows():
+    grid = [["전기말", "-"], ["기초", "1,989"], ["손상차손", "234"], ["당분기말", "2,225"]]
+    assert mn._prior_block_rows(grid) == {0}
+    grid2 = [["전기말", ""], ["자산", "1"], ["당기말", ""], ["자산", "2"]]
+    assert mn._prior_block_rows(grid2) == {0, 1}

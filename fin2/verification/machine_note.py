@@ -147,8 +147,9 @@ _NUMLIKE_LINE = re.compile(r"^(?:\(?-?[\d,.]+%?\)?|-)$")
 _RATE_TAIL = re.compile(r"원?\s*/\s*\d*\s*[A-Za-z]{3}$")
 _MN44_TWO_LINE_BRACKET = True       # mn44: two-line stacked row with a bracketed second label line
 _MN43_PERSHARE_TWIN = True            # mn43: a DB cell equal to an amount the source side skipped as per-share is not extra
-TOOL_VERSION = "mn49"
+TOOL_VERSION = "mn50"
 _MN34_PRIOR_ROW_BLOCKS = True
+_MN50_MOVEMENT_TABLE = True
 _MN34_PAIR_READ = True
 _MN38_PRIOR_SIBLING = True
 _MN34_LABEL_LIKE_ELSEWHERE = True
@@ -236,6 +237,7 @@ def _prior_block_rows(grid) -> set:
         return set()
     out = set()
     state = False
+    marks = []                                                  # (row index, 1 prior / 0 current) of every marker row
     for i, row in enumerate(grid):
         # mn37: the loader reads the block markers with a colon too ("전기 :", "당분기 :" as in the DB column labels)
         # mn41: a marker can sit in the THIRD cell when two label cells above it are rowspan-covered
@@ -243,10 +245,19 @@ def _prior_block_rows(grid) -> set:
         lead = next((re.sub(r"[\s:：]+$", "", re.sub(r"\s+", "", c)) for c in row[:(3 if _MN41_THIRD_CELL_MARKER else 2)] if c and c.strip()), "")
         if lead in _PRIOR_MARKS:
             state = True
+            marks.append((i, 1))
         elif lead in _CURRENT_MARKS:
             state = False
+            marks.append((i, 0))
         if state:
             out.add(i)
+    # mn50 (mirrors R421): a table whose first row is the prior marker and whose LAST row is the current marker is a
+    # movement table of the current period - only the marker row itself is prior
+    # (header rows without any amount may sit above the first marker row, like the loader's "first row with a line")
+    if (_MN50_MOVEMENT_TABLE and len(marks) == 2 and marks[0][1] == 1 and marks[1] == (len(grid) - 1, 0)
+            and marks[1][0] - marks[0][0] > 1
+            and not any(_read_source_cell(c) is not None for row in grid[:marks[0][0]] for c in row[1:])):
+        return {marks[0][0]}
     return out
 
 
@@ -456,6 +467,9 @@ def _prior_columns(grid) -> set:
     head = []
     for row in grid[:_MN32_MAX_HEADER_ROWS]:
         if any(_is_data_amount(c) for c in row[1:]):
+            break
+        # mn50: a row led by an exact row marker ('전기말') is a data row, not a header row (its text must not name a column)
+        if _MN50_MOVEMENT_TABLE and head and re.sub(r"[\s:：]+$", "", re.sub(r"\s+", "", row[0] if row else "")) in (_PRIOR_MARKS | _CURRENT_MARKS):
             break
         head.append(row)
     if not head:

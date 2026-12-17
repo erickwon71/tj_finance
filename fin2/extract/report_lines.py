@@ -1989,6 +1989,44 @@ def _build_col_labels(table) -> dict[int, str]:
     return _label_dict_from_header(grid_rows[:n_header], n_header, offset, width)
 
 
+# R419: a note table whose header corner cell (over the row-label column) prints only a prior-period word
+# ('전기 | 개발비 | 회원권 | ...', a roll-forward table of the prior period) names the period of EVERY value column.
+# The column path was built from the value-column cells only, so the word was lost and R411 could not drop the
+# prior-period table (it was stored as current). The word leads the column path; current-period corner words
+# ('당기') are left as they are (nothing is dropped for them, no stored label changes).
+_R419_CORNER_PRIOR_WORD = True
+_CORNER_PRIOR = re.compile(r"^(?:전전?기|전분기|전반기|직전기)(?:말|초)?$")
+
+
+def _corner_prior_word(header_rows, offset: int) -> str | None:
+    texts = [" ".join(c.text.split()) for row in header_rows for c in row
+             if not c.inherited and c.grid_col < offset and c.text.strip()]
+    if len(texts) != 1:
+        return None
+    word = texts[0].replace(" ", "")
+    return texts[0] if _CORNER_PRIOR.match(word) else None
+
+
+_PRIOR_LEAD_LINE = re.compile(r"^[-\u2022\u00b7\s]*(전전?기|전분기|전반기|직전기)(?:말)?\s*(?:\(\s*단위[^)]*\))?$")
+
+
+def _prior_lead_line(table) -> str | None:
+    """R419-b: the text line printed right above a note table is only a prior-period word with an optional unit
+    declaration ('- 전기 (단위: 천원)'): the table is the prior-period table. Returns the word or None."""
+    prev = table.getprevious()
+    steps = 0
+    while prev is not None and steps < 4:
+        txt = " ".join("".join(prev.itertext()).split())
+        if txt and txt.replace(" ", "").startswith("(단위"):
+            txt = ""                                  # a pure unit declaration line/table: look further up
+        if txt:
+            m = _PRIOR_LEAD_LINE.match(txt)
+            return m.group(1) if m else None
+        prev = prev.getprevious()
+        steps += 1
+    return None
+
+
 def _label_dict_from_header(header_rows, n_header: int, offset: int, width: int) -> dict[int, str]:
     """`_grid_header_split`이 이미 나눈 헤더 구간·offset·width로 {금액열 인덱스: 열 라벨}을
     만든다 — `_build_col_labels`(테이블 전체를 받는 공개 진입점)와 `_emit_note_lines`
@@ -2011,6 +2049,7 @@ def _label_dict_from_header(header_rows, n_header: int, offset: int, width: int)
                 for dc in range(c.colspan):
                     grid[(c.grid_row + dr, c.grid_col + dc)] = txt
 
+    corner_prior = _corner_prior_word(header_rows, offset) if _R419_CORNER_PRIOR_WORD else None
     out: dict[int, str] = {}
     for col in range(offset, width):
         parts: list[str] = []
@@ -2019,6 +2058,8 @@ def _label_dict_from_header(header_rows, n_header: int, offset: int, width: int)
             if t and (not parts or parts[-1] != t):  # 같은 셀이 세로로 늘어난 중복 제거
                 parts.append(t)
         if parts:
+            if corner_prior:
+                parts.insert(0, corner_prior)        # R419: the corner cell names the prior period
             out[col - offset] = ">".join(parts)      # 금액열 인덱스로 변환
     return out
 
@@ -2378,6 +2419,10 @@ def _emit_note_lines(
             else:
                 note_col_labels = _label_dict_from_header(
                     grid_rows[:n_header], n_header, offset, width)
+                _lead = _prior_lead_line(table) if _R419_CORNER_PRIOR_WORD else None
+                if _lead:                              # R419-b: '전기 (단위: 천원)' line right above the table
+                    note_col_labels = {i: (l if l.split(">")[0] == _lead else f"{_lead}>{l}")
+                                       for i, l in note_col_labels.items()}
                 # R293: no '.'-restoration in columns whose header says non-monetary (rates)
                 nm_cols = frozenset(i for i, lbl in note_col_labels.items()
                                     if _units.column_is_non_money(lbl))

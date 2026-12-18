@@ -362,12 +362,38 @@ _SECTION_TITLE = re.compile(rb"<SECTION-([12])\b[^>]*>\s*<TITLE[^>]*>(.*?)</TITL
 _NOTE_WORDS = ("주석".encode("utf-8"), "주석".encode("cp949"))
 
 
+# R432 (2026-12-18): legacy (2014) filings print the notes inside 'XI. 재무제표 등' with NO note section title; the
+# only marker is a bold paragraph that holds nothing but '2. 연결 재무제표에 대한 주석' / '3. 재무제표에 대한 주석'.
+# Without a note region R296/R304/R427 (stacked cells) never applied there (플레이위드 20140527000071 table 28).
+_R432_LEGACY_NOTE_HEADING = True
+
+
+def _legacy_note_heading_re() -> re.Pattern:
+    # '2. 연결 재무제표에 대한 주석', '가. 연결재무제표에 대한 주석', '재무제표에 대한 주석', '나. 연결재무제표 주석'
+    # (a <P> or <SPAN> that holds nothing else)
+    alts = []
+    for enc in ("utf-8", "cp949"):
+        mid = "(?:(?:\\d{1,2}|가|나|다|라|마)\\.\\s*)?(?:연결|별도|개별)?\\s*재무제표(?:에\\s*대한)?\\s*주석".encode(enc)
+        alts.append(rb"<(?:P|SPAN)\b[^>]*>\s*" + mid + rb"\s*(?:&cr;|\s)*</(?:P|SPAN)>")
+    return re.compile(b"|".join(alts), re.DOTALL)
+
+
+_LEGACY_NOTE_HEADING = _legacy_note_heading_re()
+
+
 def _note_section_starts(raw: bytes) -> tuple[list[int], list[bool]]:
-    """Start offsets of the SECTION-1/2 elements and whether each is a note section (title has '주석')."""
+    """Start offsets of the SECTION-1/2 elements and whether each is a note section (title has '주석').
+    R432: when no section title says '주석', a paragraph holding only '… 재무제표에 대한 주석' opens a note region
+    that lasts until the next section element."""
     pos, is_note = [], []
     for m in _SECTION_TITLE.finditer(raw):
         pos.append(m.start())
         is_note.append(any(w in m.group(2) for w in _NOTE_WORDS))
+    if _R432_LEGACY_NOTE_HEADING and not any(is_note):
+        extra = [m.start() for m in _LEGACY_NOTE_HEADING.finditer(raw)]
+        if extra:
+            merged = sorted([(p0, n0) for p0, n0 in zip(pos, is_note)] + [(x, True) for x in extra])
+            pos, is_note = [a for a, _ in merged], [b for _, b in merged]
     return pos, is_note
 
 

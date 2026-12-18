@@ -37,6 +37,8 @@ _MARKER_MAX_LEN = 40                # a longer element is a sentence, never a zo
 # the notes ('1. 일반사항', '2. 유의적인 회계정책', '2. 연결재무제표 작성기준 및 중요한 회계정책') opens a zone; the next
 # statement table closes it. The zone kind (consolidated / separate) is the kind of the statement table just before.
 _R416C_IMPLICIT_ZONES = True
+_R416C_GENERIC_OPENER = True        # R416-c2: any numbered note heading right after the statements opens the zone (see _implicit_opener)
+_GENERIC_OPEN_MAX_NO = 10          # the opening heading carries a small note number (the first notes: 1..10)
 _IMPLICIT_START = re.compile(
     r"^\s*\d{1,2}\s*[.．]\s*(?:\(주\d?\)\s*)?(?:연결\s*)?(?:"
     r"일반\s*사항|일반적인\s*사항|회사의\s*개요|지배기업의\s*개요|보고기업|"
@@ -84,6 +86,15 @@ def _has_note_marker(elements) -> bool:
     return False
 
 
+def _implicit_opener(txt: str) -> bool:
+    if _IMPLICIT_START.match(txt) or _IMPLICIT_START_LONG.match(txt):
+        return True
+    if not _R416C_GENERIC_OPENER:
+        return False
+    head = _extract_note_heading(txt)
+    return head is not None and head[0] <= _GENERIC_OPEN_MAX_NO and len(txt) <= 400
+
+
 def _implicit_zones(elements, body_table_ids: set[int], fixed_kind: Optional[str] = None) -> dict[str, list[tuple]]:
     """R416-c: zones opened by a numbered note-opening heading that follows statement tables (see the switch comment).
 
@@ -120,7 +131,7 @@ def _implicit_zones(elements, body_table_ids: set[int], fixed_kind: Optional[str
                 kinds.add(SEC_CONSOL_NOTE if m.group(1) == "연결" else SEC_SEP_NOTE)
                 continue
         if current is None:
-            if len(kinds) == 1 and tag in ("P", "TITLE") and (_IMPLICIT_START.match(txt) or _IMPLICIT_START_LONG.match(txt)):
+            if len(kinds) == 1 and tag in ("P", "TITLE") and _implicit_opener(txt):
                 current, note_title, note_no = next(iter(kinds)), None, 0
             else:
                 continue

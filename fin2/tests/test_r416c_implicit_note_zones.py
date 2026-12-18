@@ -69,3 +69,21 @@ def test_switch_off_restores_the_old_result(tmp_path):
         assert ln.legacy_note_tables_with_titles(root, _body_ids(root)) == {}
     finally:
         ln._R416C_IMPLICIT_ZONES = True
+
+
+def test_generic_opener_any_small_numbered_note_heading_after_statements(tmp_path):
+    """R416-c2: '5. 현금및현금성자산' / '1. 금융상품의 범주 및 공정가치' right after the statements opens the zone too."""
+    root = _root(tmp_path, _stmt("연결 ") + "<P>5. 현금및현금성자산 당분기말 현재 내역은 다음과 같습니다.</P>" + _note_table("현금"))
+    got = ln.legacy_note_tables_with_titles(root, _body_ids(root))
+    assert len(got.get(SEC_CONSOL_NOTE, [])) == 1
+
+
+def test_generic_opener_ignores_large_numbers_and_switch_off(tmp_path):
+    root = _root(tmp_path, _stmt("연결 ") + "<P>45. 현금및현금성자산 내역</P>" + _note_table("현금"))
+    assert ln.legacy_note_tables_with_titles(root, _body_ids(root)) == {}
+    root = _root(tmp_path, _stmt("연결 ") + "<P>5. 현금및현금성자산 내역</P>" + _note_table("현금"))
+    ln._R416C_GENERIC_OPENER = False
+    try:
+        assert ln.legacy_note_tables_with_titles(root, _body_ids(root)) == {}
+    finally:
+        ln._R416C_GENERIC_OPENER = True

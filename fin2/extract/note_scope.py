@@ -113,6 +113,7 @@ def period_rank(col_label: str | None):
 
 
 _BANNER_MAX_LEN = 14
+_R431_QUALIFIED_BANNER = True
 _R423_BANNER_NO_FIGURES = True
 _FIGURE_IN_TEXT = re.compile(r"\d[\d,.]*(?:원|%|주|천원|백만원)")
 
@@ -123,6 +124,12 @@ def body_period_banner(label: str | None, amounts) -> int | None:
     if any((a or "").strip() for a in (amounts or ())):
         return None
     text = re.sub(r"\s+", "", (label or "")).rstrip(":：")
+    if _R431_QUALIFIED_BANNER:
+        # R431: a printed qualifier in brackets ('전기말 (감사받지 아니한 재무제표)', '전기초 (감사받지 아니한 재무제표)') does not make the
+        # banner a text line: the period word before it decides (the machine reads the same, mn53)
+        base = re.sub(r"\([^()]*\)$", "", text)
+        if base and base != text and len(base) <= _BANNER_MAX_LEN:
+            text = base
     if not text or len(text) > _BANNER_MAX_LEN:
         return None
     if _R423_BANNER_NO_FIGURES and _FIGURE_IN_TEXT.search(text):

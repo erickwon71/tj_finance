@@ -37,6 +37,9 @@ from dataclasses import dataclass, field
 from fin2.verification import machine_biz as mb
 from fin2.verification import machine_compare as mc
 
+# mn57 (2026-12-18, R433): a cell '446원/주' (own unit 원/주, 모다이노칩 20141127000528 note 29) is an amount cell for the
+# 주당 label test: before, the last text cell ('1,193원/주') became the label, the per-share skip did not apply and the stored EPS
+# cells were reported as missing.
 # mn1 (2026-10-28): first version.
 # mn2 (2026-10-28): amounts below MIN_AMOUNT (ratios, ownership %, note numbers, counts: the DB
 # does not keep them as amounts) and per-share rows ('주당...') are counted, not compared; the first
@@ -151,7 +154,7 @@ _MN54_BANNER_ROWS = True
 _MN56_SHARE_COUNT_LABEL = True
 _MN55_BRACKETED_MARKER = True
 from fin2.extract.note_scope import body_period_banner as _body_period_banner
-TOOL_VERSION = "mn56"
+TOOL_VERSION = "mn57"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN50_MOVEMENT_TABLE = True
 _MN53_QUALIFIED_MARKER = True          # mn53: a marker row may carry a parenthesised qualifier ('전기말(재작성된 금액):') when it prints no amount
@@ -180,6 +183,7 @@ _BARE_YEAR = re.compile(r"^(19|20)\d\d$")
 
 MIN_AMOUNT = 1000                 # |printed| below this is not compared (see mn2)
 _PER_SHARE = re.compile(r"주당")
+_WON_PER_SHARE_CELL = re.compile(r"\d\s*원\s*/\s*주\)?\s*$")   # mn57 (R433): a cell printing its own unit as 원/주
 
 MATCH_MIN = 0.5
 MAX_FINDINGS = 400
@@ -621,7 +625,7 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
                 # (the last text cell BEFORE the first amount: a trailing remark column is no label)
                 inner = []
                 for c in row:
-                    if c and mc.parse_amount(c) is None:
+                    if c and mc.parse_amount(c) is None and not _WON_PER_SHARE_CELL.search(c):   # mn57: '446원/주' is an amount cell, no label
                         inner.append(c)
                     elif c and _read_source_cell(c) is not None:
                         break

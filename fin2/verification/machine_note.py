@@ -147,7 +147,9 @@ _NUMLIKE_LINE = re.compile(r"^(?:\(?-?[\d,.]+%?\)?|-)$")
 _RATE_TAIL = re.compile(r"원?\s*/\s*\d*\s*[A-Za-z]{3}$")
 _MN44_TWO_LINE_BRACKET = True       # mn44: two-line stacked row with a bracketed second label line
 _MN43_PERSHARE_TWIN = True            # mn43: a DB cell equal to an amount the source side skipped as per-share is not extra
-TOOL_VERSION = "mn53"
+_MN54_BANNER_ROWS = True
+from fin2.extract.note_scope import body_period_banner as _body_period_banner
+TOOL_VERSION = "mn54"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN50_MOVEMENT_TABLE = True
 _MN53_QUALIFIED_MARKER = True          # mn53: a marker row may carry a parenthesised qualifier ('전기말(재작성된 금액):') when it prints no amount
@@ -254,10 +256,17 @@ def _prior_block_rows(grid) -> set:
             q = re.sub(r"\([^()]*\)$", "", lead)
             if q != lead and q:
                 lead = q
-        if lead in _PRIOR_MARKS:
+        # mn54 (2026-12-18, 메드팩토 20211115001162 table 43): the loader (R417) reads a short amount-free row that is only a
+        # period word plus a header word ('전기 변동액', '당분기 신규계상액') as a period banner; the exact-word test missed
+        # it, so the prior block's amounts were reported as missing cells (737 issues of one company)
+        banner = None
+        if (_MN54_BANNER_ROWS and lead not in _PRIOR_MARKS and lead not in _CURRENT_MARKS
+                and not any(_read_source_cell(c) is not None for c in row[1:])):
+            banner = _body_period_banner(lead, ()) if re.search(r"(?:변동액|신규계상액)$", lead) else None
+        if lead in _PRIOR_MARKS or banner == 1:
             state = True
             marks.append((i, 1))
-        elif lead in _CURRENT_MARKS:
+        elif lead in _CURRENT_MARKS or banner == 0:
             state = False
             marks.append((i, 0))
         if state:

@@ -56,7 +56,11 @@ def is_accounting_policy_title(section_path: str | None) -> bool:
 # prior period) rejects those, so this module also accepts: the period word + 말/초 with anything after it, or
 # the period word glued to a header word of the list below. Current-period words get the same reading, so a
 # path like '당기말장부금액>전기말장부금액' still ranks by its first period word.
-_HEADER_WORD = r"(?:장부|금액|잔액|합계|누적|3개월|취득|공정|기말|기초|손익|변동)"
+# R430 (2026-12-18, 메드팩토 20211115001162 table 43): '전기 신규계상액' / '당분기 신규계상액' are period banner rows of a
+# roll-forward table ('전기 변동액' / '당분기 변동액' were read, these were not), so the prior 신규계상 rows were stored as current
+# and the current 신규계상 rows stayed under the previous prior banner and were dropped.
+_R430_NEW_ACCRUAL_BANNER = True
+_HEADER_WORD = r"(?:장부|금액|잔액|합계|누적|3개월|취득|공정|기말|기초|손익|변동" + (r"|신규계상" if _R430_NEW_ACCRUAL_BANNER else "") + r")"
 # R417-b: '당기손익인식금융부채' (FVTPL) is a category, not the current period: the 당기 before 손익인식 names no period
 # R411-e: '당기손익으로 인식 :' / '당기손익-공정가치…' / '당기손익공정가치측정…' are the FVTPL / profit-or-loss CATEGORY, not the current
 # period ('당기손익인식' was already excluded by R417-b), so the prior-period word later in the path decides

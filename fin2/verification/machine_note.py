@@ -148,8 +148,10 @@ _RATE_TAIL = re.compile(r"원?\s*/\s*\d*\s*[A-Za-z]{3}$")
 _MN44_TWO_LINE_BRACKET = True       # mn44: two-line stacked row with a bracketed second label line
 _MN43_PERSHARE_TWIN = True            # mn43: a DB cell equal to an amount the source side skipped as per-share is not extra
 _MN54_BANNER_ROWS = True
+_MN56_SHARE_COUNT_LABEL = True
+_MN55_BRACKETED_MARKER = True
 from fin2.extract.note_scope import body_period_banner as _body_period_banner
-TOOL_VERSION = "mn54"
+TOOL_VERSION = "mn56"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN50_MOVEMENT_TABLE = True
 _MN53_QUALIFIED_MARKER = True          # mn53: a marker row may carry a parenthesised qualifier ('전기말(재작성된 금액):') when it prints no amount
@@ -249,6 +251,13 @@ def _prior_block_rows(grid) -> set:
         # mn41: a marker can sit in the THIRD cell when two label cells above it are rowspan-covered
         # ('관계기업' | 'Celloram,Inc.' | '당반기말' / '' | '' | '전 기 말'); only the exact marker words count, so a wider look is safe
         lead = next((re.sub(_MARKER_TAIL if _MN51_SEMICOLON_MARKER else r"[\s:：]+$", "", re.sub(r"\s+", "", c.replace("&cr;", "") if _MN52_CR_IN_MARKER else c)) for c in row[:(3 if _MN41_THIRD_CELL_MARKER else 2)] if c and c.strip()), "")
+        # mn55 (2026-12-18, 크레버스 20240809000344 table 36): a block marker row can be printed in angle / square brackets
+        # ('<당반기말>', '<전기말>', '[전기말]'); the loader reads the bracketed word as the period banner, the exact-word test
+        # saw '<전기말>' and reported the prior block's amounts as missing cells (크레버스 374 issues of one company)
+        if _MN55_BRACKETED_MARKER:
+            b = re.fullmatch(r"[<〈\[]([^<>〈〉\[\]]+)[>〉\]]", lead)
+            if b:
+                lead = b.group(1)
         # mn53 (20200330004464 table 18): the loader reads a short amount-free row as a period banner, so '전기말(재작성된 금액):'
         # opens the prior block there too; the exact-word test missed it and the block's amounts were reported as missing cells
         if (_MN53_QUALIFIED_MARKER and lead not in _PRIOR_MARKS and lead not in _CURRENT_MARKS
@@ -711,7 +720,11 @@ def tables_from_rows(rows) -> list[DbTable]:
     tabs: dict[tuple, DbTable] = {}
     for r in rows:
         t = tabs.setdefault((r.basis, r.table_seq), DbTable(r.basis or "", r.table_seq))
-        if _PER_SHARE.search(_innermost_label(r.label_raw or "")):      # mn21: innermost label only
+        _inner = _innermost_label(r.label_raw or "")
+        # mn56 (2026-12-18, 컴투스 20190814002484 table 147): '기본주당순이익을 계산하기 위한 보통주식수' is a SHARE COUNT row whose label
+        # only contains '주당'; the DB side skipped it as per-share while the source side read it, so the stored 12,206,670주 was
+        # reported as a missing cell (EPS denominator rows of many companies)
+        if _PER_SHARE.search(_inner) and not (_MN56_SHARE_COUNT_LABEL and re.search(r"주식수\s*$", _inner)):      # mn21: innermost label only
             t.n_skipped += 1
             continue
         if r.value_won is None:

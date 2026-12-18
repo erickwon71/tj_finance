@@ -48,3 +48,22 @@ def test_machine_reads_the_banner_rows_as_blocks():
     from fin2.verification.machine_note import _prior_block_rows
     grid = [["구분", "A"], ["전기 신규계상액", ""], ["행", "1,000"], ["당분기 신규계상액", ""], ["행", "2,000"]]
     assert _prior_block_rows(grid) == {1, 2}
+
+
+def test_mn55_bracketed_marker_rows():
+    from fin2.verification.machine_note import _prior_block_rows
+    grid = [["구분", "A"], ["<당반기말>", ""], ["자산", "1,000"], ["<전기말>", ""], ["자산", "2,000"]]
+    assert _prior_block_rows(grid) == {3, 4}
+    grid2 = [["구분", "A"], ["[전기말]", ""], ["자산", "1,000"]]
+    assert _prior_block_rows(grid2) == {1, 2}
+
+
+def test_mn56_share_count_label_is_not_per_share():
+    import fin2.verification.machine_note as mn
+    from types import SimpleNamespace
+    row = lambda lab: SimpleNamespace(basis="consolidated", table_seq=1, row_order=0, label_raw=lab, col_index=0,
+                                      col_label="당반기", value_won=None, adecimal=0, value_raw="12,206,670주")
+    ok = mn.tables_from_rows([row("기본주당순이익을 계산하기 위한 보통주식수")])
+    skipped = mn.tables_from_rows([row("기본주당순이익")])
+    assert ok and ok[0].amounts[0][0] == 12206670
+    assert not skipped

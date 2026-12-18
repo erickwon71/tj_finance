@@ -32,6 +32,25 @@ _ABOUT_MARKER_RE = re.compile(
     r"(?:(?:\d+|[가-하])\.)*" + _ABOUT_SEG + r"(?:(?:\d+|[가-하])\.(?:연결|별도)재무제표에?관한주석(?:사항)?)*")
 _MARKER_MAX_LEN = 40                # a longer element is a sentence, never a zone heading
 
+# R416-c (2026-12-18): a document with NO printed note marker line at all (대양금속 20140530000315, 피에이치에이 20141128001675):
+# the notes follow the statements directly as numbered paragraphs. After a statement table, a numbered heading that opens
+# the notes ('1. 일반사항', '2. 유의적인 회계정책', '2. 연결재무제표 작성기준 및 중요한 회계정책') opens a zone; the next
+# statement table closes it. The zone kind (consolidated / separate) is the kind of the statement table just before.
+_R416C_IMPLICIT_ZONES = True
+_IMPLICIT_START = re.compile(
+    r"^\s*\d{1,2}\s*[.．]\s*(?:\(주\d?\)\s*)?(?:연결\s*)?(?:"
+    r"일반\s*사항|일반적인\s*사항|회사의\s*개요|지배기업의\s*개요|보고기업|"
+    r"(?:연결\s*)?재무제표\s*(?:의\s*)?작성\s*기준|(?:유의적인|중요한)\s*회계\s*정책|회계\s*정책)")
+# a note opening printed in ONE paragraph behind its zone label: '가.(별도)재무제표의 대한 주석1. 회사의 개요평화정공주식회사...'
+_IMPLICIT_START_LONG = re.compile(
+    r"^\s*(?:[가-하]\s*[.)]\s*)?\(?\s*(?:연결|별\s*도|개\s*별)?\s*\)?\s*재무제표\s*(?:의|에)?\s*(?:대한|관한)?\s*주석\s*"
+    r"\d{1,2}\s*[.．]\s*(?:일반\s*사항|회사의\s*개요|지배기업의\s*개요)")
+_STATEMENT_NAME = re.compile(r"재무상태표|손익계산서|포괄손익|자본변동표|현금흐름표|이익잉여금처분|결손금처리")
+_STATEMENT_KIND_HEAD = re.compile(r"^\s*\d{0,2}\s*[.．]?\s*\(?\s*(연결|별\s*도|개\s*별)?\s*\)?\s*재무제표\s*$")
+# a statement title table ('재무상태표 제 30 기 3분기말 ...') is a statement even when the body reader did not take it
+_STATEMENT_TITLE_TABLE = re.compile(
+    r"^(?:연결\s*)?(?:재무상태표|(?:포괄)?손익계산서|자본변동표|현금흐름표|이익잉여금처분계산서|결손금처리계산서)\s*제\s*\d+\s*기")
+
 
 def _is_note_marker(text: str) -> bool:
     text = text.replace("[", "").replace("]", "")           # '2-2. [재무제표]에 대한 주석'
@@ -57,6 +76,70 @@ def _marker_kind(text: str) -> Optional[str]:
     return None
 
 
+def _has_note_marker(elements) -> bool:
+    for tag, el in elements:
+        txt = " ".join("".join(el.itertext()).split())
+        if txt and len(txt) <= _MARKER_MAX_LEN and _is_note_marker(txt) and _marker_kind(txt) is not None:
+            return True          # a bare '주석' opens nothing (R6), so it is no marker
+    return False
+
+
+def _implicit_zones(elements, body_table_ids: set[int], fixed_kind: Optional[str] = None) -> dict[str, list[tuple]]:
+    """R416-c: zones opened by a numbered note-opening heading that follows statement tables (see the switch comment).
+
+    The zone kind is the kind of the statement tables printed since the previous zone; when both kinds were printed
+    (all statements first, the notes of both kinds after them: 대양금속 20140530000315) the kind is ambiguous and no
+    zone is opened - nothing is guessed (R6)."""
+    result: dict[str, list[tuple]] = {}
+    current: Optional[str] = None
+    kinds: set[str] = {fixed_kind} if fixed_kind else set()   # kinds of the titled statement tables since the previous zone
+    note_title: Optional[str] = None
+    note_no = 0
+    for tag, el in elements:
+        txt = " ".join("".join(el.itertext()).split())
+        if tag == "TABLE":
+            if id(el) in body_table_ids or _STATEMENT_TITLE_TABLE.match(txt[:40]):
+                head = txt[:30]
+                if current is not None:
+                    kinds = {fixed_kind} if fixed_kind else set()     # a statement table ends the notes of the block before it
+                    current = None
+                if _STATEMENT_NAME.search(head) and not fixed_kind:   # only a titled statement table sets the kind; its numbers-only twin does not
+                    kinds.add(SEC_CONSOL_NOTE if "연결" in head else SEC_SEP_NOTE)
+                continue
+            if current is not None:
+                result.setdefault(current, []).append((el, note_title))
+            continue
+        if not txt:
+            continue
+        if tag == "P" and len(txt) <= _MARKER_MAX_LEN:
+            m = _STATEMENT_KIND_HEAD.match(txt)
+            if m and not fixed_kind:            # '1. 연결재무제표' / '2. 재무제표' block heading
+                if current is not None:
+                    kinds = set()
+                current = None
+                kinds.add(SEC_CONSOL_NOTE if m.group(1) == "연결" else SEC_SEP_NOTE)
+                continue
+        if current is None:
+            if len(kinds) == 1 and tag in ("P", "TITLE") and (_IMPLICIT_START.match(txt) or _IMPLICIT_START_LONG.match(txt)):
+                current, note_title, note_no = next(iter(kinds)), None, 0
+            else:
+                continue
+        if tag not in ("P", "TITLE"):
+            continue
+        if tag == "TITLE":
+            if _NUMBERED_NOTE_TITLE.match(txt) and len(txt) < 60:
+                note_title = txt[:255]
+                head = _extract_note_heading(txt)
+                if head is not None:
+                    note_no = head[0]
+            continue
+        head = _extract_note_heading(txt)
+        if head is not None and head[0] > note_no:
+            note_no, name = head
+            note_title = f"{note_no}. {name}"[:255]
+    return result
+
+
 def legacy_note_tables_with_titles(
     root, body_table_ids: set[int],
 ) -> dict[str, list[tuple]]:
@@ -69,7 +152,10 @@ def legacy_note_tables_with_titles(
     current: Optional[str] = None
     note_title: Optional[str] = None
     note_no = 0
-    for tag, el in iter_section_elements(root, SEC_LEGACY_FS):
+    elements = iter_section_elements(root, SEC_LEGACY_FS)
+    if _R416C_IMPLICIT_ZONES and not _has_note_marker(elements):
+        return _implicit_zones(elements, body_table_ids)
+    for tag, el in elements:
         if tag == "TABLE":
             txt = " ".join("".join(el.itertext()).split())
             if len(txt) <= _MARKER_MAX_LEN and _is_note_marker(txt):

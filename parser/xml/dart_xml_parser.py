@@ -374,7 +374,8 @@ def _legacy_note_heading_re() -> re.Pattern:
     alts = []
     for enc in ("utf-8", "cp949"):
         mid = "(?:(?:\\d{1,2}|가|나|다|라|마)\\.\\s*)?(?:연결|별도|개별)?\\s*재무제표(?:에\\s*대한)?\\s*주석".encode(enc)
-        alts.append(rb"<(?:P|SPAN)\b[^>]*>\s*" + mid + rb"\s*(?:&cr;|\s)*</(?:P|SPAN)>")
+        # R432-b: the heading may be printed inside angle brackets ('<연결재무제표에 대한 주석>', 프리엠스 20140515000436)
+        alts.append(rb"<(?:P|SPAN)\b[^>]*>\s*(?:<|&lt;)?\s*" + mid + rb"\s*(?:>|&gt;)?\s*(?:&cr;|\s)*</(?:P|SPAN)>")
     return re.compile(b"|".join(alts), re.DOTALL)
 
 
@@ -397,6 +398,11 @@ def _note_section_starts(raw: bytes) -> tuple[list[int], list[bool]]:
     return pos, is_note
 
 
+# R432-b: a cell holding markup is not split; a printed angle-bracket word ('<상장주식>(주1)', '<수익증권>') is text, not markup
+_R432B_PRINTED_ANGLE_TEXT = True
+_NESTED_TAG = re.compile(rb"<(?![\x80-\xff])" if _R432B_PRINTED_ANGLE_TEXT else rb"<")   # '<' followed by a non-ASCII byte (Korean word) is text
+
+
 def _mark_stacked_rows(raw: bytes) -> bytes:
     """R296 applies to the notes only: the body statements (BS/IS/CF) read the same rows through their
     own path (R246/R258/R274), which must keep seeing the old cell text (코리안리 20180515001565 IS)."""
@@ -414,7 +420,7 @@ def _mark_stacked_rows(raw: bytes) -> bytes:
         if tr.count(b"&cr;") < (2 if _R304_TWO_LINES else 4) or tr.count(b"<TR") != 1:
             return tr
         cells = [(c.group(2)) for c in _CELL_BLOCK.finditer(tr)]
-        if len(cells) < 2 or any(b"<" in c for c in cells):
+        if len(cells) < 2 or any(_NESTED_TAG.search(c) for c in cells):
             return tr
         k = cells[0].count(b"&cr;") + 1
         if k < (2 if _R304_TWO_LINES else 3) or not cells[0].replace(b"&cr;", b"").strip():

@@ -54,3 +54,21 @@ def test_section_title_with_note_word_keeps_the_old_regions():
     raw = "<SECTION-1><TITLE>3. 재무제표 주석</TITLE><P>재무제표에 대한 주석</P>".encode()
     pos, notes = P._note_section_starts(raw)
     assert notes == [True] and len(pos) == 1
+
+
+def test_heading_in_angle_brackets_opens_note_region(tmp_path):
+    """R432-b: '<연결재무제표에 대한 주석>' (프리엠스 20140515000436) opens the region as well."""
+    rows = _rows(tmp_path, _doc("<P><SPAN USERMARK=\" 0XFF0000 B\"><연결재무제표에 대한 주석>&cr;</SPAN></P>"))
+    got = {l.value_won for l in rows if l.col_index == 0}
+    assert 731509000 in got and 3220633000 in got
+    rows = _rows(tmp_path, _doc("<P><SPAN>&lt;개별재무제표에 대한 주석&gt;</SPAN></P>"))
+    assert 731509000 in {l.value_won for l in rows if l.col_index == 0}
+
+
+def test_printed_angle_bracket_word_in_label_does_not_block_the_split(tmp_path):
+    """R432-b: '<상장주식>(주1)&cr; KB금융&cr; 현대건설' is printed text (프리엠스 20140515000436 note 11), not markup."""
+    stack = ("<TR><TD><상장주식>(주1)&cr; KB금융(30,000주)&cr; 현대건설(10,000주)</TD>"
+             "<TD>&cr;1,135,271&cr;639,906</TD><TD>&cr;1,117,500&cr;560,000</TD></TR>\n")
+    text = _doc("<P><SPAN>2. 연결 재무제표에 대한 주석&cr;</SPAN></P>").replace(STACK, stack)
+    got = {l.value_won for l in _rows(tmp_path, text) if l.col_index == 0}
+    assert 1135271000 in got and 639906000 in got

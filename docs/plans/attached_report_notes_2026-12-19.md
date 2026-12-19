@@ -73,3 +73,9 @@
 ## 8. 3단계 결과 (2026-12-19)
 - 구현: `collector/attached_report.py`, `scripts/collect_attached_reports.py`, `LegacyDartScraper.fetch_toc_page(dcm_no=)`, `build_document(fix_basis=False)`. 테스트 8건.
 - 시험 5필링(`--out-dir` 임시 폴더, raw_report 무변경): 8개 첨부 저장, 기존 주석 읽기가 전부 읽음(표본 120/120 원문 일치, 기준=첨부 제목). 실제 수집(raw_report 쓰기)은 **메인 저장소(PRIMARY)에서 실행**: `python scripts/collect_attached_reports.py --targets docs/qa/attached_note_fetch_targets_2026-12-19.csv`(약 184건, 필링당 DART 요청 4~6회).
+
+## 9. 실제 수집 결과 (2026-12-19, 메인 저장소에서 실행)
+- 대상 184필링(`attached_note_fetch_targets_2026-12-19.csv`): **필요한 기준을 모두 받음 126, 일부만 받음 36, 하나도 못 받음 22**. 첨부 332개 중 saved 242 · not_wanted 57 · no_note_node 33.
+- 저장 242파일 전수 검증(기존 주석 읽기): 오류 0, 0행 0, **주석 224,181행·비주석 행 0**, 표본 3,630셀 중 3,627 원문 일치(3개는 파일 3개에 1개씩).
+- 못 받은 이유(`attached_note_fetch_unmet_2026-12-19.csv`): ① 필요한 기준의 제목을 가진 첨부가 없음(예: 별도 검토보고서만 첨부, 연결 주석 필요) — 설계상 받지 않음(R6). ② `no_note_node`: 첨부의 목차 트리가 비어 있고 `report/viewer.do` 가 빈 응답(브라우저의 DART 화면도 비어 있음, 20140515001845) — 웹뷰로 받을 수 없는 첨부(다운로드 파일만 제공으로 추정). ③ 첨부 목록 자체가 비어 있음(본문은 첨부를 말하지만 DART에 감사·검토보고서 첨부 없음, 20140529000651).
+- 따라서 ②③ 은 이번 경로로 해결되지 않는다. ②는 `다운로드` 파일(HWP/PDF)로만 가능해 별도 결정 사항.

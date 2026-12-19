@@ -287,23 +287,26 @@ _ROW_UNIT_NON_MONEY_RE = re.compile(
 _ROW_UNIT_WON_RE = re.compile(r"\(\s*단위\s*:?\s*원\s*\)\s*$")
 
 
-# R436: a note ROW whose label is an EPS label (`기본주당이익`, `희석주당손익(손실)`, `보통주 주당순이익` ...) is
-# printed in won per share even under a 천원/백만원 table declaration, so the table multiplier is not applied.
-# The whole last label segment has to be an EPS label (fullmatch): `지배기업주주당기순이익` (a total),
-# `주당 배당금`, `주당이익 산정을 위한 ...` are not.
+# R436: a note ROW whose label is an EPS label (`기본주당이익`, `계속영업 보통주 희석주당손익(손실)`, `우선주 기본주당이익
+# (단위:원/주)`, `기본주당이익(손실) 합계` ...) is printed in won per share even under a 천원/백만원 table declaration, so
+# the table multiplier is not applied. The whole last label segment (whitespace removed) has to be an EPS label
+# (fullmatch): `지배기업주주당기순이익` (a total), `2우선주당기순이익` / `보통주당기순이익` (= 우선주 + 당기순이익, a net
+# income), `주당 배당금`, `주당이익 산정을 위한 가중평균...주식수`, `...주당이익 계산에 사용된 순이익` are not.
+# The `주당` + (당|분|반)?기 + 순이익 forms (`기본주당기순이익`) only count right after 기본/희석, where no net income reading exists.
 _R436_NOTE_EPS_ROWS = True
 _EPS_ROW_RE = re.compile(
-    r"[\d.\)\s]*(?:연결|별도)?\s*"
-    r"(?:(?:기본\s*및\s*희석|기본|희석|보통주|우선주)\s*)*"
-    r"주당\s*(?:(?:계속|중단)\s*(?:영업|사업))?\s*(?:순)?\s*(?:이익|손익|손실)"
-    r"\s*(?:\(\s*손실\s*\))?\s*(?:\(\s*(?:\*|주)\s*\d*\s*\))?\s*")
+    r"[\d.\)]*(?:(?!계산|가중|주식수).)*?"
+    r"(?:주당(?:(?:계속|중단)(?:영업|사업))?(?:조정|포괄)?(?:순)?(?:이익|손익|손실)"
+    r"|(?<=기본|희석)주당당?(?:분|반)?기(?:순)?(?:이익|손익|손실))"
+    r"(?:\(손실\))?(?:합계)?(?:-(?:보통주|우선주))?"
+    r"(?:,(?:보통주외의참가적지분상품|보통주|우선주|구형우선주))?(?:\([^()]*\))*:?")
 
 
 def row_label_is_eps(label: str | None) -> bool:
     """R436 — the last '>' segment of the row label is an EPS (주당이익) label, read in won per share."""
     if not _R436_NOTE_EPS_ROWS or not label:
         return False
-    return bool(_EPS_ROW_RE.fullmatch(label.split(">")[-1].strip()))
+    return bool(_EPS_ROW_RE.fullmatch(re.sub(r"\s+", "", label.split(">")[-1])))
 
 
 def row_label_own_unit(label: str | None) -> str | None:

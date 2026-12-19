@@ -7895,6 +7895,7 @@ Q1 은 3개월 컨텍스트와 누적 컨텍스트의 기간이 같고 FY 는 3�
   - 본문 재적재(`store_note_lines`)는 **본문 행만** 지우므로 첨부 행이 남는다. 본문이 어떤 기준의 주석을 직접 싣게 되면 그 기준의 첨부 행(과 표 메타)은 지운다(같은 주석 중복 방지, `prune_attachment_notes_covered_by_body`). `store_report_tables` 의 주석 범위 삭제도 첨부 표 메타(`table_seq ≥ 4,000`)를 남긴다.
   - **검증은 본문 행만 본다**: `machine_note.load_db_tables`·`scope_review`(표 목록·표 그리기)가 `source_doc IS NULL` 로 거른다 → 첨부 행은 `extra_table`/`extra_row`/`missing_row`/`value_mismatch` 의 대상이 아니다. `verification.compute_scope_hashes('note')`(`schema.sql`)도 본문 행만 해시하도록 고쳤으나 DB 함수 갱신은 사용자 몫(`schema.sql` 재적용).
   - 한계: 첨부의 외화 금액(`note_fx_amounts`)은 아직 싣지 않는다. 계층3(D&A·일회성 등)은 `note_lines` 를 그대로 읽어 첨부 행도 쓴다 — 해당 기업의 계층3 재빌드는 5단계(데일리 배선·소급).
+- **데일리 배선(5단계, 2026-12-19)**: `scripts/collect_new.py::_sync_attached_notes`(④-3b)가 `_sync_layer2_lines` 직후 · `_sync_shares_transcribe` 앞에서 `collector/attached_report.sync_attached_notes` 를 부른다. 이 호출이 `_run_standardize_batches` 안에 있고 그 함수를 메인 ④ 와 `--standardize-only` 재개가 모두 부르므로 두 call site 가 충족된다. 대상 = 그날 ④ 기업의 최근 45일 필링 중 본문에 연결 주석 행이 없는 것 → 본문의 첨부 참조 문장(R435 판정)이 있고 `bases_to_fetch` 가 기준을 요구할 때만 수집·적재. 같은 폴더의 `<rcept>.att.json` 이 상태 파일이다: 받은 첨부가 있으면 확정, 없으면 접수 후 14일까지 재시도. PRIMARY 저장소가 아니면 쓰기 없이 건너뛴다(비치명). 소급: `scripts/backfill_attached_notes.py`(`--detect-only` 는 읽기 전용 8분할 가능).
 
 ## R434-b 주석 구간 마커의 기호·번호 표기 (2026-12-19)
 적용 계층: 계층2 (원문 읽기)

@@ -66,7 +66,9 @@ def fetch_attachment_notes(scraper, rcept_no: str, folder: Path, wanted_bases: s
     status: saved | not_wanted | no_note_node | fetch_failed. A failure leaves nothing half-written."""
     from fin2.extract.html_viewer import parse_toc_tree
     from fin2.extract.viewer_xml import build_document
-    manifest = {"rcept_no": rcept_no, "wanted": sorted(wanted_bases), "attachments": []}
+    from datetime import datetime
+    manifest = {"rcept_no": rcept_no, "wanted": sorted(wanted_bases), "attachments": [],
+                "fetched_at": datetime.now().isoformat(timespec="seconds")}
     if not _R435_ATTACHMENT_FETCH:
         return manifest
     page = scraper.fetch_toc_page(rcept_no)
@@ -134,4 +136,111 @@ def load_attachment_notes(session, rcept_no: str, folder: Path) -> dict:
                                      report_fiscal_period=meta[2], include_notes=True)
         out["loaded"][idx] = store_note_lines(session, rcept_no, lines, source_doc=idx)
         store_attachment_report_tables(session, rcept_no, lines, idx)
+    return out
+
+
+# ── daily / backfill driver (R435 step 5) ───────────────────────────────────────────────────────────────────────
+_NODE = re.compile(r">([^<>]{12,400})<")
+RETRY_DAYS = 14          # an attachment DART has not listed yet is looked for again for two weeks after the filing
+
+_CANDIDATES_SQL = """
+SELECT f.rcept_no
+  FROM filings f
+ WHERE f.corp_code = ANY(:corps) AND f.fiscal_year >= 2014 AND f.rcept_no >= :since
+   AND NOT EXISTS (SELECT 1 FROM note_lines n WHERE n.rcept_no = f.rcept_no AND n.source_doc IS NULL
+                      AND n.basis = 'consolidated')
+ ORDER BY f.rcept_no"""
+
+
+def body_attached_refs(path: str):
+    """Trigger sentences (R435 step 2) of one body document."""
+    from fin2.extract.attached_note_ref import find_attached_note_refs
+    raw = Path(path).read_bytes()
+    try:
+        s = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        s = raw.decode("cp949", errors="ignore")
+    if "첨부" not in s and "별첨" not in s:
+        return []
+    return find_attached_note_refs(m.group(1) for m in _NODE.finditer(s))
+
+
+def _needs_fetch(manifest_path: Path, rcept_no: str, today) -> bool:
+    """No manifest yet -> fetch. A manifest that saved something is final. One that found nothing is looked at again
+    only while the filing is younger than RETRY_DAYS (the attachment may be listed late)."""
+    if not manifest_path.exists():
+        return True
+    try:
+        m = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return True
+    if any(a.get("status") == "saved" for a in m.get("attachments", [])):
+        return False
+    from datetime import datetime
+    try:
+        age = (today - datetime.strptime(rcept_no[:8], "%Y%m%d").date()).days
+    except ValueError:
+        return False
+    return age <= RETRY_DAYS
+
+
+def sync_attached_notes(corps: list[str], *, since: str, scraper=None, limit: int = 0, detect_only: bool = False,
+                        found: list | None = None) -> dict:
+    """Detect, fetch and load attached-report notes for the filings of `corps` received on/after `since` (YYYYMMDD).
+    `detect_only` lists the triggered filings (into `found`) without fetching or loading. Non-fatal per filing. Returns {"candidates", "triggered", "fetched", "loaded_filings", "rows", "errors", "blocked"}."""
+    from datetime import date
+    from loguru import logger
+    from sqlalchemy import text
+    from collector.db import get_session
+    from collector.viewer_source import viewer_write_blocked
+    from fin2.extract.attached_note_ref import bases_to_fetch
+    from fin2.verification import machine_pass_scope as mps
+
+    out = {"candidates": 0, "triggered": 0, "fetched": 0, "loaded_filings": 0, "rows": 0, "errors": 0, "blocked": None}
+    if not _R435_ATTACHMENT_FETCH or not corps:
+        return out
+    why = None if detect_only else viewer_write_blocked()
+    if why:
+        out["blocked"] = why
+        return out
+    today = date.today()
+    with get_session() as s:
+        rcepts = [r[0] for r in s.execute(text(_CANDIDATES_SQL), {"corps": list(corps), "since": since})]
+        out["candidates"] = len(rcepts)
+        for rcept in (rcepts[:limit] if limit else rcepts):
+            try:
+                src = mps._source_path(s, rcept)
+                if not src:
+                    continue
+                folder = Path(src).parent
+                refs = body_attached_refs(src)
+                if not refs:
+                    continue
+                rows = dict(s.execute(text("SELECT basis, count(*) FROM note_lines WHERE rcept_no = :r AND source_doc IS NULL "
+                                           "GROUP BY basis"), {"r": rcept}).all())
+                need = bases_to_fetch(refs, rows)
+                if not need:
+                    continue
+                out["triggered"] += 1
+                if detect_only:
+                    if found is not None:
+                        found.append((rcept, "+".join(sorted(need)), refs[0].text[:120]))
+                    continue
+                if not _needs_fetch(folder / f"{rcept}.att.json", rcept, today):
+                    res = load_attachment_notes(s, rcept, folder)             # files already saved: (re)load only
+                else:
+                    if scraper is None:
+                        from collector.legacy_downloader import LegacyDartScraper
+                        scraper = LegacyDartScraper()
+                    fetch_attachment_notes(scraper, rcept, folder, need)
+                    out["fetched"] += 1
+                    res = load_attachment_notes(s, rcept, folder)
+                if res["loaded"]:
+                    out["loaded_filings"] += 1
+                    out["rows"] += sum(res["loaded"].values())
+                s.commit()
+            except Exception as exc:  # noqa: BLE001
+                s.rollback()
+                out["errors"] += 1
+                logger.warning(f"[attached] {rcept} 실패(비치명적): {type(exc).__name__}: {exc}")
     return out

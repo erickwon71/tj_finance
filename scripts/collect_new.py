@@ -103,6 +103,7 @@ def _run_standardize_batches(affected: list[str], timeout: int, batch_size: int 
         agg["ok_corps"].extend(ok)
         _sync_cf_da(ok)
         _sync_layer2_lines(ok)
+        _sync_attached_notes(ok)                  # R435: ④-3b — the notes the body sends to an attached report
         _report_unit_self_contradiction(ok)
         _sync_shares_transcribe(ok)
         logger.info(f"[collect]   배치 {i // batch_size + 1}/{total_batches} 완결 — "
@@ -616,6 +617,31 @@ def _sync_layer2_lines(corps: list[str]) -> None:
                         f"본문 {res['body_rows']:,}행 (실패 {res['errors']})")
     except Exception as exc:  # noqa: BLE001
         logger.warning(f"[collect] ④-3 계층2 전사 실패(비치명적): {exc}")
+
+
+def _sync_attached_notes(corps: list[str]) -> None:
+    """④-3b 첨부 감사·검토보고서의 주석 (R435, docs/plans/attached_report_notes_2026-12-19.md).
+
+    본문이 "주석은 첨부된 감사·검토보고서 참조"라고만 쓴 필링(판정 `fin2/extract/attached_note_ref.py`)에서, 본문에 그 기준의
+    주석 행이 없으면 첨부의 주석을 받아(`<rcept>.att<N>.xml`) `note_lines.source_doc=N` 으로 적재한다. ④-3(`_sync_layer2_lines`)
+    **직후** · ④-6(std_v3 재빌드) **직전** — 본문 주석 행이 있어야 기준별 필요 여부를 알고, 첨부 행이 계층3 에 반영돼야 한다.
+    최근 45일 필링만(늦게 올라오는 첨부는 14일 재시도). 비치명(수집 계속). PRIMARY 저장소가 아니면 쓰지 않고 건너뛴다.
+
+    ★이 함수는 `_run_standardize_batches` 안에서 불리며, 그 함수를 메인 ④ 와 `--standardize-only` 재개가 **둘 다** 부르므로
+      두 call site(런북 A3)가 한 곳으로 충족된다."""
+    if not corps:
+        return
+    try:
+        from datetime import date, timedelta
+        from collector.attached_report import sync_attached_notes
+        res = sync_attached_notes(corps, since=(date.today() - timedelta(days=45)).strftime("%Y%m%d"))
+        if res["blocked"]:
+            logger.warning(f"[collect] ④-3b 첨부 주석 건너뜀(쓰기 차단): {res['blocked']}")
+        elif res["triggered"] or res["errors"]:
+            logger.info(f"[collect] ④-3b 첨부 주석 — 후보 {res['candidates']:,} · 대상 {res['triggered']} · "
+                        f"수집 {res['fetched']} · 적재 {res['loaded_filings']}필링 {res['rows']:,}행 (실패 {res['errors']})")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"[collect] ④-3b 첨부 주석 실패(비치명적): {exc}")
 
 
 _UNIT_SELF_CONTRADICTION_LOG = (Path(__file__).resolve().parents[1] / "logs"

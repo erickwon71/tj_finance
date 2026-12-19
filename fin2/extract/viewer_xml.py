@@ -103,7 +103,7 @@ def select_sections(nodes) -> list[tuple[str, object]]:
     return out
 
 
-def build_document(sections: list[tuple[str, bytes]]) -> bytes:
+def build_document(sections: list[tuple[str, bytes]], fix_basis: bool = True) -> bytes:
     """[(toc title, section html bytes)] -> DART-style XML document bytes (utf-8)."""
     doc = etree.Element("DOCUMENT")
     body = etree.SubElement(doc, "BODY")
@@ -123,7 +123,8 @@ def build_document(sections: list[tuple[str, bytes]]) -> bytes:
             if c is not None:
                 s2.append(c)
                 c.tail = ch.tail
-    fix_basis_titles(doc)
+    if fix_basis:                      # a notes-only attachment document (R435) has no statement titles to repair
+        fix_basis_titles(doc)
     return etree.tostring(doc, encoding="utf-8", xml_declaration=True)
 
 

@@ -69,3 +69,7 @@
   `ALTER TABLE note_lines ADD COLUMN source_doc smallint;`
 - 텔레그램 결정 #15 는 같은 질문이며 채팅 답으로 대체한다(텔레그램 답이 와도 같은 결론).
 - 컬럼이 생기기 전에는 2단계(판정 규칙 + 테스트)까지만 진행한다. 3·4단계(수집·적재)는 컬럼 확인 후.
+
+## 8. 3단계 결과 (2026-12-19)
+- 구현: `collector/attached_report.py`, `scripts/collect_attached_reports.py`, `LegacyDartScraper.fetch_toc_page(dcm_no=)`, `build_document(fix_basis=False)`. 테스트 8건.
+- 시험 5필링(`--out-dir` 임시 폴더, raw_report 무변경): 8개 첨부 저장, 기존 주석 읽기가 전부 읽음(표본 120/120 원문 일치, 기준=첨부 제목). 실제 수집(raw_report 쓰기)은 **메인 저장소(PRIMARY)에서 실행**: `python scripts/collect_attached_reports.py --targets docs/qa/attached_note_fetch_targets_2026-12-19.csv`(약 184건, 필링당 DART 요청 4~6회).

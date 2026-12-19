@@ -126,7 +126,7 @@ class LegacyDartScraper:
         logger.debug(f"    [legacy] XBRL zip 없음/실패 (dcm_no={dcm_no})")
         return None, None
 
-    def fetch_toc_page(self, rcept_no: str) -> Optional[str]:
+    def fetch_toc_page(self, rcept_no: str, dcm_no: Optional[str] = None) -> Optional[str]:
         """`dsaf001/main.do` 원문 HTML(TOC 트리 포함) 텍스트 그대로 반환.
 
         `fin2/extract/html_viewer.py`(2026-09-07, Track C 잔여 93건 대상 HTML뷰어
@@ -135,7 +135,10 @@ class LegacyDartScraper:
         찾는다 — `_get_view_params()`(첫 viewDoc() 호출=표지만 반환)와는 다른
         용도라 이 얕은 래퍼를 별도로 둔다(기존 PDF 폴백 흐름은 그대로 무변경).
         """
-        resp = self._get(f"{DART_WEB_BASE}/dsaf001/main.do", {"rcpNo": rcept_no})
+        params = {"rcpNo": rcept_no}
+        if dcm_no:                       # an attachment (감사보고서·검토보고서): its own table of contents (R435)
+            params["dcmNo"] = dcm_no
+        resp = self._get(f"{DART_WEB_BASE}/dsaf001/main.do", params)
         return resp.text if resp is not None else None
 
     def fetch_viewer_section(

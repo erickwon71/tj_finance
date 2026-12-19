@@ -154,7 +154,7 @@ _MN54_BANNER_ROWS = True
 _MN56_SHARE_COUNT_LABEL = True
 _MN55_BRACKETED_MARKER = True
 from fin2.extract.note_scope import body_period_banner as _body_period_banner
-TOOL_VERSION = "mn57"
+TOOL_VERSION = "mn58"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN50_MOVEMENT_TABLE = True
 _MN53_QUALIFIED_MARKER = True          # mn53: a marker row may carry a parenthesised qualifier ('전기말(재작성된 금액):') when it prints no amount
@@ -184,6 +184,11 @@ _BARE_YEAR = re.compile(r"^(19|20)\d\d$")
 MIN_AMOUNT = 1000                 # |printed| below this is not compared (see mn2)
 _PER_SHARE = re.compile(r"주당")
 _WON_PER_SHARE_CELL = re.compile(r"\d\s*원\s*/\s*주\)?\s*$")   # mn57 (R433): a cell printing its own unit as 원/주
+# mn58 (R436 audit, HMM 20240320001402 table 872): a note-reference cell ('39번', '19번,34번') between the row label and the
+# amounts is no label. The source side read it as the innermost text cell, so the 주당 test saw '39번' instead of '기본주당손익',
+# the EPS row was not skipped like the DB side skips it, and its amounts were reported as missing cells.
+_MN58_NOTE_REF_CELL = True
+_NOTE_REF_CELL = re.compile(r"(?:주석\s*)?\d{1,3}\s*번?(?:\s*,\s*\d{1,3}\s*번?)*")
 
 MATCH_MIN = 0.5
 MAX_FINDINGS = 400
@@ -625,7 +630,8 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
                 # (the last text cell BEFORE the first amount: a trailing remark column is no label)
                 inner = []
                 for c in row:
-                    if c and mc.parse_amount(c) is None and not _WON_PER_SHARE_CELL.search(c):   # mn57: '446원/주' is an amount cell, no label
+                    if (c and mc.parse_amount(c) is None and not _WON_PER_SHARE_CELL.search(c)
+                            and not (_MN58_NOTE_REF_CELL and _NOTE_REF_CELL.fullmatch(c.strip()))):   # mn57: '446원/주' is an amount cell, no label
                         inner.append(c)
                     elif c and _read_source_cell(c) is not None:
                         break

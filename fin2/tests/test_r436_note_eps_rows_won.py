@@ -74,3 +74,21 @@ def test_switch_off_restores_old_scaling(tmp_path, monkeypatch):
     monkeypatch.setattr(u, "_R436_NOTE_EPS_ROWS", False)
     eps = [l.value_won for l in _rows(tmp_path) if l.label_raw.strip() == "기본주당손익" and l.col_index == 0]
     assert eps == [20556 * 1_000_000]
+
+
+def test_mn58_note_reference_cell_is_not_the_row_label(tmp_path):
+    """mn58: `기본주당손익 | 39번 | 20,556` - the note-reference cell must not hide the 주당 label from the source-side skip."""
+    import fin2.verification.machine_note as mn
+    body = ("<TR><TD>당기순이익</TD><TD>31번,39번</TD><TD>10,085,439</TD><TD>31,697</TD></TR>"
+            "<TR><TD>기본주당손익</TD><TD>39번</TD><TD>20,556</TD><TD>65,000</TD></TR>")
+    xml = ("<DOCUMENT><BODY><SECTION-1><TITLE>III. 재무에 관한 사항</TITLE><SECTION-2><TITLE>5. 재무제표 주석</TITLE>"
+           "<P>(단위 : 백만원)</P>"
+           f"<TABLE><THEAD><TR><TH>구분</TH><TH>관련주석</TH><TH>이전</TH><TH>수정</TH></TR></THEAD><TBODY>{body}</TBODY></TABLE>"
+           "</SECTION-2></SECTION-1></BODY></DOCUMENT>")
+    p = tmp_path / "p.xml"
+    p.write_text(xml, encoding="utf-8")
+    tables, _ = mn.load_source_tables(str(p))
+    amounts = {a[0] for t in tables for a in t.amounts}
+    assert 10085439 in amounts and 65000 not in amounts
+    assert mn._NOTE_REF_CELL.fullmatch("39번") and mn._NOTE_REF_CELL.fullmatch("19번,34번") and not mn._NOTE_REF_CELL.fullmatch("주1")
+    assert mn._NOTE_REF_CELL.fullmatch("주석28") and mn._NOTE_REF_CELL.fullmatch("주석 7, 8, 25") and not mn._NOTE_REF_CELL.fullmatch("주석")

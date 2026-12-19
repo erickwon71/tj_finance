@@ -93,9 +93,28 @@ _CAT_LEAD = re.compile(r"^당(?:기|분기|반기)손익|^당기말비용으로�
 _PRIOR_WORD_SEG = re.compile(r"^(?:전전?기|전분기|전반기|직전기)(?:말|초)?(?:\(.*\)|\*+\d*)?[:;]?$")
 
 
+# R437 (2026-12-19, batch 415 / 효성 20210311001090): DART prints the period of a sibling table as a bracketed caption
+# ('<전기>', '<전기말>', '[전기]', '(전기)'). The '>' that closes the bracket is also the path separator, so the first path
+# segment read '<전기' and no period word matched: 334,042 rows of 1,009 filings kept their prior-period columns. The
+# bracket characters around a segment are dropped before the period word is looked for.
+_R437_BRACKETED_PERIOD = True
+_SEG_BRACKETS = re.compile(r"^[<\[（(「『]+|[\]）)」』]+$")
+
+
 def period_rank(col_label: str | None):
     """0 = current, 1 = prior, None = no period word (first period word of the '>' path wins)."""
     segs = list(_segments(col_label))
+    if _R437_BRACKETED_PERIOD:
+        # only a bracketed PRIOR word is read: a '<당기>' caption can head a table that prints both periods ('당기 | 전기'),
+        # so it must not make the later '전기' column current (the first period word of the path decides)
+        unwrapped = []
+        for seg in segs:
+            t = _SEG_BRACKETS.sub("", seg)
+            if t and t != seg and _CUR_SEG.match(t):
+                continue
+            if t:
+                unwrapped.append(t)
+        segs = unwrapped
     for i, seg in enumerate(segs):
         if _R417C_ROLLOVER and _ROLLOVER_SEG.match(seg):
             return 0

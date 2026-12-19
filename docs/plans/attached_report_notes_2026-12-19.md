@@ -79,3 +79,8 @@
 - 저장 242파일 전수 검증(기존 주석 읽기): 오류 0, 0행 0, **주석 224,181행·비주석 행 0**, 표본 3,630셀 중 3,627 원문 일치(3개는 파일 3개에 1개씩).
 - 못 받은 이유(`attached_note_fetch_unmet_2026-12-19.csv`): ① 필요한 기준의 제목을 가진 첨부가 없음(예: 별도 검토보고서만 첨부, 연결 주석 필요) — 설계상 받지 않음(R6). ② `no_note_node`: 첨부의 목차 트리가 비어 있고 `report/viewer.do` 가 빈 응답(브라우저의 DART 화면도 비어 있음, 20140515001845) — 웹뷰로 받을 수 없는 첨부(다운로드 파일만 제공으로 추정). ③ 첨부 목록 자체가 비어 있음(본문은 첨부를 말하지만 DART에 감사·검토보고서 첨부 없음, 20140529000651).
 - 따라서 ②③ 은 이번 경로로 해결되지 않는다. ②는 `다운로드` 파일(HWP/PDF)로만 가능해 별도 결정 사항.
+
+## 10. 4단계 결과 (2026-12-19)
+- 코드: `store_note_lines(source_doc=)`·`prune_attachment_notes_covered_by_body`·`store_attachment_report_tables`, `collector/attached_report.load_attachment_notes`, `scripts/load_attached_notes.py`. 검증 읽기(`machine_note`, `scope_review`)는 `source_doc IS NULL` 만 본다. 테스트 5건(전체 3203).
+- 적재(184필링 대상 중 첨부를 받은 **162필링·첨부 242개**): `note_lines` 224,181행(연결 134,799 · 별도 89,382, 126·116필링), `report_tables` 주석 메타 17,018표, 본문 행 2,295 불변, 중복 키 0, 재실행 멱등(같은 224,181). 검증 코드는 코렌텍·예림당 본문 표 0개(첨부 행을 안 봄).
+- **남은 일**: ① `verification.compute_scope_hashes` DB 함수 갱신(사용자, `schema.sql` 재적용) — 안 하면 첨부 적재가 note 슬롯 해시를 한 번 바꿔 재검증 대기만 생길 뿐 이슈는 안 생긴다. ② 계층3 재빌드(D&A·일회성 등 `note_lines` 소비 구간)를 해당 기업에 대해 실행. ③ 5단계: 데일리 파이프라인 배선(`collect_new.py` 두 call site) + 신규 필링 자동 판정·수집·적재. ④ 첨부 `note_fx_amounts`(외화 금액) 미적재.

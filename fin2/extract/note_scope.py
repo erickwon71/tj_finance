@@ -67,7 +67,13 @@ _HEADER_WORD = r"(?:장부|금액|잔액|합계|누적|3개월|취득|공정|기
 # R411-h: the FVTPL / OCI-reclassification CATEGORY words ('당기손익_공정가치…', '당기손익 재분류 미대상', '당반기 손익으로 인식')
 # are no period word for 당기/당분기/당반기 alike
 _CAT = r"손익인식|손익으로|손익[-‐‑–—_]|손익공정|손익측정|손익재분류"
+_R438_NUMBERED_QUARTER = True       # R438: '당3분기'·'전3분기'·'전년동기' are period words
 _CUR_SEG = re.compile(r"^(?:당기(?!" + _CAT + r")|당분기(?!" + _CAT + r")|당반기(?!" + _CAT + r")|금기)(?:(?:말|초)|(?![가-힣])|(?=" + _HEADER_WORD + "))")
+# R438 (2026-12-20): a quarter NUMBER makes the word unambiguous, so whatever is glued after it is the column's own word
+# ('당3분기누적', '전1분기매출액', '전3분기말'): 전[1-4]분기 and 전년동기·전년동분기·전년동반기 are the prior period, 당[1-4]분기 the current one.
+# NOT read: '전동기' (electric motor / generator assets, '전동기및발전기등'), a bare '3분기' / '분기말'.
+_CUR_NUMQ_SEG = re.compile(r"^당[1-4]분기")
+_PRIOR_NUMQ_SEG = re.compile(r"^(?:전[1-4]분기|전년동(?:기|분기|반기))")
 # R411-b (2026-12-05): a prior-period word also counts when it is glued to the word that names what the
 # column holds ('전기누계', '전기순이익', '전기 반기', '전기중간기간') and for the one before the prior
 # period ('전전기', '전전기말'). Measured on the loaded notes: ~70k rows of those were left. NOT prior:
@@ -118,6 +124,11 @@ def period_rank(col_label: str | None):
     for i, seg in enumerate(segs):
         if _R417C_ROLLOVER and _ROLLOVER_SEG.match(seg):
             return 0
+        if _R438_NUMBERED_QUARTER:
+            if _CUR_NUMQ_SEG.match(seg):
+                return 0
+            if _PRIOR_NUMQ_SEG.match(seg):
+                return 1
         if _CUR_SEG.match(seg):
             # R411-i: a profit-or-loss CATEGORY lead ('당기손익>전기', '당기손익에 대한 영향>전기말') is no period; a later
             # segment that is exactly a prior-period word names the column. An exact period lead ('당분기말>합계>전기말',

@@ -287,6 +287,25 @@ _ROW_UNIT_NON_MONEY_RE = re.compile(
 _ROW_UNIT_WON_RE = re.compile(r"\(\s*단위\s*:?\s*원\s*\)\s*$")
 
 
+# R436: a note ROW whose label is an EPS label (`기본주당이익`, `희석주당손익(손실)`, `보통주 주당순이익` ...) is
+# printed in won per share even under a 천원/백만원 table declaration, so the table multiplier is not applied.
+# The whole last label segment has to be an EPS label (fullmatch): `지배기업주주당기순이익` (a total),
+# `주당 배당금`, `주당이익 산정을 위한 ...` are not.
+_R436_NOTE_EPS_ROWS = True
+_EPS_ROW_RE = re.compile(
+    r"[\d.\)\s]*(?:연결|별도)?\s*"
+    r"(?:(?:기본\s*및\s*희석|기본|희석|보통주|우선주)\s*)*"
+    r"주당\s*(?:(?:계속|중단)\s*(?:영업|사업))?\s*(?:순)?\s*(?:이익|손익|손실)"
+    r"\s*(?:\(\s*손실\s*\))?\s*(?:\(\s*(?:\*|주)\s*\d*\s*\))?\s*")
+
+
+def row_label_is_eps(label: str | None) -> bool:
+    """R436 — the last '>' segment of the row label is an EPS (주당이익) label, read in won per share."""
+    if not _R436_NOTE_EPS_ROWS or not label:
+        return False
+    return bool(_EPS_ROW_RE.fullmatch(label.split(">")[-1].strip()))
+
+
 def row_label_own_unit(label: str | None) -> str | None:
     """'non_money' | 'won' | None, from the last '>' segment of the row label."""
     if not _R302_ROW_OWN_UNIT or not label:

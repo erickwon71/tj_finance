@@ -2548,6 +2548,8 @@ def _emit_note_lines(
                     mult = None if is_unreadable or share_row else cu.multiplier(col_idx)
                     if own_unit == "won" and mult is not None:
                         mult = 1
+                    if mult is not None and _units.row_label_is_eps(row.account_name):
+                        mult = 1                                                   # R436
                     if tail_first is not None and mult is not None and tail_has_own_unit(raw):
                         mult = 1                                                   # R294-g
                     # 2026-12-06(사용자 결정): 소수 금액은 정확값을 value_exact 에 싣는다(R212).

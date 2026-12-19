@@ -1,0 +1,420 @@
+rcept_no,cause,detail
+20131113000448,marker_no_zone,
+20131114000110,opener_none,real_note_headings_after_statements=0
+20140512000771,kinds_ambiguous_real_notes,real_note_headings_after_statements=5 opener_with_0kinds=0 1kind=0 2kinds=10
+20140515000280,kinds_ambiguous_real_notes,real_note_headings_after_statements=4 opener_with_0kinds=0 1kind=0 2kinds=13
+20140515000458,kinds_ambiguous_real_notes,real_note_headings_after_statements=3 opener_with_0kinds=0 1kind=0 2kinds=20
+20140515000482,kinds_ambiguous_real_notes,real_note_headings_after_statements=1 opener_with_0kinds=0 1kind=0 2kinds=7
+20140515000620,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=0 2kinds=2
+20140515001262,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=5 2kinds=0
+20140515001410,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=0 2kinds=3
+20140515001425,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=3 1kind=0 2kinds=0
+20140515001495,has_rows,
+20140515001562,has_rows,
+20140515001582,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=1 2kinds=0
+20140515001699,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=2 1kind=0 2kinds=0
+20140515001895,not_legacy_path:no_XI_section,
+20140520000172,opener_none,real_note_headings_after_statements=0
+20140523000128,kinds_ambiguous_real_notes,real_note_headings_after_statements=4 opener_with_0kinds=0 1kind=0 2kinds=20
+20140529000521,opener_none,real_note_headings_after_statements=0
+20140530000561,marker_no_zone,
+20140530000602,has_rows,
+20140530001012,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=0 2kinds=4
+20140530001390,marker_no_zone,
+20140530001446,opener_none,real_note_headings_after_statements=0
+20140530001950,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=0 2kinds=2
+20140603000001,kinds_ambiguous_real_notes,real_note_headings_after_statements=1 opener_with_0kinds=0 1kind=0 2kinds=17
+20140623000084,marker_no_zone,
+20140630000292,has_rows,
+20140812000361,has_rows,
+20140813000134,marker_no_zone,
+20140814000009,opener_none,real_note_headings_after_statements=0
+20140814000281,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=0 2kinds=2
+20140814000378,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=6 2kinds=0
+20140814000633,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=2 1kind=0 2kinds=0
+20140814000695,has_rows,
+20140814000783,has_rows,
+20140814000790,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=1 1kind=0 2kinds=3
+20140814000816,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=1 2kinds=0
+20140814000909,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=3 2kinds=0
+20140814000912,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=1 2kinds=0
+20140814000942,has_rows,
+20140814000955,marker_no_zone,
+20140814000992,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=0 2kinds=3
+20140814001099,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=0 2kinds=1
+20140814001139,opener_none,real_note_headings_after_statements=0
+20140814001321,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=2 1kind=0 2kinds=0
+20140814001347,marker_no_zone,
+20140814001508,has_rows,
+20140814001520,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=0 2kinds=4
+20140826000270,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=0 2kinds=4
+20140827000264,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=2 2kinds=0
+20140827000308,has_rows,
+20140828000236,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=0 2kinds=3
+20140829000403,has_rows,
+20140829000431,has_rows,
+20140829000501,opener_none,real_note_headings_after_statements=0
+20140829001019,marker_no_zone,
+20140829001148,has_rows,
+20140829001176,has_rows,
+20140829001217,has_rows,
+20140829001223,has_rows,
+20140829001257,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=4 2kinds=0
+20140829001284,opener_none,real_note_headings_after_statements=0
+20140829001423,has_rows,
+20140829001452,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=1 1kind=0 2kinds=3
+20140829001734,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=0 2kinds=2
+20140829001871,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=1 1kind=0 2kinds=3
+20140829001914,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=1 2kinds=0
+20140829001968,opener_none,real_note_headings_after_statements=0
+20140829001998,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=3 2kinds=0
+20140829002156,not_legacy_path:no_XI_section,
+20140829002203,opener_none,real_note_headings_after_statements=0
+20140901000418,not_legacy_path:no_XI_section,
+20140903000191,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=0 2kinds=3
+20140929000249,marker_no_zone,
+20141112000039,kinds_ambiguous_real_notes,real_note_headings_after_statements=5 opener_with_0kinds=0 1kind=0 2kinds=10
+20141114000356,kinds_ambiguous_real_notes,real_note_headings_after_statements=5 opener_with_0kinds=0 1kind=0 2kinds=23
+20141114000377,kinds_ambiguous_real_notes,real_note_headings_after_statements=1 opener_with_0kinds=8 1kind=0 2kinds=0
+20141114000389,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=0 2kinds=2
+20141114000404,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=6 2kinds=0
+20141114000534,kinds_ambiguous_real_notes,real_note_headings_after_statements=2 opener_with_0kinds=4 1kind=0 2kinds=0
+20141114000775,has_rows,
+20141114000904,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=3 1kind=0 2kinds=0
+20141114000999,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=2 2kinds=0
+20141114001013,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=2 1kind=0 2kinds=0
+20141114001052,opener_none,real_note_headings_after_statements=0
+20141114001214,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=0 2kinds=3
+20141114001307,has_rows,
+20141114001397,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=2 2kinds=0
+20141114001435,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=0 2kinds=3
+20141114001436,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=2 2kinds=0
+20141114001665,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=0 2kinds=4
+20141117000244,not_legacy_path:no_XI_section,
+20141120000040,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=0 2kinds=2
+20141121000189,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=0 2kinds=3
+20141121000260,opener_none,real_note_headings_after_statements=0
+20141124000072,kinds_ambiguous_real_notes,real_note_headings_after_statements=4 opener_with_0kinds=0 1kind=0 2kinds=20
+20141127000344,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=0 2kinds=3
+20141128000231,opener_none,real_note_headings_after_statements=0
+20141128000988,marker_no_zone,
+20141128001096,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=4 2kinds=0
+20141128001560,opener_none,real_note_headings_after_statements=0
+20141201000467,marker_no_zone,
+20141201000768,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=0 2kinds=2
+20141201000950,kinds_ambiguous_real_notes,real_note_headings_after_statements=1 opener_with_0kinds=0 1kind=6 2kinds=0
+20141203000272,supplementary_only_notes_not_printed,real_note_headings_after_statements=0 opener_with_0kinds=0 1kind=0 2kinds=3
+20150109000344,not_legacy_path:no_XI_section,
+20150129000055,not_legacy_path:no_XI_section,
+20150130000463,not_legacy_path:no_XI_section,
+20150212000038,marker_no_zone,
+20150224000217,not_legacy_path:no_XI_section,
+20150225000051,not_legacy_path:no_XI_section,
+20150225000053,not_legacy_path:no_XI_section,
+20150226000480,not_legacy_path:no_XI_section,
+20150302000560,has_rows,
+20150302000904,kinds_ambiguous_real_notes,real_note_headings_after_statements=6 opener_with_0kinds=0 1kind=0 2kinds=12
+20150312000933,not_legacy_path:no_XI_section,
+20150312000946,not_legacy_path:no_XI_section,
+20150312000949,not_legacy_path:no_XI_section,
+20150323000569,not_legacy_path:no_XI_section,
+20150323000573,not_legacy_path:no_XI_section,
+20150327000866,not_legacy_path:no_XI_section,
+20150327001304,not_legacy_path:no_XI_section,
+20150330000037,not_legacy_path:no_XI_section,
+20150330000040,not_legacy_path:no_XI_section,
+20150330000105,not_legacy_path:no_XI_section,
+20150330000953,not_legacy_path:no_XI_section,
+20150330001125,not_legacy_path:no_XI_section,
+20150330001469,not_legacy_path:no_XI_section,
+20150331000095,not_legacy_path:no_XI_section,
+20150331000189,not_legacy_path:no_XI_section,
+20150331000192,not_legacy_path:no_XI_section,
+20150331000731,not_legacy_path:no_XI_section,
+20150331001158,not_legacy_path:no_XI_section,
+20150331001397,not_legacy_path:no_XI_section,
+20150331001475,not_legacy_path:no_XI_section,
+20150331001602,not_legacy_path:no_XI_section,
+20150331001970,not_legacy_path:no_XI_section,
+20150331002082,not_legacy_path:no_XI_section,
+20150331002326,not_legacy_path:no_XI_section,
+20150331002672,not_legacy_path:no_XI_section,
+20150331002729,not_legacy_path:no_XI_section,
+20150331002736,not_legacy_path:no_XI_section,
+20150331002848,not_legacy_path:no_XI_section,
+20150331002983,not_legacy_path:no_XI_section,
+20150331002994,not_legacy_path:no_XI_section,
+20150331003736,not_legacy_path:no_XI_section,
+20150331003817,not_legacy_path:no_XI_section,
+20150331003994,not_legacy_path:no_XI_section,
+20150331004202,not_legacy_path:no_XI_section,
+20150331004287,not_legacy_path:no_XI_section,
+20150331004578,not_legacy_path:no_XI_section,
+20150402001191,not_legacy_path:no_XI_section,
+20150415000389,not_legacy_path:no_XI_section,
+20150514000303,not_legacy_path:no_XI_section,
+20150515000311,not_legacy_path:no_XI_section,
+20150515000332,not_legacy_path:no_XI_section,
+20150515000348,not_legacy_path:no_XI_section,
+20150515000651,not_legacy_path:no_XI_section,
+20150515000753,not_legacy_path:no_XI_section,
+20150515000766,not_legacy_path:no_XI_section,
+20150515000875,not_legacy_path:no_XI_section,
+20150515001458,not_legacy_path:no_XI_section,
+20150515001614,not_legacy_path:no_XI_section,
+20150515002039,not_legacy_path:no_XI_section,
+20150515002411,not_legacy_path,R416 preconditions (section notes found / no body ids / fiscal year)
+20150515002510,not_legacy_path:no_XI_section,
+20150515002718,not_legacy_path:no_XI_section,
+20150515002869,not_legacy_path:no_XI_section,
+20150519000019,not_legacy_path:no_XI_section,
+20150520000313,not_legacy_path:no_XI_section,
+20150522000530,not_legacy_path:no_XI_section,
+20150527000354,not_legacy_path:no_XI_section,
+20150604000282,not_legacy_path:no_XI_section,
+20150605000363,not_legacy_path:no_XI_section,
+20150625000051,not_legacy_path:no_XI_section,
+20150630000292,not_legacy_path:no_XI_section,
+20150812000019,not_legacy_path:no_XI_section,
+20150813000029,not_legacy_path:no_XI_section,
+20150813000125,not_legacy_path:no_XI_section,
+20150813000546,not_legacy_path:no_XI_section,
+20150813000612,not_legacy_path:no_XI_section,
+20150813000618,not_legacy_path:no_XI_section,
+20150813000726,not_legacy_path:no_XI_section,
+20150813000841,not_legacy_path:no_XI_section,
+20150817000057,not_legacy_path:no_XI_section,
+20150817000215,not_legacy_path:no_XI_section,
+20150817000403,not_legacy_path:no_XI_section,
+20150817000697,not_legacy_path:no_XI_section,
+20150817000824,not_legacy_path:no_XI_section,
+20150817000889,not_legacy_path:no_XI_section,
+20150817000890,not_legacy_path:no_XI_section,
+20150817000951,not_legacy_path:no_XI_section,
+20150817001077,not_legacy_path:no_XI_section,
+20150817001785,not_legacy_path:no_XI_section,
+20150818000078,not_legacy_path:no_XI_section,
+20150901000233,not_legacy_path:no_XI_section,
+20150930000130,not_legacy_path:no_XI_section,
+20151111000364,not_legacy_path:no_XI_section,
+20151113000291,not_legacy_path:no_XI_section,
+20151113001174,not_legacy_path,R416 preconditions (section notes found / no body ids / fiscal year)
+20151113001200,not_legacy_path:no_XI_section,
+20151124000051,not_legacy_path:no_XI_section,
+20160329000314,not_legacy_path:no_XI_section,
+20160329000736,not_legacy_path:no_XI_section,
+20160330000057,not_legacy_path:no_XI_section,
+20160330000496,not_legacy_path:no_XI_section,
+20160330001259,not_legacy_path:no_XI_section,
+20160330001846,not_legacy_path:no_XI_section,
+20160330002098,not_legacy_path:no_XI_section,
+20160330002428,not_legacy_path:no_XI_section,
+20160330002440,not_legacy_path:no_XI_section,
+20160330003188,not_legacy_path:no_XI_section,
+20160330003454,not_legacy_path:no_XI_section,
+20160330004124,not_legacy_path:no_XI_section,
+20160330004273,not_legacy_path:no_XI_section,
+20160331001170,not_legacy_path:no_XI_section,
+20160411001979,not_legacy_path:no_XI_section,
+20160419000340,not_legacy_path:no_XI_section,
+20160504000244,not_legacy_path:no_XI_section,
+20160513002006,not_legacy_path:no_XI_section,
+20160513002017,not_legacy_path:no_XI_section,
+20160513003708,not_legacy_path:no_XI_section,
+20160513004391,not_legacy_path,R416 preconditions (section notes found / no body ids / fiscal year)
+20160516003013,not_legacy_path:no_XI_section,
+20160810000087,not_legacy_path:no_XI_section,
+20160816000186,not_legacy_path:no_XI_section,
+20160816000231,not_legacy_path:no_XI_section,
+20160816000283,not_legacy_path:no_XI_section,
+20160816000888,not_legacy_path:no_XI_section,
+20160816001125,not_legacy_path:no_XI_section,
+20160816001339,not_legacy_path:no_XI_section,
+20161005000091,not_legacy_path:no_XI_section,
+20161114002049,not_legacy_path:no_XI_section,
+20161114002628,not_legacy_path:no_XI_section,
+20170112000185,not_legacy_path:no_XI_section,
+20170207000220,not_legacy_path:no_XI_section,
+20170207000223,not_legacy_path:no_XI_section,
+20170209000398,not_legacy_path:no_XI_section,
+20170209000401,not_legacy_path:no_XI_section,
+20170328000160,not_legacy_path:no_XI_section,
+20170330001528,not_legacy_path:no_XI_section,
+20170330001718,not_legacy_path:no_XI_section,
+20170331000028,not_legacy_path:no_XI_section,
+20170331000244,not_legacy_path:no_XI_section,
+20170331000401,not_legacy_path:no_XI_section,
+20170331002196,not_legacy_path:no_XI_section,
+20170331003133,not_legacy_path:no_XI_section,
+20170331003327,not_legacy_path:no_XI_section,
+20170331004445,not_legacy_path:no_XI_section,
+20170411000156,not_legacy_path:no_XI_section,
+20170421000455,not_legacy_path:no_XI_section,
+20170426000359,not_legacy_path:no_XI_section,
+20170502001718,not_legacy_path:no_XI_section,
+20170512003756,not_legacy_path:no_XI_section,
+20170512004892,not_legacy_path,R416 preconditions (section notes found / no body ids / fiscal year)
+20170512005252,not_legacy_path:no_XI_section,
+20170512005275,not_legacy_path:no_XI_section,
+20170512005294,not_legacy_path:no_XI_section,
+20170515003423,not_legacy_path:no_XI_section,
+20170515004440,not_legacy_path:no_XI_section,
+20170522000228,not_legacy_path:no_XI_section,
+20170522000230,not_legacy_path:no_XI_section,
+20170612000299,not_legacy_path:no_XI_section,
+20170629000365,not_legacy_path:no_XI_section,
+20170811000456,not_legacy_path:no_XI_section,
+20170814000894,not_legacy_path:no_XI_section,
+20170814001385,not_legacy_path:no_XI_section,
+20170829000120,not_legacy_path:no_XI_section,
+20170830000031,not_legacy_path:no_XI_section,
+20171013000752,not_legacy_path:no_XI_section,
+20171113000519,not_legacy_path,R416 preconditions (section notes found / no body ids / fiscal year)
+20171114000397,not_legacy_path,R416 preconditions (section notes found / no body ids / fiscal year)
+20171114002065,not_legacy_path:no_XI_section,
+20171117000309,not_legacy_path:no_XI_section,
+20180329000360,not_legacy_path:no_XI_section,
+20180330003618,not_legacy_path:no_XI_section,
+20180330003891,not_legacy_path:no_XI_section,
+20180402000209,not_legacy_path:no_XI_section,
+20180402001895,not_legacy_path:no_XI_section,
+20180402003226,not_legacy_path:no_XI_section,
+20180402005029,not_legacy_path:no_XI_section,
+20180402005316,not_legacy_path:no_XI_section,
+20180403000435,not_legacy_path:no_XI_section,
+20180403000654,not_legacy_path:no_XI_section,
+20180403001963,not_legacy_path:no_XI_section,
+20180416000410,not_legacy_path:no_XI_section,
+20180511002329,not_legacy_path:no_XI_section,
+20180514004520,not_legacy_path:no_XI_section,
+20180515000191,not_legacy_path,R416 preconditions (section notes found / no body ids / fiscal year)
+20180515001161,not_legacy_path:no_XI_section,
+20180515001992,not_legacy_path:no_XI_section,
+20180515002258,not_legacy_path:no_XI_section,
+20180516000119,not_legacy_path:no_XI_section,
+20180612000358,not_legacy_path:no_XI_section,
+20180814001605,not_legacy_path:no_XI_section,
+20180817000092,not_legacy_path:no_XI_section,
+20180817000311,not_legacy_path:no_XI_section,
+20180817000314,not_legacy_path:no_XI_section,
+20180817000315,not_legacy_path:no_XI_section,
+20180829000116,not_legacy_path:no_XI_section,
+20180906000287,not_legacy_path:no_XI_section,
+20180913000489,not_legacy_path:no_XI_section,
+20180913000492,not_legacy_path:no_XI_section,
+20181016000110,not_legacy_path:no_XI_section,
+20181114000694,not_legacy_path:no_XI_section,
+20181115000240,not_legacy_path:no_XI_section,
+20181129000648,not_legacy_path:no_XI_section,
+20190225000609,not_legacy_path:no_XI_section,
+20190225000912,not_legacy_path:no_XI_section,
+20190329002280,not_legacy_path,R416 preconditions (section notes found / no body ids / fiscal year)
+20190401001961,not_legacy_path:no_XI_section,
+20190401004098,not_legacy_path:no_XI_section,
+20190403000131,not_legacy_path:no_XI_section,
+20190408000557,not_legacy_path:no_XI_section,
+20190408002747,not_legacy_path:no_XI_section,
+20190417000542,not_legacy_path:no_XI_section,
+20190417000544,not_legacy_path:no_XI_section,
+20190417000547,not_legacy_path:no_XI_section,
+20190515000210,not_legacy_path:no_XI_section,
+20190515001895,not_legacy_path,R416 preconditions (section notes found / no body ids / fiscal year)
+20190516000043,not_legacy_path:no_XI_section,
+20190626000490,not_legacy_path:no_XI_section,
+20190627000267,not_legacy_path:no_XI_section,
+20191114002682,not_legacy_path:no_XI_section,
+20191206000518,not_legacy_path:no_XI_section,
+20191219000414,not_legacy_path:no_XI_section,
+20200311000388,not_legacy_path:no_XI_section,
+20200317000866,not_legacy_path:no_XI_section,
+20200330003547,not_legacy_path:no_XI_section,
+20200330003625,not_legacy_path:no_XI_section,
+20200330004405,not_legacy_path:no_XI_section,
+20200331001861,not_legacy_path:no_XI_section,
+20200401000539,not_legacy_path:no_XI_section,
+20200406002263,not_legacy_path:no_XI_section,
+20200515001672,not_legacy_path,R416 preconditions (section notes found / no body ids / fiscal year)
+20200515002645,not_legacy_path:no_XI_section,
+20200520000277,not_legacy_path:no_XI_section,
+20200618000271,not_legacy_path:no_XI_section,
+20200710000556,not_legacy_path:no_XI_section,
+20200814000038,not_legacy_path:no_XI_section,
+20200814000474,not_legacy_path:no_XI_section,
+20200814001461,not_legacy_path:no_XI_section,
+20200925000573,not_legacy_path:no_XI_section,
+20200925000585,not_legacy_path:no_XI_section,
+20200925000596,not_legacy_path:no_XI_section,
+20201007000364,not_legacy_path:no_XI_section,
+20201110000316,not_legacy_path:no_XI_section,
+20201116001598,not_legacy_path,R416 preconditions (section notes found / no body ids / fiscal year)
+20210318001112,not_legacy_path:no_XI_section,
+20210319000824,not_legacy_path:no_XI_section,
+20210319000833,not_legacy_path:no_XI_section,
+20210319000840,not_legacy_path:no_XI_section,
+20210319000845,not_legacy_path:no_XI_section,
+20210319000849,not_legacy_path:no_XI_section,
+20210322000867,not_legacy_path:no_XI_section,
+20210517001173,not_legacy_path,R416 preconditions (section notes found / no body ids / fiscal year)
+20210526000117,not_legacy_path:no_XI_section,
+20210825000314,not_legacy_path:no_XI_section,
+20220225000997,not_legacy_path:no_XI_section,
+20220318001064,not_legacy_path:no_XI_section,
+20220321001373,not_legacy_path:no_XI_section,
+20220322000617,not_legacy_path:no_XI_section,
+20220322000813,not_legacy_path:no_XI_section,
+20220324000802,not_legacy_path:no_XI_section,
+20220328000684,not_legacy_path:no_XI_section,
+20220329000756,not_legacy_path:no_XI_section,
+20220412001458,not_legacy_path:no_XI_section,
+20220516002439,not_legacy_path:no_XI_section,
+20220816000610,not_legacy_path:no_XI_section,
+20230309000248,not_legacy_path:no_XI_section,
+20230316000626,not_legacy_path:no_XI_section,
+20230321001534,not_legacy_path:no_XI_section,
+20230323000683,not_legacy_path:no_XI_section,
+20230324000988,not_legacy_path:no_XI_section,
+20230329000243,not_legacy_path:no_XI_section,
+20230512000650,not_legacy_path:no_XI_section,
+20230515002727,not_legacy_path:no_XI_section,
+20230523000194,not_legacy_path:no_XI_section,
+20230809000665,not_legacy_path:no_XI_section,
+20231114001700,not_legacy_path:no_XI_section,
+20240223003084,not_legacy_path:no_XI_section,
+20240321000051,not_legacy_path:no_XI_section,
+20240321001241,not_legacy_path:no_XI_section,
+20240325000794,not_legacy_path:no_XI_section,
+20240403001366,not_legacy_path:no_XI_section,
+20240411001085,not_legacy_path:no_XI_section,
+20240514000634,not_legacy_path:no_XI_section,
+20240516001212,not_legacy_path:no_XI_section,
+20240516001477,not_legacy_path:no_XI_section,
+20240813001559,not_legacy_path:no_XI_section,
+20240912000345,not_legacy_path:no_XI_section,
+20241114000126,not_legacy_path:no_XI_section,
+20250115000346,not_legacy_path:no_XI_section,
+20250313001331,not_legacy_path:no_XI_section,
+20250318000748,not_legacy_path:no_XI_section,
+20250324000700,not_legacy_path:no_XI_section,
+20250325000049,not_legacy_path:no_XI_section,
+20250814004434,not_legacy_path:no_XI_section,
+20260122000363,not_legacy_path:no_XI_section,
+20260122000386,not_legacy_path:no_XI_section,
+20260316000300,not_legacy_path:no_XI_section,
+20260316001151,not_legacy_path:no_XI_section,
+20260318001500,not_legacy_path:no_XI_section,
+20260319000704,not_legacy_path:no_XI_section,
+20260319001084,not_legacy_path:no_XI_section,
+20260320000348,not_legacy_path:no_XI_section,
+20260320000740,not_legacy_path:no_XI_section,
+20260320001351,not_legacy_path:no_XI_section,
+20260323001094,not_legacy_path:no_XI_section,
+20260325000430,not_legacy_path:no_XI_section,
+20260327000199,not_legacy_path:no_XI_section,
+20260430000135,not_legacy_path:no_XI_section,
+20260506000528,not_legacy_path:no_XI_section,
+20260506000539,not_legacy_path:no_XI_section,
+20260508000660,not_legacy_path:no_XI_section,
+20260814003049,not_legacy_path,R416 preconditions (section notes found / no body ids / fiscal year)
+20260827000431,not_legacy_path:no_XI_section,
+20261116001773,not_legacy_path:no_XI_section,
+20261211000633,not_legacy_path:no_XI_section,

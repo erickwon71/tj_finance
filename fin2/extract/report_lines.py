@@ -3249,22 +3249,28 @@ _FX_INSERT_COLS = ("rcept_no", "corp_code", "report_fiscal_year", "report_fiscal
                    "declared_scale", "evidence", "printed")
 
 
-def store_note_fx_amounts(session, rcept_no: str, fx_rows) -> int:
+def store_note_fx_amounts(session, rcept_no: str, fx_rows, source_doc: int | None = None) -> int:
     """R370 - delete-then-insert the foreign amounts of one filing (child of note_lines, keyed by
     the cell position). `fx_rows=None` means the caller did not read them (a plain list, or the
     XBRL-instance path whose notes come from another reader): the filing's rows stay as they are.
-    An empty list means 'read, none found' and clears them."""
+    An empty list means 'read, none found' and clears them.
+
+    R435: `source_doc=None` replaces the BODY rows only (table_seq below ATT_TABLE_SEQ_BASE); `source_doc=N` replaces the rows of
+    attachment N (table_seq shifted like its note_lines rows), so a body reload keeps them."""
     from sqlalchemy import text as _text
 
     if fx_rows is None:
         return 0
-    session.execute(_text("DELETE FROM note_fx_amounts WHERE rcept_no = :r"), {"r": rcept_no})
+    lo = 0 if source_doc is None else source_doc * ATT_TABLE_SEQ_BASE
+    hi = ATT_TABLE_SEQ_BASE if source_doc is None else (source_doc + 1) * ATT_TABLE_SEQ_BASE
+    session.execute(_text("DELETE FROM note_fx_amounts WHERE rcept_no = :r AND table_seq >= :lo AND table_seq < :hi"),
+                    {"r": rcept_no, "lo": lo, "hi": hi})
     if not fx_rows:
         return 0
     rows = [{"rcept_no": rcept_no, "corp_code": f.corp_code,
              "report_fiscal_year": f.report_fiscal_year,
              "report_fiscal_period": f.report_fiscal_period, "basis": f.basis,
-             "table_seq": f.table_seq, "row_order": f.row_order, "col_index": f.col_index,
+             "table_seq": f.table_seq if source_doc is None else att_table_seq(source_doc, f.table_seq), "row_order": f.row_order, "col_index": f.col_index,
              "seq": f.fx.seq, "currency": f.fx.currency, "amount_printed": f.fx.amount_printed,
              "declared_scale": f.fx.declared_scale, "evidence": f.fx.evidence,
              "printed": f.fx.printed} for f in fx_rows]
@@ -3298,6 +3304,7 @@ def store_note_lines(session, rcept_no: str, lines: list[ReportLineRow], source_
     if source_doc is not None:
         session.execute(_text("DELETE FROM note_lines WHERE rcept_no = :r AND source_doc = :d"),
                         {"r": rcept_no, "d": source_doc})
+        store_note_fx_amounts(session, rcept_no, getattr(lines, "note_fx", None), source_doc=source_doc)
         if not notes:
             return 0
         rows = [{**{k: v for k, v in l.as_row().items() if k not in _NOTE_TABLE_LEVEL_COLS},
@@ -3325,6 +3332,8 @@ def prune_attachment_notes_covered_by_body(session, rcept_no: str) -> int:
     from sqlalchemy import text as _text
 
     body_bases = """(SELECT basis FROM note_lines WHERE rcept_no = :r AND source_doc IS NULL AND basis IS NOT NULL)"""
+    session.execute(_text(f"DELETE FROM note_fx_amounts WHERE rcept_no = :r AND table_seq >= :base AND basis IN {body_bases}"),
+                    {"r": rcept_no, "base": ATT_TABLE_SEQ_BASE})
     res = session.execute(_text(f"DELETE FROM note_lines WHERE rcept_no = :r AND source_doc IS NOT NULL AND basis IN {body_bases}"),
                           {"r": rcept_no})
     session.execute(_text(f"DELETE FROM report_tables WHERE rcept_no = :r AND statement = 'note' AND table_seq >= :base "

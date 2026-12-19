@@ -3185,6 +3185,8 @@ def store_report_tables(session, rcept_no: str, lines: list[ReportLineRow],
         where.append(ReportTable.statement != "note")
     elif scope == "note":
         where.append(ReportTable.statement == "note")
+    if scope != "body":
+        where.append(ReportTable.table_seq < ATT_TABLE_SEQ_BASE)       # R435: the notes of an attached report keep their meta
     session.execute(delete(ReportTable).where(*where))
     _prior_rows = prior_row_block_keys(lines)                                              # R411-c
     stored = [l for l in lines
@@ -3272,15 +3274,39 @@ def store_note_fx_amounts(session, rcept_no: str, fx_rows) -> int:
     return len(rows)
 
 
-def store_note_lines(session, rcept_no: str, lines: list[ReportLineRow]) -> int:
+# R435: the notes of an attached audit/review report are stored with the body filing's rcept_no and `note_lines.source_doc` =
+# the attachment number (NULL = the body document). Their table_seq is shifted by source_doc * ATT_TABLE_SEQ_BASE so that
+# (rcept_no, basis, table_seq) stays unique (body note tables stay below 2,400) and the table meta in report_tables does not clash.
+ATT_TABLE_SEQ_BASE = 4000
+
+
+def att_table_seq(source_doc: int, table_seq: int | None) -> int | None:
+    return None if table_seq is None else source_doc * ATT_TABLE_SEQ_BASE + table_seq
+
+
+def store_note_lines(session, rcept_no: str, lines: list[ReportLineRow], source_doc: int | None = None) -> int:
     """statement='note' 행을 note_lines 로 delete-then-insert(rcept 단위, 재현성).
-    본문과 동일 원칙 — 값판단 없음. mixed lines 를 넘겨도 note 만 걸러 적재한다."""
+    본문과 동일 원칙 — 값판단 없음. mixed lines 를 넘겨도 note 만 걸러 적재한다.
+
+    R435: `source_doc=None` = 본문 문서. 본문 재적재는 **본문 행만** 지운다(첨부 행 보존). 본문이 어떤 기준의 주석을 이제 직접
+    싣게 되면 그 기준의 첨부 행은 지운다(같은 주석이 두 번 실리지 않게). `source_doc=N` = 첨부 N 의 주석(그 첨부의 행만 교체)."""
     from sqlalchemy import text as _text
 
     _prior_rows = prior_row_block_keys(lines)                                           # R411-c
     notes = [l for l in lines if l.statement == "note" and not note_line_excluded(l)
              and (l.basis, l.table_seq, l.row_order) not in _prior_rows]   # R411
-    session.execute(_text("DELETE FROM note_lines WHERE rcept_no = :r"), {"r": rcept_no})
+    if source_doc is not None:
+        session.execute(_text("DELETE FROM note_lines WHERE rcept_no = :r AND source_doc = :d"),
+                        {"r": rcept_no, "d": source_doc})
+        if not notes:
+            return 0
+        rows = [{**{k: v for k, v in l.as_row().items() if k not in _NOTE_TABLE_LEVEL_COLS},
+                 "table_seq": att_table_seq(source_doc, l.table_seq), "source_doc": source_doc} for l in notes]
+        cols = ", ".join(_NOTE_INSERT_COLS + ["source_doc"])
+        ph = ", ".join(f":{c}" for c in _NOTE_INSERT_COLS + ["source_doc"])
+        session.execute(_text(f"INSERT INTO note_lines ({cols}) VALUES ({ph})"), rows)
+        return len(rows)
+    session.execute(_text("DELETE FROM note_lines WHERE rcept_no = :r AND source_doc IS NULL"), {"r": rcept_no})
     store_note_fx_amounts(session, rcept_no, getattr(lines, "note_fx", None))
     if not notes:
         return 0
@@ -3290,4 +3316,32 @@ def store_note_lines(session, rcept_no: str, lines: list[ReportLineRow]) -> int:
     cols = ", ".join(_NOTE_INSERT_COLS)
     ph = ", ".join(f":{c}" for c in _NOTE_INSERT_COLS)
     session.execute(_text(f"INSERT INTO note_lines ({cols}) VALUES ({ph})"), rows)
+    prune_attachment_notes_covered_by_body(session, rcept_no)
     return len(rows)
+
+
+def prune_attachment_notes_covered_by_body(session, rcept_no: str) -> int:
+    """Delete the attachment note rows (and their table meta) of every basis the body document now carries itself."""
+    from sqlalchemy import text as _text
+
+    body_bases = """(SELECT basis FROM note_lines WHERE rcept_no = :r AND source_doc IS NULL AND basis IS NOT NULL)"""
+    res = session.execute(_text(f"DELETE FROM note_lines WHERE rcept_no = :r AND source_doc IS NOT NULL AND basis IN {body_bases}"),
+                          {"r": rcept_no})
+    session.execute(_text(f"DELETE FROM report_tables WHERE rcept_no = :r AND statement = 'note' AND table_seq >= :base "
+                          f"AND basis IN {body_bases}"), {"r": rcept_no, "base": ATT_TABLE_SEQ_BASE})
+    return res.rowcount
+
+
+def store_attachment_report_tables(session, rcept_no: str, lines: list[ReportLineRow], source_doc: int) -> int:
+    """R435: the table meta (note titles) of an attachment's notes, table_seq shifted like its note_lines rows."""
+    from dataclasses import replace
+    from sqlalchemy import delete
+    from collector.models import ReportTable
+
+    lo, hi = source_doc * ATT_TABLE_SEQ_BASE, (source_doc + 1) * ATT_TABLE_SEQ_BASE
+    session.execute(delete(ReportTable).where(ReportTable.rcept_no == rcept_no, ReportTable.statement == "note",
+                                              ReportTable.table_seq >= lo, ReportTable.table_seq < hi))
+    _prior_rows = prior_row_block_keys(lines)
+    stored = [replace(l, table_seq=att_table_seq(source_doc, l.table_seq)) for l in lines
+              if l.statement == "note" and not note_line_excluded(l) and (l.basis, l.table_seq, l.row_order) not in _prior_rows]
+    return _insert_report_tables(session, rcept_no, stored) if stored else 0

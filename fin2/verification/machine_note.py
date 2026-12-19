@@ -706,7 +706,7 @@ def load_db_tables(conn, rcept: str) -> list[DbTable]:
     return tables_from_rows(conn.execute(text("""
             SELECT basis, table_seq, row_order, label_raw, col_index, col_label, value_won,
                    adecimal, value_raw
-            FROM note_lines WHERE rcept_no = :r
+            FROM note_lines WHERE rcept_no = :r AND source_doc IS NULL   -- R435: attachment rows are not in the body source
             ORDER BY basis, table_seq, row_order, col_index"""), {"r": rcept}))
 
 

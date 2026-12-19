@@ -98,3 +98,40 @@ def fetch_attachment_notes(scraper, rcept_no: str, folder: Path, wanted_bases: s
     if write:
         (folder / f"{rcept_no}.att.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
     return manifest
+
+
+def load_attachment_notes(session, rcept_no: str, folder: Path) -> dict:
+    """Load the saved attachment notes of one filing into note_lines / report_tables (R435 step 4).
+
+    `source_doc` = the attachment number; the rows carry the BODY filing's rcept_no. An attachment whose basis the body
+    document already carries itself is not loaded (and its old rows are removed): the same note never sits twice. Printed
+    values only (R0-2), no layer-3 correction here. Returns {"loaded": {idx: rows}, "skipped": {idx: reason}}."""
+    from sqlalchemy import text
+    from fin2.extract.report_lines import extract_report_lines, store_attachment_report_tables, store_note_lines
+
+    out: dict = {"loaded": {}, "skipped": {}}
+    mf = folder / f"{rcept_no}.att.json"
+    if not mf.exists():
+        return out
+    meta = session.execute(text("SELECT corp_code, fiscal_year, fiscal_period FROM filings WHERE rcept_no = :r"),
+                           {"r": rcept_no}).first()
+    if meta is None:
+        return out
+    body_bases = {r[0] for r in session.execute(text(
+        "SELECT DISTINCT basis FROM note_lines WHERE rcept_no = :r AND source_doc IS NULL"), {"r": rcept_no})}
+    for a in json.loads(mf.read_text(encoding="utf-8"))["attachments"]:
+        if a["status"] != "saved":
+            continue
+        idx, path = int(a["idx"]), folder / f"{rcept_no}.att{a['idx']}.xml"
+        if a["basis"] in body_bases:
+            store_note_lines(session, rcept_no, [], source_doc=idx)
+            out["skipped"][idx] = "body_has_basis"
+            continue
+        if not path.exists():
+            out["skipped"][idx] = "file_missing"
+            continue
+        lines = extract_report_lines(str(path), rcept_no=rcept_no, corp_code=meta[0], report_fiscal_year=meta[1],
+                                     report_fiscal_period=meta[2], include_notes=True)
+        out["loaded"][idx] = store_note_lines(session, rcept_no, lines, source_doc=idx)
+        store_attachment_report_tables(session, rcept_no, lines, idx)
+    return out

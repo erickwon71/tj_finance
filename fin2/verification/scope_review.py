@@ -236,7 +236,7 @@ def note_tables(rcept: str) -> list[dict]:
             SELECT table_seq, basis, count(*) AS n,
                    count(*) FILTER (WHERE value_won IS NOT NULL OR value_raw IS NOT NULL) AS n_val,
                    min(header_hint) AS header
-            FROM note_lines WHERE rcept_no = :r AND table_seq IS NOT NULL
+            FROM note_lines WHERE rcept_no = :r AND table_seq IS NOT NULL AND source_doc IS NULL
             GROUP BY table_seq, basis
             HAVING count(*) FILTER (WHERE value_won IS NOT NULL OR value_raw IS NOT NULL) >= 3
             ORDER BY table_seq, basis"""), {"r": rcept}).mappings()]
@@ -281,7 +281,7 @@ def render_note_table(rcept: str, t: dict) -> str:
     with engine.connect() as conn:
         rows = conn.execute(text("""
             SELECT row_order, col_index, label_raw, col_label, value_raw, value_won, header_hint
-            FROM note_lines WHERE rcept_no = :r AND table_seq = :t AND basis IS NOT DISTINCT FROM :b
+            FROM note_lines WHERE rcept_no = :r AND table_seq = :t AND basis IS NOT DISTINCT FROM :b AND source_doc IS NULL
             ORDER BY row_order, col_index"""), {"r": rcept, "t": t["table_seq"], "b": t["basis"]}).fetchall()
     out = [f"  ▸ 주석 표 table_seq={t['table_seq']} basis={t['basis']}  DB행 {len(rows)}"
            + (f"  머리글힌트: {_cut(t['header'], 80)}" if t.get("header") else "")]

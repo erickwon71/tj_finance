@@ -54,12 +54,27 @@ _STATEMENT_TITLE_TABLE = re.compile(
     r"^(?:연결\s*)?(?:재무상태표|(?:포괄)?손익계산서|자본변동표|현금흐름표|이익잉여금처분계산서|결손금처리계산서)\s*제\s*\d+\s*기")
 
 
-def _is_note_marker(text: str) -> bool:
+# R434-b: a note zone marker printed with a bullet symbol or enumerator and without '에 대한': '▣연결재무제표 주석'
+# (에이스테크 20140530000327), '가. 연결재무제표의 대한 주석', 'Ⅰ. 연결재무제표에 관한 주석', '◆ 별도재무제표 주석',
+# '1. 당반기 연결재무제표 주석', '2. 별도재무제표 등의 대한 주석': optional enumerators/symbols, optional period word,
+# 연결/별도/개별 + 재무제표, a linking word, 주석 - nothing else on the line. A line naming BOTH bases ('연결재무제표 및
+# 별도재무제표의 주석') and a bare '주석' stay no marker (R6).
+_R434B_SYMBOL_MARKER = True
+_SYMBOL_MARKER_RE = re.compile(
+    r"(?:(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩⅪⅫ]+\.|\d+[.)]|\([0-9가-하]\)|[가-하][.)]|[▣■□◆◇●○◎▶▷※★☆])\s*)*"
+    r"(?:당반기|당분기|당기|당)?(?:연결|별도|개별)?재무제표(?:등)?(?:에대한|의대한|에관한|의)?주석(?:사항)?(?:등)?(?:-계속)?")
+
+
+def _is_note_marker(text: str, symbol: bool = True) -> bool:
     text = text.replace("[", "").replace("]", "")           # '2-2. [재무제표]에 대한 주석'
     if is_legacy_note_marker(text):
         return True
     compact = re.sub(r"\s+", "", text)
-    return len(compact) <= _MARKER_MAX_LEN and _ABOUT_MARKER_RE.fullmatch(compact) is not None
+    if len(compact) <= _MARKER_MAX_LEN and _ABOUT_MARKER_RE.fullmatch(compact) is not None:
+        return True
+    # R434-b: '▣연결재무제표 주석' / '▣별도재무제표 주석' (a bullet symbol, no '에 대한') is the printed zone marker too
+    return (symbol and _R434B_SYMBOL_MARKER and len(compact) <= _MARKER_MAX_LEN and _SYMBOL_MARKER_RE.fullmatch(compact) is not None
+            and not re.search(r"연결.*별도|별도.*연결", compact))
 
 
 def _marker_kind(text: str) -> Optional[str]:
@@ -78,10 +93,10 @@ def _marker_kind(text: str) -> Optional[str]:
     return None
 
 
-def _has_note_marker(elements) -> bool:
+def _has_note_marker(elements, symbol: bool = True) -> bool:
     for tag, el in elements:
         txt = " ".join("".join(el.itertext()).split())
-        if txt and len(txt) <= _MARKER_MAX_LEN and _is_note_marker(txt) and _marker_kind(txt) is not None:
+        if txt and len(txt) <= _MARKER_MAX_LEN and _is_note_marker(txt, symbol) and _marker_kind(txt) is not None:
             return True          # a bare '주석' opens nothing (R6), so it is no marker
     return False
 
@@ -151,8 +166,8 @@ def _implicit_zones(elements, body_table_ids: set[int], fixed_kind: Optional[str
     return result
 
 
-def legacy_note_tables_with_titles(
-    root, body_table_ids: set[int],
+def _legacy_core(
+    root, body_table_ids: set[int], symbol: bool,
 ) -> dict[str, list[tuple]]:
     """{note section kind: [(TABLE, note_title), ...]} for an old-layout document, else {}.
 
@@ -164,12 +179,12 @@ def legacy_note_tables_with_titles(
     note_title: Optional[str] = None
     note_no = 0
     elements = iter_section_elements(root, SEC_LEGACY_FS)
-    if _R416C_IMPLICIT_ZONES and not _has_note_marker(elements):
+    if _R416C_IMPLICIT_ZONES and not _has_note_marker(elements, symbol):
         return _implicit_zones(elements, body_table_ids)
     for tag, el in elements:
         if tag == "TABLE":
             txt = " ".join("".join(el.itertext()).split())
-            if len(txt) <= _MARKER_MAX_LEN and _is_note_marker(txt):
+            if len(txt) <= _MARKER_MAX_LEN and _is_note_marker(txt, symbol):
                 # a one-cell heading table ('3 . 연결재무제표에 대한 주석') is the zone marker, not a note table
                 kind = _marker_kind(txt)
                 if kind != current:
@@ -182,7 +197,7 @@ def legacy_note_tables_with_titles(
         txt = " ".join("".join(el.itertext()).split())
         if not txt:
             continue
-        if _is_note_marker(txt):
+        if _is_note_marker(txt, symbol):
             kind = _marker_kind(txt)
             if kind != current:                 # '재무제표에 대한 주석 - 계속' repeats the same zone: keep the numbering
                 note_title, note_no = None, 0
@@ -202,3 +217,20 @@ def legacy_note_tables_with_titles(
             note_no, name = head
             note_title = f"{note_no}. {name}"[:255]
     return result
+
+
+def legacy_note_tables_with_titles(
+    root, body_table_ids: set[int],
+) -> dict[str, list[tuple]]:
+    """R416 + R434. R434-b adds the symbol/enumerator marker forms; a document that gains such a marker used to be read by
+    the marker-less path (R416-c) and may have a zone only that path found (20140515001107: the consolidated notes carry
+    no marker, the separate notes carry '2) 별도 재무제표 주석'). Nothing found before is dropped: a basis the new
+    reading does not produce keeps the tables of the old reading."""
+    res = _legacy_core(root, body_table_ids, True)
+    if not _R434B_SYMBOL_MARKER:
+        return res
+    old = _legacy_core(root, body_table_ids, False)
+    for kind, tables in old.items():
+        if kind not in res:
+            res[kind] = tables
+    return res

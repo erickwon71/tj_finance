@@ -154,7 +154,7 @@ _MN54_BANNER_ROWS = True
 _MN56_SHARE_COUNT_LABEL = True
 _MN55_BRACKETED_MARKER = True
 from fin2.extract.note_scope import body_period_banner as _body_period_banner
-TOOL_VERSION = "mn58"
+TOOL_VERSION = "mn59"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN50_MOVEMENT_TABLE = True
 _MN53_QUALIFIED_MARKER = True          # mn53: a marker row may carry a parenthesised qualifier ('전기말(재작성된 금액):') when it prints no amount
@@ -188,6 +188,7 @@ _WON_PER_SHARE_CELL = re.compile(r"\d\s*원\s*/\s*주\)?\s*$")   # mn57 (R433): 
 # amounts is no label. The source side read it as the innermost text cell, so the 주당 test saw '39번' instead of '기본주당손익',
 # the EPS row was not skipped like the DB side skips it, and its amounts were reported as missing cells.
 _MN58_NOTE_REF_CELL = True
+_MN59_HEADER_ROW_NOT_MARKER = True   # mn59: a row led by a period word whose other cells are header words is no block marker
 _NOTE_REF_CELL = re.compile(r"(?:주석\s*)?\d{1,3}\s*번?(?:\s*,\s*\d{1,3}\s*번?)*")
 
 MATCH_MIN = 0.5
@@ -281,7 +282,20 @@ def _prior_block_rows(grid) -> set:
         if (_MN54_BANNER_ROWS and lead not in _PRIOR_MARKS and lead not in _CURRENT_MARKS
                 and not any(_read_source_cell(c) is not None for c in row[1:])):
             banner = _body_period_banner(lead, ()) if re.search(r"(?:변동액|신규계상액)$", lead) else None
-        if lead in _PRIOR_MARKS or banner == 1:
+        # mn59 (2026-12-20, 노랑풍선 20250319000908 table 16): a header row whose label cell is rowspan-covered starts with
+        # the period word ('전기 | 당기 | 해외사업환산차익 | 누 적'). Its other cells are header words, not amounts and not
+        # blank, so it is no block marker; read as one it made every data row below a prior row and the table vanished
+        # (prior_only), so the machine paired the DB table with another table of the same company row label.
+        if _MN59_HEADER_ROW_NOT_MARKER and (lead in _PRIOR_MARKS or lead in _CURRENT_MARKS or banner is not None):
+            # header words only: a cell that repeats the marker ('당분기 :'), a dash ('-') or an amount keeps the row a marker
+            rest = [re.sub(r"[\s:：]+$", "", re.sub(r"\s+", "", c)) for c in row[1:] if c and c.strip()]
+            words = [c for c in rest if c not in _PRIOR_MARKS and c not in _CURRENT_MARKS and c != lead]
+            marks_skip = bool(words) and all(_read_source_cell(c) is None and re.search(r"[가-힣A-Za-z]", c) for c in rest)
+        else:
+            marks_skip = False
+        if marks_skip:
+            pass
+        elif lead in _PRIOR_MARKS or banner == 1:
             state = True
             marks.append((i, 1))
         elif lead in _CURRENT_MARKS or banner == 0:

@@ -2064,9 +2064,9 @@ def _first_value_col_prior_word(first, offset: int) -> str | None:
 _PRIOR_LEAD_LINE = re.compile(r"^[-\u2022\u00b7\s]*(전전?기|전분기|전반기|직전기)(?:말)?\s*(?:\(\s*단위[^)]*\))?$")
 
 
-def _prior_lead_line(table) -> str | None:
-    """R419-b: the text line printed right above a note table is only a prior-period word with an optional unit
-    declaration ('- 전기 (단위: 천원)'): the table is the prior-period table. Returns the word or None."""
+def _lead_text(table) -> str:
+    """The text right above a note table: the first non-empty sibling text going up (a pure unit declaration line/table is
+    skipped, at most 4 siblings). '' when there is none."""
     prev = table.getprevious()
     steps = 0
     while prev is not None and steps < 4:
@@ -2074,10 +2074,56 @@ def _prior_lead_line(table) -> str | None:
         if txt and txt.replace(" ", "").startswith("(단위"):
             txt = ""                                  # a pure unit declaration line/table: look further up
         if txt:
-            m = _PRIOR_LEAD_LINE.match(txt)
-            return m.group(1) if m else None
+            return txt
         prev = prev.getprevious()
         steps += 1
+    return ""
+
+
+def _prior_lead_line(table) -> str | None:
+    """R419-b: the text line printed right above a note table is only a prior-period word with an optional unit
+    declaration ('- 전기 (단위: 천원)'): the table is the prior-period table. Returns the word or None."""
+    txt = _lead_text(table)
+    if not txt:
+        return None
+    m = _PRIOR_LEAD_LINE.match(txt)
+    return m.group(1) if m else None
+
+
+# R440 (2026-12-20, 플레이위드 20140527000071 table 34): DART prints the period of a sibling table pair ('가. 당분기' / '나. 전기') only in
+# the paragraph right above the table, with a numbering head ('나. 전기', '② 전분기', '(2) 전기', '(전기)') and often glued to the
+# end of a longer paragraph ('…다음과 같습니다.가. 당분기' - the '&cr;' line breaks are deleted by the XML reader). R419-b only read a
+# paragraph that is the bare word. The caption must END the text and must be a numbered/bracketed caption (a bare word at the end of
+# a sentence is no caption), and it only counts when the table header names no period itself (R411 keeps judging such tables).
+_R440_PRIOR_CAPTION_LINE = True
+_CAP_WORD = (r"(?:제\s*\d+\s*\(\s*전\s*\)\s*기(?:\s*(?:반기|분기))?"
+             r"|전\s*전?\s*기(?:\s*[말초])?|전\s*분\s*기(?:\s*[말초])?|전\s*반\s*기(?:\s*[말초])?|직전\s*기|전년\s*동\s*(?:기|분기|반기))")
+_CAP_MARK = (r"(?:[-\u2022\u00b7]|[\u2460-\u2473]|\(\s*\d{1,2}\s*\)|\d{1,2}\s*\)|[가-하]\s*[.)]|\(\s*[가-하]\s*\))")
+_CAP_UNIT = r"(?:\(\s*단위[^)]*\))?\s*$"
+_CAP_MARKED = re.compile(rf"{_CAP_MARK}\s*(?:[<\[（(「]\s*)?({_CAP_WORD})(?:\s*[>\]）)」])?\s*{_CAP_UNIT}")
+_CAP_BARE_ERA = re.compile(rf"^\s*(제\s*\d+\s*\(\s*전\s*\)\s*기(?:\s*(?:반기|분기))?)\s*{_CAP_UNIT}")   # the whole paragraph is '제 5(전) 기'
+_CAP_BRACKETED = re.compile(rf"[<\[（(「]\s*({_CAP_WORD})\s*[>\]）)」]\s*{_CAP_UNIT}")
+
+
+def _caption_word(raw: str) -> str:
+    w = re.sub(r"\s+", "", raw)
+    m = re.match(r"제\d+\(전\)기(반기|분기)?", w)
+    if m:
+        return "전" + m.group(1) if m.group(1) else "전기"
+    return w
+
+
+def _prior_caption_word(table) -> str | None:
+    """R440: the prior-period word of a numbered/bracketed caption that ENDS the paragraph above the table, or None."""
+    if not _R440_PRIOR_CAPTION_LINE:
+        return None
+    txt = _lead_text(table)
+    if not txt:
+        return None
+    for rx in (_CAP_MARKED, _CAP_BRACKETED, _CAP_BARE_ERA):
+        m = rx.search(txt)
+        if m:
+            return _caption_word(m.group(1))
     return None
 
 
@@ -2481,6 +2527,10 @@ def _emit_note_lines(
                 note_col_labels = _label_dict_from_header(
                     grid_rows[:n_header], n_header, offset, width)
                 _lead = _prior_lead_line(table) if _R419_CORNER_PRIOR_WORD else None
+                if (not _lead and _R440_PRIOR_CAPTION_LINE and note_col_labels
+                        and not any(_ANY_PERIOD_WORD.search(l or "") or _note_scope.period_rank(l) is not None
+                                    for l in note_col_labels.values())):
+                    _lead = _prior_caption_word(table)    # R440: '나. 전기' / '② 전분기' / '(전기)' ends the paragraph above
                 if _lead:                              # R419-b: '전기 (단위: 천원)' line right above the table
                     note_col_labels = {i: (l if l.split(">")[0] == _lead else f"{_lead}>{l}")
                                        for i, l in note_col_labels.items()}

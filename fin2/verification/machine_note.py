@@ -152,9 +152,18 @@ _MN44_TWO_LINE_BRACKET = True       # mn44: two-line stacked row with a brackete
 _MN43_PERSHARE_TWIN = True            # mn43: a DB cell equal to an amount the source side skipped as per-share is not extra
 _MN54_BANNER_ROWS = True
 _MN56_SHARE_COUNT_LABEL = True
+_MN60_SOURCE_SHARE_COUNT_ROW = True   # mn60: the source side keeps '...가중평균유통보통주식수' rows too, like the DB side (mn56)
+
+
+def _per_share_label_skipped(label: str) -> bool:
+    """A per-share row ('주당') is counted, not compared - except a SHARE COUNT row whose label only contains '주당'
+    ('보통주 희석주당이익 계산에 사용된 가중평균유통보통주식수'): the DB side compares it (mn56), so the source side must too (mn60)."""
+    if not _PER_SHARE.search(label or ""):
+        return False
+    return not (_MN60_SOURCE_SHARE_COUNT_ROW and re.search(r"주식수\s*$", label or ""))
 _MN55_BRACKETED_MARKER = True
 from fin2.extract.note_scope import body_period_banner as _body_period_banner
-TOOL_VERSION = "mn59"
+TOOL_VERSION = "mn60"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN50_MOVEMENT_TABLE = True
 _MN53_QUALIFIED_MARKER = True          # mn53: a marker row may carry a parenthesised qualifier ('전기말(재작성된 금액):') when it prints no amount
@@ -183,7 +192,10 @@ _BARE_YEAR = re.compile(r"^(19|20)\d\d$")
 
 MIN_AMOUNT = 1000                 # |printed| below this is not compared (see mn2)
 _PER_SHARE = re.compile(r"주당")
-_WON_PER_SHARE_CELL = re.compile(r"\d\s*원\s*/\s*주\)?\s*$")   # mn57 (R433): a cell printing its own unit as 원/주
+_WON_PER_SHARE_CELL = re.compile(r"\d\)?\s*원\s*/\s*주\)?\s*$")   # mn57 (R433): a cell printing its own unit as 원/주
+# mn60 (2026-12-20, R439, 20150515002556 / 20181016000234): a negative printed in brackets before the unit '(1,797)원/주' is the same
+# kind of cell (the \)? after the digit); before, it became the row label, the 주당 skip failed and the EPS cell was paired with the
+# share-count row of the same table (issues 1349466, 1353709).
 # mn58 (R436 audit, HMM 20240320001402 table 872): a note-reference cell ('39번', '19번,34번') between the row label and the
 # amounts is no label. The source side read it as the innermost text cell, so the 주당 test saw '39번' instead of '기본주당손익',
 # the EPS row was not skipped like the DB side skips it, and its amounts were reported as missing cells.
@@ -692,7 +704,7 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
                             if abs(v) >= MIN_AMOUNT:
                                 target.append((v, mb.norm(label)[:80], col, blank_row))
                             continue
-                    if v is None or abs(v) < MIN_AMOUNT or _PER_SHARE.search(ps_label):
+                    if v is None or abs(v) < MIN_AMOUNT or _per_share_label_skipped(ps_label):
                         if v is not None and abs(v) >= MIN_AMOUNT and not copies:
                             st.pershare_valueset[v] += 1      # mn43
                         if not copies and mc.parse_amount(cell) not in (None, mc._EMPTY):

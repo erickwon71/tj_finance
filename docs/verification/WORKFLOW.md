@@ -197,6 +197,49 @@ cd /Users/taejin/Project/tj_finance && .venv/bin/python scripts/vq.py status
 
 ## 5. 수정 워크트리 시작 절차
 
+### 5-0. 무인 운영 (2026-12-20~, 설계 `docs/plans/verification_workflow_orchestration_2026-12-20.md`)
+
+수정 쪽도 검증 쪽처럼 러너가 돈다. 사람이 `fixit` 에 다음 일을 입력하지 않는다. 상태는 모두 DB(`verification`)와 작업 지시서 파일에 있다.
+
+| tmux 창 | 워크트리 | 스크립트 | 하는 일 |
+|---|---|---|---|
+| `fixit` | `camp_err_review` | `scripts/fix_runner.sh` | 일 하나마다 `claude -p` 1회(프롬프트 `docs/verification/fix_prompt.md`): 작업 지시서 → 답이 온 판단 배치 → 재적재가 끝난 배치 마무리 → 새 배치. 재적재는 직접 돌리지 않고 `reloading` 으로 넘긴다 |
+| `fix_reload` | `camp_reload`(origin/main 고정) | `scripts/reload_worker.sh` | 푸시된 커밋으로 `batch reload` 만 한다. 한 번에 한 배치, 다른 어느 워크트리에든 재적재가 돌고 있으면 기다린다 |
+| `tj_finance` | main | `scripts/ops_status.sh` | 읽기 전용 현황 한 화면(러너 마지막 회차·재적재 진행·데몬·대기 판단·지시서 큐·사용량·정지 파일) |
+
+기동(각 창에서 한 번씩, 명령은 한 줄씩 따로 쓴다):
+
+```bash
+cd /Users/taejin/Project/tj_finance/.claude/worktrees/camp_err_review && caffeinate -i scripts/fix_runner.sh
+```
+
+```bash
+cd /Users/taejin/Project/tj_finance/.claude/worktrees/camp_reload && caffeinate -i scripts/reload_worker.sh
+```
+
+```bash
+scripts/ops_status.sh
+```
+
+정지(진행 중인 일을 끝낸 뒤 멈춘다. 재개는 파일을 지우고 다시 기동):
+
+```bash
+touch ~/.claude/notify/STOP_FIX
+```
+
+```bash
+touch ~/.claude/notify/STOP_RELOAD
+```
+
+- **작업 지시서** `logs/fix_orders/{pending,running,done,blocked}/NNNN_이름.md`(git 밖, 절대경로 공유). 머리말: `title`, `model`(생략=sonnet, `opus` 는 규칙 설계·어려운 근본 원인만), `after_batch_done: <배치 id>`, `night_exempt: true`(데일리 장애 복구는 야간 1배치 한도에서 제외).
+  러너만 읽고 옮긴다. 끝나면 `done/` 맨 끝에 결과 한 줄이 붙는다. 사용자 판단이 필요하면 `blocked/`.
+- **재적재 사전 승인 범위**(`CLAUDE.local.md`): scope `note`/`biz` 의 현행 파서 재추출, 대상 ≤ 20,000필링(report 는 1,000 미만)이면 묻지 않고 `reload_worker` 가 돈다. 그 밖은 `vq.py ask --category irreversible` 이고 답 `A` 가 오면 그 배치도 돈다.
+- **러너 정지·알림**(텔레그램): 연속 3회 실패, 테스트 2회 연속 실패, ff-only 실패, 디스크 50GB 미만. 진행 보고는 보내지 않는다(08:00 다이제스트가 git log 로 만든다).
+- **야간**(22–08시)은 하룻밤 fix 배치 1개만 한다. 사용량 5시간 ≥ 93%·주간 ≥ 90% 이면 `runner budget` 이 리셋까지 기다리게 한다.
+- 고치는 사람이 없는 동안에도 `reloading` 인데 대기 0·fixing 0 인 배치는 러너가 모델 없이 `done` 으로 닫는다(배치 349·384·395·397·405 같은 경우).
+
+### 5-1. 대화형으로 직접 할 때 (러너를 멈춘 상태)
+
 1. 터미널 준비
 
 ```bash

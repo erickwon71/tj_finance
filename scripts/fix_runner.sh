@@ -1,0 +1,239 @@
+#!/bin/bash
+# Fix runner: one fresh `claude -p` per job (a work order, an answered batch, a finished reload, a new batch), until stopped.
+#
+# Same idea as verify_runner.sh: a long interactive session accumulates context, gets autocompacted and loses the rules.
+# Here every run starts empty and all state is in the DB (verification schema) and the work-order files.
+#
+# Run it in the fix worktree (camp_err_review), inside tmux window `fixit`:
+#   cd /Users/taejin/Project/tj_finance/.claude/worktrees/camp_err_review && caffeinate -i scripts/fix_runner.sh
+# Stop it gracefully (the current job finishes first):
+#   touch ~/.claude/notify/STOP_FIX
+#
+# Design: docs/plans/verification_workflow_orchestration_2026-12-20.md section 3-1. Prompt: docs/verification/fix_prompt.md
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT" || exit 1
+PY="${VQ_PYTHON:-/Users/taejin/Project/tj_finance/.venv/bin/python}"
+VQ=("$PY" scripts/vq.py)
+STOP_FILE="${STOP_FIX_FILE:-$HOME/.claude/notify/STOP_FIX}"
+NOTIFY="${NOTIFY:-$HOME/.claude/notify/telegram.sh}"
+PROMPT_FILE="$ROOT/docs/verification/fix_prompt.md"
+LOG_ROOT="$ROOT/logs/fix_runner"
+RUNS_TSV="$LOG_ROOT/runs.tsv"
+STATE_DIR="$LOG_ROOT/state"
+RUN_TIMEOUT="${VQ_FIX_TIMEOUT:-7200}"          # 2 hours per job
+MAX_TURNS="${VQ_FIX_MAX_TURNS:-150}"
+MODEL_DEFAULT="${VQ_FIX_MODEL:-sonnet}"        # CLAUDE.md model policy: Sonnet, Opus only for rule design / hard root causes
+MODEL_HARD="${VQ_FIX_MODEL_HARD:-opus}"
+PAUSE="${VQ_FIX_PAUSE:-30}"
+IDLE_WAIT="${VQ_FIX_IDLE_WAIT:-1800}"
+MIN_FREE_GB="${VQ_MIN_FREE_GB:-50}"
+MAX_FAILS="${VQ_FIX_MAX_FAILS:-3}"
+MAX_TEST_FAILS="${VQ_FIX_MAX_TEST_FAILS:-2}"
+SCRATCH="${VQ_FIX_SCRATCH:-/private/tmp/claude-501/s}"
+
+# shellcheck source=scripts/fix_lib.sh
+. "$ROOT/scripts/fix_lib.sh"
+
+# Enforced with --permission-mode dontAsk: anything not listed is denied outright (absolute paths need a leading "//").
+ALLOWED_TOOLS=(
+  "Read" "Grep" "Glob"
+  "Edit(/$ROOT/**)" "Write(/$ROOT/**)" "Write(/$SCRATCH/**)"
+  "Bash($PY scripts/*:*)" "Bash($PY -m pytest:*)" "Bash($PY -I:*)" "Bash($PY $SCRATCH/*:*)" "Bash($PY fin2/*:*)"
+  "Bash(git status:*)" "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(git add:*)" "Bash(git commit:*)"
+  "Bash(git fetch:*)" "Bash(git merge --ff-only:*)" "Bash(git rev-parse:*)" "Bash(git push origin HEAD:main)"
+  "Bash(command grep:*)" "Bash(ls:*)" "Bash(wc:*)" "Bash(sort:*)" "Bash(head:*)" "Bash(tail:*)" "Bash(cat:*)" "Bash(awk:*)" "Bash(cut:*)" "Bash(date:*)"
+)
+DISALLOWED_TOOLS=(
+  "NotebookEdit"
+  "Bash(git push --force:*)" "Bash(git push -f:*)" "Bash(git push --force-with-lease:*)" "Bash(git stash:*)" "Bash(git reset --hard:*)"
+  "Bash(psql:*)" "Bash(dropdb:*)" "Bash(rm -rf:*)" "Bash(rm -r:*)"
+  "Bash(*telegram.sh*)" "Write(/$ROOT/raw_report/**)" "Edit(/$ROOT/raw_report/**)"
+)
+
+notify() {
+  [ -x "$NOTIFY" ] || return 0
+  local st=queued
+  "$NOTIFY" "$1" >/dev/null 2>&1 && st=sent
+  printf '%s  fix_runner %s %s\n' "$(date '+%m-%d %H:%M:%S')" "$st" "$1" >> "$HOME/.claude/notify/sent.log"
+}
+
+free_gb() { df -g /opt/homebrew/var 2>/dev/null | awk 'NR==2 {print $4}'; }
+prune_logs() { find "$LOG_ROOT" -type f -mtime +30 -not -name runs.tsv -delete 2>/dev/null; }
+
+# Fast-forward to origin/main; a failure (local changes, git lock) stops the runner instead of running old code.
+sync_code() {
+  git fetch -q origin main || { fix_log "git fetch 실패 - 이번 회차는 현재 코드로 진행"; return 0; }
+  if ! git merge --ff-only -q origin/main; then
+    lock="$(git rev-parse --git-dir)/index.lock"
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+      [ -e "$lock" ] || break
+      if [ -n "$(find "$lock" -mmin +2 2>/dev/null)" ] && ! pgrep -x git >/dev/null; then rm -f "$lock"; break; fi
+      sleep 15
+    done
+    if ! git merge --ff-only -q origin/main; then
+      fix_log "ff-only 실패: 워크트리에 로컬 커밋/변경이 있다 - 러너 정지"
+      notify "[fix 러너 정지] camp_err_review 코드 동기화(ff-only) 실패 - 로컬 변경 또는 git 락 확인 필요"
+      exit 3
+    fi
+  fi
+}
+
+# macOS has no coreutils `timeout`; perl's alarm survives exec so claude itself gets SIGALRM.
+run_claude() {  # $1 = prompt, $2 = model, $3 = log file; returns claude's exit code (124 on timeout)
+  perl -e 'alarm shift; exec @ARGV' "$RUN_TIMEOUT" \
+    claude -p "$1" --output-format json --max-turns "$MAX_TURNS" --model "$2" \
+    --permission-mode dontAsk \
+    --allowedTools "${ALLOWED_TOOLS[@]}" --disallowedTools "${DISALLOWED_TOOLS[@]}" \
+    > "$3" 2>"$3.err"
+  local rc=$?
+  [ "$rc" -eq 142 ] && rc=124
+  return "$rc"
+}
+
+# result_line LOGFILE -> the `FIX_RESULT:` line the session ended with ("" when none)
+result_line() { jq -r '.result // empty' "$1" 2>/dev/null | command grep -a '^FIX_RESULT:' | tail -1; }
+
+SELF="$ROOT/scripts/fix_runner.sh"
+SELF_SUM="$(shasum "$SELF" | cut -d' ' -f1)"
+
+# One job per loop. Sets JOB_KIND (order|answered|finish|new), JOB_ARG and JOB_NOTE; returns 1 when there is nothing to do.
+pick_job() {
+  local q f ids
+  JOB_KIND=""; JOB_ARG=""; JOB_NOTE=""
+  if f="$(pick_order)" && [ -n "$f" ]; then JOB_KIND=order; JOB_ARG="$f"; JOB_NOTE="$(basename "$f" .md)"; return 0; fi
+  q="$(queue_json)"
+  ids="$(answered_batch_ids "$q" | head -1)"
+  if [ -n "$ids" ]; then JOB_KIND=answered; JOB_ARG="$ids"; JOB_NOTE="batch $ids (답이 온 판단)"; return 0; fi
+  # a reload that ended with nothing to mark: close it without a model
+  ids="$(finish_done_only_ids "$q" | head -1)"
+  if [ -n "$ids" ] && ! reload_running; then JOB_KIND=close; JOB_ARG="$ids"; JOB_NOTE="batch $ids (재적재 끝, 이슈 없음)"; return 0; fi
+  ids="$(finish_with_fixing_ids "$q" | head -1)"
+  if [ -n "$ids" ] && ! reload_running; then JOB_KIND=finish; JOB_ARG="$ids"; JOB_NOTE="batch $ids (재적재 끝, 마무리)"; return 0; fi
+  # fix-queue groups that still hold unassigned issues
+  if jq -e 'any(.groups[]?; (.n_issues // 0) > 0)' >/dev/null 2>&1 <<<"$("${VQ[@]}" fix-queue --json --scope note 2>/dev/null)"; then
+    JOB_KIND=new; JOB_ARG=""; JOB_NOTE="새 배치(note)"; return 0
+  fi
+  return 1
+}
+
+job_prompt() {
+  local body
+  case "$JOB_KIND" in
+    order)    body="작업 지시서: $JOB_ARG"$'\n'"---"$'\n'"$(cat "$JOB_ARG")" ;;
+    answered) body="답이 온 판단이 걸린 배치 $JOB_ARG 를 처리한다: \`vq.py fix-queue\` 와 \`vq.py decision list\` 로 답을 읽고 그 답대로 진행한다." ;;
+    finish)   body="배치 $JOB_ARG 의 재적재가 끝났다. 대상 필링을 검증하고(무작위 재추출 대조, 남은 증상, 이슈 필링을 기계로 다시 대조) \`mark-fixed\`(판정표대로 --exclude/--verdict)·\`batch set $JOB_ARG --status done --note ...\` 로 마무리한다." ;;
+    new)      body="새 배치를 하나 고른다: \`vq.py fix-queue --scope note\` 에서 CLAUDE.md 우선순위(데일리 장애 > 시총 상위·DQ3 > 열린 본문 이슈 > note 남은 누락)로 한 묶음을 정해 처리한다." ;;
+  esac
+  printf '%s\n\n---\n이번 회차의 일: %s\n%s\n임시 파일은 %s 아래에만 쓴다.\n' "$(cat "$PROMPT_FILE")" "$JOB_NOTE" "$body" "$SCRATCH"
+}
+
+main() {
+  [ -f "$PROMPT_FILE" ] || { fix_log "프롬프트 파일 없음: $PROMPT_FILE"; exit 1; }
+  "${VQ[@]}" whoami | command grep -q '"role": "fix"' || { fix_log "이 워크트리의 DB 역할이 fix 가 아니다 - .env 의 DATABASE_URL 확인"; exit 1; }
+  mkdir -p "$LOG_ROOT" "$STATE_DIR" "$FIX_ORDERS_DIR"/{pending,running,done,blocked}
+  fix_log "fix 러너 시작 (model=$MODEL_DEFAULT, timeout=${RUN_TIMEOUT}s, max-turns=$MAX_TURNS)"
+
+  while :; do
+    if [ -e "$STOP_FILE" ]; then fix_log "STOP 파일 발견 - 정지 (재개하려면 파일 삭제 후 다시 실행)"; exit 0; fi
+
+    free=$(free_gb)
+    if [ -n "$free" ] && [ "$free" -lt "$MIN_FREE_GB" ]; then
+      fix_log "디스크 여유 ${free}GB < ${MIN_FREE_GB}GB - 정지"
+      notify "[fix 러너 정지] 디스크 여유 ${free}GB (<${MIN_FREE_GB}GB)"
+      exit 4
+    fi
+
+    budget=$("${VQ[@]}" runner budget 2>/dev/null)
+    wait_s=$(printf '%s' "$budget" | jq -r '.wait_seconds // 0' 2>/dev/null)
+    if [ "${wait_s:-0}" -gt 0 ]; then
+      fix_log "사용량 예산 대기 ${wait_s}s"
+      sleep "$(( wait_s < 1800 ? wait_s : 1800 ))"
+      continue
+    fi
+
+    sync_code
+    if [ "$(shasum "$SELF" | cut -d' ' -f1)" != "$SELF_SUM" ]; then
+      fix_log "러너 스크립트가 갱신됨 - 새 버전으로 재시작"
+      exec "$SELF" "$@"
+    fi
+    prune_logs
+
+    if ! pick_job; then
+      fix_log "할 일 없음 - ${IDLE_WAIT}s 대기"
+      sleep "$IDLE_WAIT"
+      continue
+    fi
+
+    # model-free job: a finished reload without issues just closes
+    if [ "$JOB_KIND" = close ]; then
+      res="$("${VQ[@]}" batch set "$JOB_ARG" --status done --note "재적재 완료, 마무리할 이슈 없음(fix_runner 자동 마무리 $(date '+%Y-%m-%d %H:%M'))" 2>&1 | tail -1)"
+      fix_log "배치 $JOB_ARG 자동 done: $res"
+      printf '%s\t%s\t%s\t%s\n' "$(date '+%F %T')" close "$JOB_NOTE" "$res" >> "$RUNS_TSV"
+      continue
+    fi
+
+    # one fix batch per night (CLAUDE.md); orders flagged night_exempt (daily-pipeline recovery) are not counted
+    exempt=""
+    [ "$JOB_KIND" = order ] && exempt="$(order_field "$JOB_ARG" night_exempt)"
+    if is_night && [ "$exempt" != "true" ]; then
+      if ! night_batch_allowed "$STATE_DIR"; then
+        fix_log "야간 fix 배치 1개 한도 도달 - 08시까지 대기"
+        sleep 1800
+        continue
+      fi
+      night_batch_mark "$STATE_DIR"
+    fi
+
+    MODEL="$MODEL_DEFAULT"
+    if [ "$JOB_KIND" = order ]; then m="$(order_field "$JOB_ARG" model)"; [ -n "$m" ] && MODEL="$m"; fi
+    day_dir="$LOG_ROOT/$(date '+%Y-%m-%d')"; mkdir -p "$day_dir"
+    logf="$day_dir/${JOB_KIND}_$(date '+%H%M%S').json"
+    order_file=""
+    if [ "$JOB_KIND" = order ]; then order_file="$(move_order "$JOB_ARG" running)"; JOB_ARG="$order_file"; fi
+
+    fix_log "job 시작: $JOB_KIND $JOB_NOTE (model=$MODEL)"
+    run_claude "$(job_prompt)" "$MODEL" "$logf"
+    rc=$?
+    line="$(result_line "$logf")"
+    fix_log "job 종료(rc=$rc): ${line:-FIX_RESULT 없음}"
+    printf '%s\t%s\t%s\t%s\t%s\n' "$(date '+%F %T')" "$JOB_KIND" "$JOB_NOTE" "$rc" "${line:-none}" >> "$RUNS_TSV"
+
+    case "$line" in
+      "FIX_RESULT: ok"*|"FIX_RESULT: reload_requested"*) outcome=ok ;;
+      "FIX_RESULT: test_fail"*)                          outcome=test_fail ;;
+      *)                                                 outcome=fail ;;
+    esac
+    if [ -n "$order_file" ]; then
+      case "$outcome" in
+        ok)        move_order "$order_file" done "${line#FIX_RESULT: }" >/dev/null ;;
+        test_fail) move_order "$order_file" pending "테스트 실패로 되돌림: ${line#FIX_RESULT: }" >/dev/null ;;
+        *)         move_order "$order_file" blocked "${line:-FIX_RESULT 없음(rc=$rc)}" >/dev/null ;;
+      esac
+    fi
+
+    if [ "$outcome" = ok ]; then
+      fail_count "$STATE_DIR/consecutive_failures" ok >/dev/null
+      fail_count "$STATE_DIR/consecutive_test_failures" ok >/dev/null
+    elif [ "$outcome" = test_fail ]; then
+      n="$(fail_count "$STATE_DIR/consecutive_test_failures" fail)"
+      if [ "$n" -ge "$MAX_TEST_FAILS" ]; then
+        fix_log "테스트 ${n}회 연속 실패 - 러너 정지"
+        notify "[fix 러너 정지] 테스트 ${n}회 연속 실패($JOB_NOTE) - 로그: $logf"
+        exit 6
+      fi
+    else
+      n="$(fail_count "$STATE_DIR/consecutive_failures" fail)"
+      if [ "$n" -ge "$MAX_FAILS" ]; then
+        fix_log "연속 ${n}회 실패 - 러너 정지"
+        notify "[fix 러너 정지] 연속 ${n}회 실패(마지막 $JOB_NOTE, rc=$rc) - 로그: $logf"
+        exit 5
+      fi
+    fi
+    sleep "$PAUSE"
+  done
+}
+
+main "$@"
+exit $?

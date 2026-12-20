@@ -1,6 +1,6 @@
 # 적재 → 검증 → 수정 → 재확인 무인 운영 설계 (2026-12-20)
 
-> 상태: **승인됨(사용자 2026-12-20)·구현 전**. §9 결정 반영. 구현은 fixit 이 R440 재적재 시작 후 작업 지시서 `logs/fix_orders/pending/0001_ops_runner_impl.md` 로 한다.
+> 상태: **승인됨(사용자 2026-12-20)·구현됨(fixit 2026-12-20: `scripts/fix_lib.sh`·`fix_runner.sh`·`reload_worker.sh`·`ops_status.sh`, `docs/verification/fix_prompt.md`, 워크트리 `camp_reload`, 기동·정지는 `WORKFLOW.md` §5-0). 전환(§5 3단계)은 R440 재적재가 끝난 뒤 사용자 1회**. §9 결정 반영. 구현은 fixit 이 R440 재적재 시작 후 작업 지시서 `logs/fix_orders/pending/0001_ops_runner_impl.md` 로 한다.
 > 지킬 것: 배치 420 재적재(PID 7400, `vq.py batch reload 420`, camp_err_review), `verify_machine` 데몬,
 > fixit 에 이미 넘긴 순서 **배치 420 완료 → (R439 검증·이슈 2건) → R440 계획(완료, d939fdc) → R440 구현 → 재적재**.
 > 근거: `CLAUDE.md`(Pro 예산·모델·야간 규칙), `docs/verification/WORKFLOW.md`(역할·상태기계),

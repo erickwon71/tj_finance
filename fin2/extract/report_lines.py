@@ -2552,6 +2552,10 @@ def _emit_note_lines(
                         mult = 1                                                   # R436
                     if tail_first is not None and mult is not None and tail_has_own_unit(raw):
                         mult = 1                                                   # R294-g
+                    if (_R439_NOTE_OWN_UNIT_CELL_WITHOUT_DECLARATION and mult is None
+                            and not is_unreadable and not share_row and tail_first is None
+                            and _CELL_OWN_WON_RE.search(raw.strip())):
+                        mult = 1      # R439: the cell prints its own '원'/'원/주'; no table unit needed
                     # 2026-12-06(사용자 결정): 소수 금액은 정확값을 value_exact 에 싣는다(R212).
                     exact = parse_amount_decimal(tail_first or raw, mult) if mult is not None else None
                     value = (int(exact.to_integral_value(rounding=ROUND_HALF_UP))
@@ -2606,6 +2610,7 @@ def _emit_note_lines(
 # R299 - a note cell that prints its own won suffix ('3,265,007,000원') is read without the table
 # multiplier (R149), so its adecimal says won too (the same as R285 does for the statements)
 _R299_NOTE_OWN_WON_ADECIMAL = True
+_R439_NOTE_OWN_UNIT_CELL_WITHOUT_DECLARATION = True   # R439 (2026-12-20)
 
 _NOTE_REF_COLUMN_LABELS = frozenset(["주석", "주석번호", "주기"])
 

@@ -72,7 +72,8 @@ main() {
     day_dir="$LOG_ROOT/$(date '+%Y-%m-%d')"; mkdir -p "$day_dir"
     logf="$day_dir/batch_${id}_$(date '+%H%M%S').log"
     fix_log "batch reload $id 시작 (HEAD $(git rev-parse --short HEAD)) -> $logf"
-    "${VQ[@]}" batch reload "$id" > "$logf" 2>&1
+    # --sd: read the XML from the SD-card mirror (falls back to the NAS path per file); a NAS outage (2026-12-21) failed 36,598 filings of batch 421
+    "${VQ[@]}" batch reload "$id" --sd > "$logf" 2>&1
     rc=$?
     summary="$(tail -12 "$logf" | tr -d '\n' | cut -c1-300)"
     fix_log "batch reload $id 종료(rc=$rc): $summary"

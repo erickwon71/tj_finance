@@ -233,6 +233,7 @@ touch ~/.claude/notify/STOP_RELOAD
 
 - **작업 지시서** `logs/fix_orders/{pending,running,done,blocked}/NNNN_이름.md`(git 밖, 절대경로 공유). 머리말: `title`, `model`(생략=sonnet, `opus` 는 규칙 설계·어려운 근본 원인만), `after_batch_done: <배치 id>`, `night_exempt: true`(데일리 장애 복구는 야간 1배치 한도에서 제외).
   러너만 읽고 옮긴다. 끝나면 `done/` 맨 끝에 결과 한 줄이 붙는다. 사용자 판단이 필요하면 `blocked/`.
+- **재적재 원문 경로**: `reload_worker` 는 `batch reload <id> --sd` 로 SD 카드 미러(`/Volumes/dart_data/raw_report`)에서 읽는다(파일마다 없으면 NAS 경로로 폴백). NAS 가 꺼진 2026-12-21 에 배치 421 의 36,598필링이 "XML 원문 없음"으로 실패한 일의 재발 방지다.
 - **재적재 사전 승인 범위**(`CLAUDE.local.md`): scope `note`/`biz` 의 현행 파서 재추출, 대상 ≤ 20,000필링(report 는 1,000 미만)이면 묻지 않고 `reload_worker` 가 돈다. 그 밖은 `vq.py ask --category irreversible` 이고 답 `A` 가 오면 그 배치도 돈다.
 - **러너 정지·알림**(텔레그램): 연속 3회 실패, 테스트 2회 연속 실패, ff-only 실패, 디스크 50GB 미만. 진행 보고는 보내지 않는다(08:00 다이제스트가 git log 로 만든다).
 - **야간**(22–08시)은 하룻밤 fix 배치 1개만 한다. 사용량 5시간 ≥ 93%·주간 ≥ 90% 이면 `runner budget` 이 리셋까지 기다리게 한다.

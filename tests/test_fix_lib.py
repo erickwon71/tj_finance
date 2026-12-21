@@ -162,6 +162,12 @@ def test_scripts_never_call_telegram_directly(name):
     assert not any("telegram.sh" in l and "NOTIFY=" not in l and "Bash(*telegram.sh*)" not in l for l in code)
 
 
+def test_reload_worker_reads_sd_mirror():
+    text = (ROOT / "scripts" / "reload_worker.sh").read_text(encoding="utf-8")
+    code = [l for l in text.splitlines() if not l.lstrip().startswith("#")]
+    assert any('batch reload "$id" --sd' in l for l in code)
+
+
 def test_fix_runner_denies_dangerous_tools():
     text = (ROOT / "scripts" / "fix_runner.sh").read_text(encoding="utf-8")
     for needle in ["git push --force", "git push -f", "psql", "dropdb", "rm -rf", "telegram.sh", "raw_report"]:

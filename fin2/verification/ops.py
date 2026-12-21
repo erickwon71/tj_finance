@@ -1691,14 +1691,21 @@ def batch_reload(batch_id: int, limit: int | None = None,
     tally = {"done": 0, "deferred": 0, "failed": 0}
     io_streak = 0
     for i, rcept in enumerate(targets, 1):
-        try:
-            status, err = reload_fn(rcept, f"fix_batch:{batch_id}", use_sd=use_sd)
-            io_streak = 0
-        except OSError as exc:
+        status, err, io_err = None, None, None
+        for sd in ([True, False] if use_sd else [False]):     # SD read failed -> try the NAS path once
+            try:
+                status, err = reload_fn(rcept, f"fix_batch:{batch_id}", use_sd=sd)
+                io_err = None
+                break
+            except OSError as exc:
+                io_err = exc
+        if io_err is not None:
             # A volume (NAS / SD card) dropped mid-run: 2026-12-21 one FileNotFoundError killed batch 421
             # at 46,700 filings. Defer this filing (retried next reload); stop when it keeps happening.
-            status, err = "deferred", f"원문 읽기 실패({type(exc).__name__}) — 다음 reload 때 재시도"
+            status, err = "deferred", f"원문 읽기 실패({type(io_err).__name__}) — 다음 reload 때 재시도"
             io_streak += 1
+        else:
+            io_streak = 0
         tally[status] += 1
         with _Tx() as conn:
             conn.execute(text("""

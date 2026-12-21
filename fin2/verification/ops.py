@@ -1689,8 +1689,16 @@ def batch_reload(batch_id: int, limit: int | None = None,
         targets = targets[:limit]
     reload_fn = {"report": _reload_rcept, "note": _reload_note, "biz": _reload_biz}[bscope]
     tally = {"done": 0, "deferred": 0, "failed": 0}
+    io_streak = 0
     for i, rcept in enumerate(targets, 1):
-        status, err = reload_fn(rcept, f"fix_batch:{batch_id}", use_sd=use_sd)
+        try:
+            status, err = reload_fn(rcept, f"fix_batch:{batch_id}", use_sd=use_sd)
+            io_streak = 0
+        except OSError as exc:
+            # A volume (NAS / SD card) dropped mid-run: 2026-12-21 one FileNotFoundError killed batch 421
+            # at 46,700 filings. Defer this filing (retried next reload); stop when it keeps happening.
+            status, err = "deferred", f"원문 읽기 실패({type(exc).__name__}) — 다음 reload 때 재시도"
+            io_streak += 1
         tally[status] += 1
         with _Tx() as conn:
             conn.execute(text("""
@@ -1698,6 +1706,8 @@ def batch_reload(batch_id: int, limit: int | None = None,
                        last_error = :e, updated_at = now()
                  WHERE batch_id = :b AND rcept_no = :r"""),
                 {"s": status, "e": err, "b": batch_id, "r": rcept})
+        if io_streak >= 20:
+            raise VqError("원문 읽기 오류가 20건 연속 — 저장소(NAS/SD) 연결을 확인한 뒤 다시 reload 한다")
         if i % 50 == 0:
             print(f"  [{i}/{len(targets)}] {tally}", flush=True)
     return {"batch_id": batch_id, "commit": commit, "targets": len(targets), **tally}

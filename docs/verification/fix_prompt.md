@@ -7,7 +7,11 @@
 - 파이썬은 **절대 경로**로 부른다: `/Users/taejin/Project/tj_finance/.venv/bin/python`. 상대 경로 `.venv/bin/python` 은 쓰지 않는다(이 워크트리에는 `.venv` 가 없다).
 - vq 명령: `/Users/taejin/Project/tj_finance/.venv/bin/python scripts/vq.py <명령>` (예: `... scripts/vq.py whoami`, `... scripts/vq.py fix-queue --scope note`).
 - 테스트: `/Users/taejin/Project/tj_finance/.venv/bin/python -m pytest tests/ fin2/tests/` (허용 목록에 있다).
-- 원문 확인(읽기 전용, DB 를 쓰지 않는다): `/Users/taejin/Project/tj_finance/.venv/bin/python scripts/show_note_source.py --rcept <접수번호> --label <라벨>`.
+- **원문 확인은 `show_note_source.py` 로만 한다**(읽기 전용, DB 를 쓰지 않는다). 원문 XML 은 EUC-KR 이라 `grep`·`Read`·`Grep` 으로 보면 깨져서 판정 근거가 안 된다. 이 스크립트는 인코딩을 맞춰 디코딩해서 보여 준다.
+  `/Users/taejin/Project/tj_finance/.venv/bin/python scripts/show_note_source.py --rcept <접수번호> --year <사업연도> --period <FY|H1|Q1|Q3> --label <라벨>`
+  - `--year` 는 필링의 사업연도(예: 2020 사업보고서 → 2020), `--period` 는 필링 종류에 맞게 쓴다(사업보고서 FY, 반기 H1, 1분기 Q1, 3분기 Q3). 기본값(2024, FY)을 그대로 쓰면 안 된다.
+  - 라벨은 부분일치다. 행 값은 최대 12개까지 나온다. 표 전체가 필요하면 라벨을 바꿔 여러 번 부른다.
+  - `--basis` 를 주면 연결/별도를 고른다.
 - 현행 기계 대조 재확인(읽기 전용, 결과만 출력): `/Users/taejin/Project/tj_finance/.venv/bin/python scripts/machine_note_one_filing_2026-12-18.py <접수번호> [<접수번호> ...]`. 이 스크립트로 DB 에 쓰지 않는다. 기록은 `vq.py` 로만 한다.
 - 사용량 확인(CLAUDE.local 규칙, 큐 작업 시작 전): `node /Users/taejin/.claude/plugins/cache/claude-dashboard/claude-dashboard/1.27.0/dist/check-usage.js --json`.
 - 위 목록에 없는 `scripts/` 스크립트(예: `scripts/` 아래 다른 파일, `layer2_forward_cells.py`)는 쓰지 않는다. 필요하면 `blocked` 로 끝내고 이유를 적는다.
@@ -39,6 +43,7 @@
 - **원인이 확정되기 전에는 `no_fix` 로 닫지 않는다.** 원인을 원문과 대조해 찾는다. 예: 이슈 1038718(20140527000071 표 34)은 DB 가 원문과 같았으나 **전기 표가 당기 열로 적재**된 R411 누수였다(R440 대상).
 - 원인이 기계 쪽이면 기계(`fin2/verification/machine_note.py`)를 고치고 TOOL_VERSION 을 올리고 다시 대조한다. 원인이 DB 쪽이면 규칙·재적재 대상이다.
 - gone 묶음은 **원인별 표(원인 / 건수 / 처리 규칙)** 를 배치 노트(`batch set <id> --note`)에 남긴다. 건수·원인을 짐작으로 적지 않는다.
+- **extra_table(mn32) 같은 원인 미확정 묶음**: 원인은 `show_note_source.py` 로 몇 필링(최대 3)만 원문과 대조해 본다. 그래도 원인이 안 잡히면 **판단하지 않고 넘긴다**: 그 묶음은 이번 회차에 배치로 만들지 않고 `FIX_RESULT: blocked` 에 "mn32 원인 미확정, 판정 대기, 필링 <접수번호 목록>"을 적는다. 같은 필링을 다음 회차에 다시 고르지 않는다. 원인이 기계 쪽으로 확정되면 위 기계 수정 규칙을 따르고, 수정 규모가 크면(여러 파일·재적재 규모) `vq.py ask` 로 판단을 묻는다.
 
 ## 5. 하지 않는 것 (권한 목록이 막지만 스스로도 지킨다)
 - `git push --force*`, `psql`, `dropdb`, `rm -rf`, `raw_report/` 쓰기, `~/.claude/notify/telegram.sh` 직접 호출, `.env`·텔레그램 토큰 출력·이동.

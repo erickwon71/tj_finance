@@ -152,6 +152,7 @@ _MN44_TWO_LINE_BRACKET = True       # mn44: two-line stacked row with a brackete
 _MN43_PERSHARE_TWIN = True            # mn43: a DB cell equal to an amount the source side skipped as per-share is not extra
 _MN54_BANNER_ROWS = True
 _MN56_SHARE_COUNT_LABEL = True
+_SHARE_COUNT_TAIL = re.compile(r"주식수(?:\s*[(（]\s*주\s*\d+\s*[)）])?\s*$")   # mn63: a footnote tail '(주1)' may follow the share-count word
 _MN60_SOURCE_SHARE_COUNT_ROW = True   # mn60: the source side keeps '...가중평균유통보통주식수' rows too, like the DB side (mn56)
 
 
@@ -160,13 +161,19 @@ def _per_share_label_skipped(label: str) -> bool:
     ('보통주 희석주당이익 계산에 사용된 가중평균유통보통주식수'): the DB side compares it (mn56), so the source side must too (mn60)."""
     if not _PER_SHARE.search(label or ""):
         return False
-    return not (_MN60_SOURCE_SHARE_COUNT_ROW and re.search(r"주식수\s*$", label or ""))
+    return not (_MN60_SOURCE_SHARE_COUNT_ROW and _SHARE_COUNT_TAIL.search(label or ""))
 _MN55_BRACKETED_MARKER = True
 from fin2.extract.note_scope import body_period_banner as _body_period_banner
 _MN61_PAREN_MARKER = True              # mn61: a block marker may be printed in round brackets ('(당기)', '(전기)')
-_MN62_BANNER_WORD = re.compile(r"^[전당]\d?(?:분기|반기|기)(?:말|초)?[>〉]?$")   # mn62: the whole lead is one period word ('전1분기>'), not '전기손익인식금융자산'
+_MN62_BANNER_WORD = re.compile(r"^[전당]\d?(?:분기|반기|기)(?:초말|말|초)?[>〉]?$")   # mn62: the whole lead is one period word ('전1분기>'), not '전기손익인식금융자산'
 _MN62_ANY_BANNER_ROW = True            # mn62: any short amount-free row that the loader reads as a period banner ('전 1분기>') opens a block
-TOOL_VERSION = "mn62"
+_MN63_PERIOD_END_BANNER = True         # mn63 (b): the loader (R417) reads '전기말 매출채권' alone in a row as a prior banner
+_MN63_END_WORD_BANNER = re.compile(r"^(?:전|당)(?:기|분기|반기)말(?!잔[액고]|금액).+$")   # balance words stay no marker (mn53 test)
+_MN63_BRACKET_LINES_RAW = True
+_MN63_STACKED_INPUT_CELL = True        # mn63 (c): see _read_source_cell
+_STACKED_INPUT_CELL = re.compile(r"^[\d,]+원\s*(?:&cr;|\n)[^&]*%", re.S)
+_MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('당기말 | 당기말 | ... | 전기말') stays a header row
+TOOL_VERSION = "mn63"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN50_MOVEMENT_TABLE = True
 _MN53_QUALIFIED_MARKER = True          # mn53: a marker row may carry a parenthesised qualifier ('전기말(재작성된 금액):') when it prints no amount
@@ -308,6 +315,9 @@ def _prior_block_rows(grid) -> set:
             # only a row whose lead is its ONLY non-blank cell: '전기초 | 자본금 | ...' is a header row and '당기손익 | 12' a data row
             banner = (_body_period_banner(lead, ()) if (re.search(r"(?:변동액|신규계상액)$", lead)
                                                          or (_MN62_ANY_BANNER_ROW and _MN62_BANNER_WORD.match(lead)
+                                                             and sum(1 for c in row if c and c.strip()) == 1)
+                                                         # mn63: a period-END word followed by the item name ('전기말 매출채권') printed alone in its row
+                                                         or (_MN63_PERIOD_END_BANNER and _MN63_END_WORD_BANNER.match(lead)
                                                              and sum(1 for c in row if c and c.strip()) == 1)) else None)
         # mn59 (2026-12-20, 노랑풍선 20250319000908 table 16): a header row whose label cell is rowspan-covered starts with
         # the period word ('전기 | 당기 | 해외사업환산차익 | 누 적'). Its other cells are header words, not amounts and not
@@ -415,6 +425,8 @@ def _read_source_cell(cell: str):
         joined47 = re.sub(r"\s*\n\s*", " ", cell.strip())     # mn47: a real line break inside the digits ('2\n0,785,058' = 20,785,058)
         if _read_source_cell(joined47) not in (None, mc._EMPTY) and _read_source_cell(joined47) != _read_source_cell(joined47.split(" ")[0]):
             cell = joined47                     # only when the joined text is one valid number; two stacked numbers stay as they were
+    if _MN63_STACKED_INPUT_CELL and _STACKED_INPUT_CELL.match(cell):
+        return None                              # mn63: '1,685원&cr;36.9%&cr;0.49%~1.11%' stacks unlike inputs (price / volatility / rates): no amount cell
     pair = _read_pair(cell)                      # mn34 (d): 'A (B)' reads A, like the DB side
     if pair is not None:
         return pair
@@ -451,6 +463,12 @@ def _read_db_raw(raw: str):
         joined = _read_source_cell(raw)
         if joined is not None:
             return joined
+    if _MN63_BRACKET_LINES_RAW and re.fullmatch(r"\(\s*[\d,]+\s*\)", raw.strip()) and _WS.search(raw):
+        # mn63 (해성옵틱스 20210817001470 table 43): a stored value_raw '(\n1,279,264\n)' (a bracketed negative printed on three
+        # lines, kept as text because its column is read as non-monetary) is the same amount the source side reads
+        joined63 = _read_source_cell(raw)
+        if joined63 is not None:
+            return joined63
     v = _read_amount(raw)
     if v is not None:
         return v
@@ -548,7 +566,10 @@ def _prior_columns(grid) -> set:
         if any(_is_data_amount(c) for c in row[1:]):
             break
         # mn50: a row led by an exact row marker ('전기말') is a data row, not a header row (its text must not name a column)
-        if _MN50_MOVEMENT_TABLE and head and re.sub(r"[\s:：]+$", "", re.sub(r"\s+", "", row[0] if row else "")) in (_PRIOR_MARKS | _CURRENT_MARKS):
+        # mn63: a banner row whose lead cell is repeated by the next cell ('당기말 | 당기말 | 당기말 | 당기말 | 전기말 | ...',
+        # a colspan copied across the grid) is a header row, not a marker row (a marker row is followed by its own cells)
+        if (_MN50_MOVEMENT_TABLE and head and re.sub(r"[\s:：]+$", "", re.sub(r"\s+", "", row[0] if row else "")) in (_PRIOR_MARKS | _CURRENT_MARKS)
+                and not (_MN63_SPANNED_BANNER_IS_HEADER and len(row) > 1 and row[0] == row[1])):
             break
         head.append(row)
     if not head:
@@ -775,7 +796,7 @@ def tables_from_rows(rows) -> list[DbTable]:
         # mn56 (2026-12-18, 컴투스 20190814002484 table 147): '기본주당순이익을 계산하기 위한 보통주식수' is a SHARE COUNT row whose label
         # only contains '주당'; the DB side skipped it as per-share while the source side read it, so the stored 12,206,670주 was
         # reported as a missing cell (EPS denominator rows of many companies)
-        if _PER_SHARE.search(_inner) and not (_MN56_SHARE_COUNT_LABEL and re.search(r"주식수\s*$", _inner)):      # mn21: innermost label only
+        if _PER_SHARE.search(_inner) and not (_MN56_SHARE_COUNT_LABEL and _SHARE_COUNT_TAIL.search(_inner)):      # mn21: innermost label only
             t.n_skipped += 1
             continue
         if r.value_won is None:

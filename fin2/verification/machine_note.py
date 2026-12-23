@@ -163,7 +163,8 @@ def _per_share_label_skipped(label: str) -> bool:
     return not (_MN60_SOURCE_SHARE_COUNT_ROW and re.search(r"주식수\s*$", label or ""))
 _MN55_BRACKETED_MARKER = True
 from fin2.extract.note_scope import body_period_banner as _body_period_banner
-TOOL_VERSION = "mn60"
+_MN61_PAREN_MARKER = True              # mn61: a block marker may be printed in round brackets ('(당기)', '(전기)')
+TOOL_VERSION = "mn61"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN50_MOVEMENT_TABLE = True
 _MN53_QUALIFIED_MARKER = True          # mn53: a marker row may carry a parenthesised qualifier ('전기말(재작성된 금액):') when it prints no amount
@@ -280,6 +281,12 @@ def _prior_block_rows(grid) -> set:
             b = re.fullmatch(r"[<〈\[]([^<>〈〉\[\]]+)[>〉\]]", lead)
             if b:
                 lead = b.group(1)
+            elif _MN61_PAREN_MARKER:
+                # mn61 (2026-12-23, 금강철강 20160330003018 table 149): the same marker printed in round brackets
+                # ('(당기)', '(전기)'); the prior block was read as current rows and its totals paired with the stored row
+                p = re.fullmatch(r"[(（]([^()（）]+)[)）]", lead)
+                if p:
+                    lead = p.group(1)
         # mn53 (20200330004464 table 18): the loader reads a short amount-free row as a period banner, so '전기말(재작성된 금액):'
         # opens the prior block there too; the exact-word test missed it and the block's amounts were reported as missing cells
         if (_MN53_QUALIFIED_MARKER and lead not in _PRIOR_MARKS and lead not in _CURRENT_MARKS

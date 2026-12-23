@@ -250,6 +250,25 @@ _R428_BARE_PCT_SEGMENT = True
 _BARE_PCT_SEG_RE = re.compile(r"^\s*[-+]?\d[\d,]*(?:\.\d+)?\s*%\s*(?:\(\s*\*\s*\d*\s*\))?\s*$")
 
 
+# R441 (2026-12-23, 해성옵틱스 20210817001470 table 43): '일수' / '적수' in the column path made the column non-monetary at ANY
+# level, but (a) '연체된 일수>12개월 초과' / '경과일수>…' / '채권발생일수>…' name an AGING GROUP whose child columns hold amounts
+# (131,062 comma-grouped cells in 4,598 filings stored value_won NULL), and (b) two words only CONTAIN the markers by chance:
+# '모바일수익' / '2018년 01월 01일 수정 후' ('일수'), '누적수익·누적수입·누적수령액' ('적수'; 누적수익 alone 12,905 cells).
+# An aging-group word in a NON-LEAF segment no longer counts (the leaf decides); in the LEAF segment it still does ('연체일수' =
+# a day count), as does a bare parent '일수'/'가중평균일수' (real day counts). Switch for the A/B.
+_R441_AGING_GROUP_AND_FALSE_FRIENDS = True
+_R441_AGING_GROUP_RE = re.compile(r"(?:연체|경과|발생|연령)[\s\w()가-힣]{0,8}?일수")
+_R441_FALSE_FRIEND_RE = re.compile(r"모바일수익|일수정|누적수(?=[익입령])")
+
+
+def _r441_clean(seg: str, non_leaf: bool) -> str:
+    """R441 - the segment text the non-money markers are searched in (see the switch above)."""
+    if not _R441_AGING_GROUP_AND_FALSE_FRIENDS:
+        return seg
+    seg = _R441_FALSE_FRIEND_RE.sub("", seg)
+    return _R441_AGING_GROUP_RE.sub("", seg) if non_leaf else seg
+
+
 def column_is_non_money(col_label: str | None) -> bool:
     """열 헤더 원문이 **비금액이라고 말하는가**. 헤더가 없으면 말해주는 것이 없다 → False.
 
@@ -257,10 +276,11 @@ def column_is_non_money(col_label: str | None) -> bool:
     기간이고 하위 단이 비율인 경우를 잡아야 한다.
     """
     segs = label_segments(col_label)
-    return any((NON_MONEY_COL_RE.search(_FX_AMOUNT_WORDS_RE.sub("", seg))
+    last = len(segs) - 1
+    return any((NON_MONEY_COL_RE.search(_r441_clean(_FX_AMOUNT_WORDS_RE.sub("", seg), i < last))
                 and not (_R428_BARE_PCT_SEGMENT and len(segs) > 1 and _BARE_PCT_SEG_RE.match(seg)))
                or (_R298_AREA_COLUMNS and _AREA_COL_RE.search(seg))
-               for seg in segs)
+               for i, seg in enumerate(segs))
 
 
 # R300 - a ROW whose label (last segment) names a share count ('발행주식수', '가중평균유통보통주식수(주)',

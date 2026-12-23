@@ -164,7 +164,9 @@ def _per_share_label_skipped(label: str) -> bool:
 _MN55_BRACKETED_MARKER = True
 from fin2.extract.note_scope import body_period_banner as _body_period_banner
 _MN61_PAREN_MARKER = True              # mn61: a block marker may be printed in round brackets ('(당기)', '(전기)')
-TOOL_VERSION = "mn61"
+_MN62_BANNER_WORD = re.compile(r"^[전당]\d?(?:분기|반기|기)(?:말|초)?[>〉]?$")   # mn62: the whole lead is one period word ('전1분기>'), not '전기손익인식금융자산'
+_MN62_ANY_BANNER_ROW = True            # mn62: any short amount-free row that the loader reads as a period banner ('전 1분기>') opens a block
+TOOL_VERSION = "mn62"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN50_MOVEMENT_TABLE = True
 _MN53_QUALIFIED_MARKER = True          # mn53: a marker row may carry a parenthesised qualifier ('전기말(재작성된 금액):') when it prints no amount
@@ -300,7 +302,13 @@ def _prior_block_rows(grid) -> set:
         banner = None
         if (_MN54_BANNER_ROWS and lead not in _PRIOR_MARKS and lead not in _CURRENT_MARKS
                 and not any(_read_source_cell(c) is not None for c in row[1:])):
-            banner = _body_period_banner(lead, ()) if re.search(r"(?:변동액|신규계상액)$", lead) else None
+            # mn62 (2026-12-23, 에이스침대 20220513000722 table 28): the loader (R417) reads EVERY short amount-free row that is
+            # a period word as a banner ('전 1분기>', '전 3분기 >'), not only the '...변동액' / '...신규계상액' forms; the machine
+            # kept the prior block as current rows and reported its amounts as missing cells (695 issues of one company)
+            # only a row whose lead is its ONLY non-blank cell: '전기초 | 자본금 | ...' is a header row and '당기손익 | 12' a data row
+            banner = (_body_period_banner(lead, ()) if (re.search(r"(?:변동액|신규계상액)$", lead)
+                                                         or (_MN62_ANY_BANNER_ROW and _MN62_BANNER_WORD.match(lead)
+                                                             and sum(1 for c in row if c and c.strip()) == 1)) else None)
         # mn59 (2026-12-20, 노랑풍선 20250319000908 table 16): a header row whose label cell is rowspan-covered starts with
         # the period word ('전기 | 당기 | 해외사업환산차익 | 누 적'). Its other cells are header words, not amounts and not
         # blank, so it is no block marker; read as one it made every data row below a prior row and the table vanished

@@ -173,7 +173,8 @@ _MN63_BRACKET_LINES_RAW = True
 _MN63_STACKED_INPUT_CELL = True        # mn63 (c): see _read_source_cell
 _STACKED_INPUT_CELL = re.compile(r"^[\d,]+원\s*(?:&cr;|\n)[^&]*%", re.S)
 _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('당기말 | 당기말 | ... | 전기말') stays a header row
-TOOL_VERSION = "mn63"
+_MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
+TOOL_VERSION = "mn64"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN50_MOVEMENT_TABLE = True
 _MN53_QUALIFIED_MARKER = True          # mn53: a marker row may carry a parenthesised qualifier ('전기말(재작성된 금액):') when it prints no amount
@@ -328,6 +329,12 @@ def _prior_block_rows(grid) -> set:
             rest = [re.sub(r"[\s:：]+$", "", re.sub(r"\s+", "", c)) for c in row[1:] if c and c.strip()]
             words = [c for c in rest if c not in _PRIOR_MARKS and c not in _CURRENT_MARKS and c != lead]
             marks_skip = bool(words) and all(_read_source_cell(c) is None and re.search(r"[가-힣A-Za-z]", c) for c in rest)
+            # mn64 (2026-12-23, 동국S&C 20151111000144 table 11, 361 issues): the header row of the first block sits above every
+            # amount row (mn59 case); a row of the same shape BELOW amount rows is the repeated header of the prior block and
+            # opens it (the loader stores the current block only)
+            if (_MN64_REPEATED_HEADER_IS_MARKER and marks_skip
+                    and any(_read_source_cell(c) is not None for r in grid[:i] for c in r[1:])):
+                marks_skip = False
         else:
             marks_skip = False
         if marks_skip:

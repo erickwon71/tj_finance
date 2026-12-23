@@ -102,6 +102,28 @@ def strip_cell_whitespace(text: str) -> str:
 _R202_SPLIT_LEADING_DIGITS = True   # R202: '1 73,918,853,979' (leading digits split off inside one cell) = 173,918,853,979
 _R260_SPLIT_LEADING_DIGITS_MULTI = True   # R260: '2 8 6,763,456,363' (leading digits split one per fragment) = 286,763,456,363
 _R278_SPACE_THOUSANDS = True
+_R278B_TWO_PIECE_SPACE_THOUSANDS = True   # R278-b: '8 620' (one 1-3 digit piece + one 3-digit piece, pieces differ) = 8,620, FY2014+ only
+_R278B_ACTIVE = False   # set per filing by `r278b_scope(report_fiscal_year)`; False outside report_lines extraction (legacy callers unchanged)
+_R278B_MIN_FY = 2014
+
+
+class r278b_scope:
+    """Context manager: enables R278-b while one filing of fiscal year >= `_R278B_MIN_FY` is extracted."""
+
+    def __init__(self, report_fiscal_year):
+        self._on = report_fiscal_year is not None and int(report_fiscal_year) >= _R278B_MIN_FY
+
+    def __enter__(self):
+        global _R278B_ACTIVE
+        self._prev = _R278B_ACTIVE
+        _R278B_ACTIVE = self._on
+        return self
+
+    def __exit__(self, *exc):
+        global _R278B_ACTIVE
+        _R278B_ACTIVE = self._prev
+        return False
+
 _R301_DASH_LINES = True   # R301: '- \n- \n1,473,000,000' (several lone dash lines, then an amount line) is no negative amount
 _R296B_DASH_FIRST_LINE = True   # R296-b: '-\n3,272,017' (a lone dash line, then an amount line) is two stacked lines, not -3,272,017
 def _is_complete_number(tok: str) -> bool:
@@ -457,6 +479,16 @@ def parse_amount_decimal(cell_text: str, multiplier: int = 1) -> Optional[Decima
     #   셋 이상일 때만 잇는다(콤마 없는 3자리 정수 셋이 한 셀에 나란히 있는 경우는 없다).
     if (_R278_SPACE_THOUSANDS and len(toks) >= 3 and re.fullmatch(r"\d{1,3}", toks[0])
             and all(re.fullmatch(r"\d{3}", tk) for tk in toks[1:])):
+        cell_text = "".join(toks)
+        toks = [cell_text]
+
+    # ── R278-b(2026-12-23): R278 의 두 조각 변형 — '8 620' 은 8,620 하나다(이월드 20150515002049 주석 표 106 `계`).
+    #   앞 조각 1~3자리(0 으로 시작하지 않음) + 뒤 조각 정확히 3자리이고 **두 조각이 서로 다를 때만** 잇는다.
+    #   같은 두 값('137 137', '419 419': 기본/희석 EPS 가 한 셀에 나란히 인쇄)은 한 숫자가 아니다.
+    #   FY2014+ 필링에서만 켜진다(`r278b_scope`); 2014 이전은 R0-2 이행 전이라 그대로 둔다.
+    if (_R278B_TWO_PIECE_SPACE_THOUSANDS and _R278B_ACTIVE and len(toks) == 2
+            and re.fullmatch(r"[1-9]\d{0,2}", toks[0]) and re.fullmatch(r"\d{3}", toks[1])
+            and toks[0] != toks[1]):
         cell_text = "".join(toks)
         toks = [cell_text]
 

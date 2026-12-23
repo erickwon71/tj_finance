@@ -265,6 +265,7 @@ from fin2.extract import legacy_notes as _legacy_notes
 from parser.common.amount_normalizer import (
     detect_unit_declaration, parse_amount, parse_amount_decimal, fractional_or_none,
     normalize_account_name, strip_cell_whitespace, is_malformed_comma_amount_cell, _CELL_OWN_WON_RE)
+from parser.common.amount_normalizer import r278b_scope as _r278b_scope   # R278-b (FY2014+ two-piece space thousands)
 
 from parser.xml.section_detector import (
     assign_tables_to_dart_sections, assign_note_tables_with_titles,
@@ -2847,6 +2848,25 @@ def _emit_sce_lines(
 
 
 def extract_report_lines(
+    file_path: str | Path,
+    *,
+    rcept_no: str,
+    corp_code: str,
+    report_fiscal_year: int,
+    report_fiscal_period: str,
+    include_notes: bool = False,
+    prior_balances: dict | None = None,
+    prior_income: dict | None = None,
+) -> list[ReportLineRow]:
+    """계층2 추출 진입점 — 필링의 회계연도로 R278-b(두 조각 공백 천단위, FY2014+)를 켜고 `_extract_report_lines_impl` 을 부른다."""
+    with _r278b_scope(report_fiscal_year):
+        return _extract_report_lines_impl(
+            file_path, rcept_no=rcept_no, corp_code=corp_code, report_fiscal_year=report_fiscal_year,
+            report_fiscal_period=report_fiscal_period, include_notes=include_notes,
+            prior_balances=prior_balances, prior_income=prior_income)
+
+
+def _extract_report_lines_impl(
     file_path: str | Path,
     *,
     rcept_no: str,

@@ -153,6 +153,17 @@ _MN43_PERSHARE_TWIN = True            # mn43: a DB cell equal to an amount the s
 _MN54_BANNER_ROWS = True
 _MN56_SHARE_COUNT_LABEL = True
 _SHARE_COUNT_TAIL = re.compile(r"주식수(?:\s*[(（]\s*주\s*\d+\s*[)）])?\s*$")   # mn63: a footnote tail '(주1)' may follow the share-count word
+_MN66_SHARE_COUNT_ANY_TAIL = True   # mn66: a share-count label may end in any bracketed remark ('(*1)', '(B)', '[F=D+E]', '(주)') and may print spaces ('주식 수')
+_SHARE_COUNT_ANY_TAIL = re.compile(r"주식수(?:[(（\[][^()（）\[\]]*[)）\]])*$")
+
+
+def _is_share_count_label(label: str) -> bool:
+    """True for a SHARE COUNT row label ('...가중평균유통보통주식수', with or without a bracketed remark after it)."""
+    if _MN66_SHARE_COUNT_ANY_TAIL:
+        return bool(_SHARE_COUNT_ANY_TAIL.search(re.sub(r"\s+", "", label or "")))
+    return bool(_SHARE_COUNT_TAIL.search(label or ""))
+
+
 _MN60_SOURCE_SHARE_COUNT_ROW = True   # mn60: the source side keeps '...가중평균유통보통주식수' rows too, like the DB side (mn56)
 
 
@@ -161,7 +172,7 @@ def _per_share_label_skipped(label: str) -> bool:
     ('보통주 희석주당이익 계산에 사용된 가중평균유통보통주식수'): the DB side compares it (mn56), so the source side must too (mn60)."""
     if not _PER_SHARE.search(label or ""):
         return False
-    return not (_MN60_SOURCE_SHARE_COUNT_ROW and _SHARE_COUNT_TAIL.search(label or ""))
+    return not (_MN60_SOURCE_SHARE_COUNT_ROW and _is_share_count_label(label))
 _MN55_BRACKETED_MARKER = True
 from fin2.extract.note_scope import body_period_banner as _body_period_banner
 _MN61_PAREN_MARKER = True              # mn61: a block marker may be printed in round brackets ('(당기)', '(전기)')
@@ -176,7 +187,7 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn65"
+TOOL_VERSION = "mn66"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN50_MOVEMENT_TABLE = True
 _MN53_QUALIFIED_MARKER = True          # mn53: a marker row may carry a parenthesised qualifier ('전기말(재작성된 금액):') when it prints no amount
@@ -809,7 +820,7 @@ def tables_from_rows(rows) -> list[DbTable]:
         # mn56 (2026-12-18, 컴투스 20190814002484 table 147): '기본주당순이익을 계산하기 위한 보통주식수' is a SHARE COUNT row whose label
         # only contains '주당'; the DB side skipped it as per-share while the source side read it, so the stored 12,206,670주 was
         # reported as a missing cell (EPS denominator rows of many companies)
-        if _PER_SHARE.search(_inner) and not (_MN56_SHARE_COUNT_LABEL and _SHARE_COUNT_TAIL.search(_inner)):      # mn21: innermost label only
+        if _PER_SHARE.search(_inner) and not (_MN56_SHARE_COUNT_LABEL and _is_share_count_label(_inner)):      # mn21: innermost label only
             t.n_skipped += 1
             continue
         if r.value_won is None:

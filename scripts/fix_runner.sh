@@ -37,10 +37,15 @@ SCRATCH="${VQ_FIX_SCRATCH:-/private/tmp/claude-501/s}"
 . "$ROOT/scripts/fix_lib.sh"
 
 # Enforced with --permission-mode dontAsk: anything not listed is denied outright (absolute paths need a leading "//").
+# A "*" in the middle of a Bash rule is not a wildcard in claude 2.1.353: "Bash($PY scripts/*:*)" denied every vq.py call
+# (probe 2026-12-23: "scripts/vq.py:*" passes, the mid-string star form denies). So each script the prompt runs is named exactly.
 ALLOWED_TOOLS=(
   "Read" "Grep" "Glob"
   "Edit(/$ROOT/**)" "Write(/$ROOT/**)" "Write(/$SCRATCH/**)"
-  "Bash($PY scripts/*:*)" "Bash($PY -m pytest:*)" "Bash($PY -I:*)" "Bash($PY $SCRATCH/*:*)" "Bash($PY fin2/*:*)"
+  "Bash($PY scripts/vq.py:*)" "Bash($PY scripts/recheck_note_issues_2026-12-18.py:*)"
+  "Bash($PY scripts/show_note_source.py:*)" "Bash($PY scripts/machine_note_one_filing_2026-12-18.py:*)"
+  "Bash(node /Users/taejin/.claude/plugins/cache/claude-dashboard/claude-dashboard/1.27.0/dist/check-usage.js:*)"
+  "Bash($PY -m pytest:*)" "Bash($PY -I:*)" "Bash($PY $SCRATCH/*:*)" "Bash($PY fin2/*:*)"
   "Bash(git status:*)" "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(git add:*)" "Bash(git commit:*)"
   "Bash(git fetch:*)" "Bash(git merge --ff-only:*)" "Bash(git rev-parse:*)" "Bash(git push origin HEAD:main)"
   "Bash(command grep:*)" "Bash(ls:*)" "Bash(wc:*)" "Bash(sort:*)" "Bash(head:*)" "Bash(tail:*)" "Bash(cat:*)" "Bash(awk:*)" "Bash(cut:*)" "Bash(date:*)"
@@ -132,7 +137,7 @@ job_prompt() {
 main() {
   [ -f "$PROMPT_FILE" ] || { fix_log "프롬프트 파일 없음: $PROMPT_FILE"; exit 1; }
   "${VQ[@]}" whoami | command grep -q '"role": "fix"' || { fix_log "이 워크트리의 DB 역할이 fix 가 아니다 - .env 의 DATABASE_URL 확인"; exit 1; }
-  mkdir -p "$LOG_ROOT" "$STATE_DIR" "$FIX_ORDERS_DIR"/{pending,running,done,blocked}
+  mkdir -p "$LOG_ROOT" "$STATE_DIR" "$FIX_ORDERS_DIR"/{pending,running,done,blocked} "$SCRATCH"  # the job's allowed mkdir is not in the allowlist, so the scratch dir is made here
   fix_log "fix 러너 시작 (model=$MODEL_DEFAULT, timeout=${RUN_TIMEOUT}s, max-turns=$MAX_TURNS)"
 
   while :; do

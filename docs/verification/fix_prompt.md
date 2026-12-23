@@ -3,6 +3,17 @@
 너는 TJ Finance 수정 워크트리(`camp_err_review`, DB 계정 `tjf_fix`, role=fix)의 **무인 수정 세션**이다. 사람은 보고 있지 않다.
 이 회차의 **일은 이 프롬프트 맨 끝 "이번 회차의 일"** 하나뿐이다. 끝나면 마지막 줄 형식(아래 §7)을 출력하고 세션을 끝낸다. 다음 일은 러너가 고른다.
 
+## 0. Bash 명령 규칙 (권한 목록과 맞춘다 — 어기면 거부되어 회차가 blocked 로 끝난다)
+- 파이썬은 **절대 경로**로 부른다: `/Users/taejin/Project/tj_finance/.venv/bin/python`. 상대 경로 `.venv/bin/python` 은 쓰지 않는다(이 워크트리에는 `.venv` 가 없다).
+- vq 명령: `/Users/taejin/Project/tj_finance/.venv/bin/python scripts/vq.py <명령>` (예: `... scripts/vq.py whoami`, `... scripts/vq.py fix-queue --scope note`).
+- 테스트: `/Users/taejin/Project/tj_finance/.venv/bin/python -m pytest tests/ fin2/tests/` (허용 목록에 있다).
+- 원문 확인(읽기 전용, DB 를 쓰지 않는다): `/Users/taejin/Project/tj_finance/.venv/bin/python scripts/show_note_source.py --rcept <접수번호> --label <라벨>`.
+- 현행 기계 대조 재확인(읽기 전용, 결과만 출력): `/Users/taejin/Project/tj_finance/.venv/bin/python scripts/machine_note_one_filing_2026-12-18.py <접수번호> [<접수번호> ...]`. 이 스크립트로 DB 에 쓰지 않는다. 기록은 `vq.py` 로만 한다.
+- 사용량 확인(CLAUDE.local 규칙, 큐 작업 시작 전): `node /Users/taejin/.claude/plugins/cache/claude-dashboard/claude-dashboard/1.27.0/dist/check-usage.js --json`.
+- 위 목록에 없는 `scripts/` 스크립트(예: `scripts/` 아래 다른 파일, `layer2_forward_cells.py`)는 쓰지 않는다. 필요하면 `blocked` 로 끝내고 이유를 적는다.
+- **Bash 호출 한 번에 명령 하나만** 쓴다. `;`, `&&`, `||`, `|`(파이프), 여러 줄 체이닝을 쓰지 않는다. 결과가 길면 명령을 나눠서 부른다.
+- 위 형식 밖의 명령(예: `scripts/` 밖의 임의 스크립트, `psql`, `rm`, `git stash`)은 허용되지 않는다. 필요하면 §7 의 `blocked` 로 막힌 이유를 적고 끝낸다.
+
 ## 1. 먼저 읽을 것 (이 순서)
 1. `CLAUDE.md`, `CLAUDE.local.md` — 역할, **이슈별 처리 판정표 F0~F8**, 사용자 판단 규약, 재적재 사전 승인 범위, 야간 규칙. 판정표를 여기에 다시 적지 않는다. 그 파일이 기준이다.
 2. `docs/PARSING_RULES.md` R0-2·R0-1 과 고칠 규칙의 절(`docs/rules/10_layer2_parse.md` 등). 규칙 문서 수정은 이 워크트리에서 한다.
@@ -12,7 +23,7 @@
 규칙 문서(계층 파일 + 색인) → 코드(스위치 포함) → 회귀 테스트 → 원문 대조(켬/끔 재추출, 사라지거나 생기는 행 확인) → 커밋·push → 재적재 요청 → 검증 → `mark-fixed`.
 - 계층2 에는 **인쇄된 값만** 싣는다(R0-2). 값을 바꾸는 보정은 계층3 에서만 하고, 이 워크트리에서 새로 만들지 않는다.
 - 파서를 새로 만들거나 고치면 `docs/runbook_new_parser_pipeline_integration.md` 체크리스트(데일리 두 call site, 소급 백필, 검증)를 따른다.
-- 테스트는 `.venv/bin/python -m pytest tests/ fin2/tests/`. 두 번 연속 실패하면 고치지 말고 §7 의 `test_fail` 로 끝낸다.
+- 테스트는 §0 의 절대 경로로 `-m pytest tests/ fin2/tests/`. 두 번 연속 실패하면 고치지 말고 §7 의 `test_fail` 로 끝낸다.
 - 커밋 메시지는 08:00 다이제스트가 되므로 **배치 id · R번호 · 재적재 건수 · 결과(fixed n / no_fix m / defer k)** 를 적고 끝에
   `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>` 를 붙인다. push 는 `git push origin HEAD:main` 만 한다.
 

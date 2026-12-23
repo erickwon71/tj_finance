@@ -174,7 +174,9 @@ _MN63_STACKED_INPUT_CELL = True        # mn63 (c): see _read_source_cell
 _STACKED_INPUT_CELL = re.compile(r"^[\d,]+원\s*(?:&cr;|\n)[^&]*%", re.S)
 _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('당기말 | 당기말 | ... | 전기말') stays a header row
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
-TOOL_VERSION = "mn64"
+_MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
+_MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
+TOOL_VERSION = "mn65"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN50_MOVEMENT_TABLE = True
 _MN53_QUALIFIED_MARKER = True          # mn53: a marker row may carry a parenthesised qualifier ('전기말(재작성된 금액):') when it prints no amount
@@ -319,6 +321,10 @@ def _prior_block_rows(grid) -> set:
                                                              and sum(1 for c in row if c and c.strip()) == 1)
                                                          # mn63: a period-END word followed by the item name ('전기말 매출채권') printed alone in its row
                                                          or (_MN63_PERIOD_END_BANNER and _MN63_END_WORD_BANNER.match(lead)
+                                                             and sum(1 for c in row if c and c.strip()) == 1)
+                                                         # mn65: a single-cell row that is only a prior/current-year-same-period word the loader reads as a banner
+                                                         # ('<전년동기>', '<전반기3개월>', '<전반기누적>', '(전분기누적)', '<당반기누적>')
+                                                         or (_MN65_LOADER_BANNER_ROW and _MN65_BANNER_WORD.match(lead)
                                                              and sum(1 for c in row if c and c.strip()) == 1)) else None)
         # mn59 (2026-12-20, 노랑풍선 20250319000908 table 16): a header row whose label cell is rowspan-covered starts with
         # the period word ('전기 | 당기 | 해외사업환산차익 | 누 적'). Its other cells are header words, not amounts and not

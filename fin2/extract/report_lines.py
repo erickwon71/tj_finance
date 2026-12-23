@@ -1754,6 +1754,7 @@ _TAIL_ITEM = (r"(?:" + _TAIL_FX_SCALED + r"|" + _TAIL_FX_REMARK + r"|\(?(?:(?:US
               r"|" + _CCY + r"\s*(?:" + _TAIL_FX_AMT + r"|[-－]))\)?"
               r"|USD|US\$|[$＄￦U]|[-－=]+|/" + _TAIL_G + r")")
 _R427_FIRST_LINE_AMOUNT = True                      # R427: see parser/xml/dart_xml_parser.py
+_R427B_WON_SUFFIX = True                             # R427-b: the first line may carry its own '원'
 _TAIL_REST = re.compile(r"^(?:\s*" + _TAIL_ITEM + r")+$")
 
 
@@ -1772,8 +1773,10 @@ def split_amount_with_tail(text: str) -> str | None:
     first_line = (text or "").lstrip().split("\n", 1)
     if (_R427_FIRST_LINE_AMOUNT and len(first_line) == 2 and first_line[1].strip()
             and re.search(r"\d{1,3}(?:,\d{3})+|\d{4,}", first_line[1])):   # a later line prints another amount
-        fm = _TAIL_FIRST.match(first_line[0].strip())
-        if fm and fm.end() == len(first_line[0].strip()):
+        fl = first_line[0].strip()
+        fm = _TAIL_FIRST.match(fl)
+        # R427-b: the first line may end with its own '원' ('42,800원'); R294-g (`tail_has_own_unit`) then keeps the table unit off it
+        if fm and (fm.end() == len(fl) or (_R427B_WON_SUFFIX and fl[fm.end():] == "원")):
             return fm.group(1)
     return None
 

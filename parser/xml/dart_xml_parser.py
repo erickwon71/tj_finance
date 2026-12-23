@@ -455,6 +455,10 @@ def _mark_stacked_rows(raw: bytes) -> bytes:
 # Notes only (like R296); a row that R296/R304 already marked has no '&cr;' left.
 _R427_FIRST_LINE_BREAK = True
 _R427_FIRST = re.compile(rb"(\s*\(?-?\d{1,3}(?:,\d{3})+\)?[ \t]*)&cr;(?=\s*\S)")
+# R427-b (2026-12-23): the first line may carry its own '원' ('42,800원&cr;2018년 2월 20일을 기산일로…', 교환가격). The reader sees
+# raw bytes, so '원' is matched in both file encodings (cp949 \xbf\xf8, utf-8 \xec\x9b\x90).
+_R427B_WON_SUFFIX = True
+_R427_FIRST_WON = re.compile(rb"(\s*\(?-?\d{1,3}(?:,\d{3})+\)?(?:\xbf\xf8|\xec\x9b\x90)?[ \t]*)&cr;(?=\s*\S)")
 _R427_MORE = re.compile(rb"\d{1,3}(?:,\d{3})+|\d{4,}")
 
 
@@ -468,7 +472,7 @@ def _break_first_line_amount(raw: bytes) -> bytes:
     def cell(m):
         c = m.group(0)
         body = m.group(2)
-        fm = _R427_FIRST.match(body)
+        fm = (_R427_FIRST_WON if _R427B_WON_SUFFIX else _R427_FIRST).match(body)
         if not fm or b"<" in body or not _R427_MORE.search(body[fm.end():]):
             return c
         return c.replace(body, fm.group(1) + b"&#10;" + body[fm.end():], 1)

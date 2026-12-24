@@ -1896,6 +1896,20 @@ def _is_period_word_row(row) -> bool:
     return len(cells) >= 2 and all(_PERIOD_WORD_CELL.match(t) for t in cells) and not _NUMBER_PATTERN.search(texts[0])
 
 
+_R443_HEADERLESS_FIRST_DATA_ROW = True   # R443
+_GROUPED_AMOUNT_CELL = re.compile(r"\(?-?\d{1,3}(?:,\d{3})+\)?")
+
+
+def _row_is_labelled_amount_row(row) -> bool:
+    """R443 - a grid row whose first physical cell is a text label (has a Hangul/Latin letter, no digits-only
+    content) and that prints two or more comma-grouped amounts is a data row, never a header row (a year header
+    prints '2014'/'2013' without a comma)."""
+    physical = [" ".join(c.text.split()) for c in row if not c.inherited]
+    if len(physical) < 3 or not re.search(r"[가-힣A-Za-z]", physical[0]):
+        return False
+    return sum(1 for t in physical[1:] if _GROUPED_AMOUNT_CELL.fullmatch(t)) >= 2
+
+
 def _grid_header_split(table, *, use_header_span: bool = False):
     """`expand_table_grid`로 표를 펼치고 헤더 구간(n_header)·라벨 영역 폭(offset=LV′)·
     헤더 그리드 폭(width)을 계산한다 — **한 곳에서만** 한다.
@@ -1931,7 +1945,13 @@ def _grid_header_split(table, *, use_header_span: bool = False):
     if _R418_DASH_ROW_THEN_PERIOD_HEADER and 0 < n_header < len(grid_rows) - 1 \
             and _is_dash_only_row(grid_rows[n_header]) and _is_period_word_row(grid_rows[n_header + 1]):
         n_header += 2        # R418: '액면이자율 | - | - | -' then '| 당반기말 | 전기말 | ...' is still the header
-    if (n_header == 0 or n_header >= len(grid_rows)) and len(grid_rows) > 1:
+    # R443: a headerless table (a continuation printed without THEAD) starts straight with a data row
+    # ('취득원가 | 60,784,488 | 27,605,579 | ...'): a text label + two or more comma-grouped amounts. The forced
+    # one-row header below would swallow it (its amounts become column labels, the row is not loaded).
+    _r443_first_row_is_data = (
+        _R443_HEADERLESS_FIRST_DATA_ROW and n_header == 0 and len(grid_rows) > 1
+        and _row_is_labelled_amount_row(grid_rows[0]))
+    if (n_header == 0 or n_header >= len(grid_rows)) and len(grid_rows) > 1 and not _r443_first_row_is_data:
         # ★2026-08-08(T3.6 회귀 수정): 판정 실패의 두 형태를 전부 헤더=1행으로 강제 폴백한다.
         #   ①n_header==0 — 첫 행 자체가 "숫자처럼" 보여 즉시 break(예: 헤더 셀이 연도 "2020"
         #     하나뿐 — _NUMBER_PATTERN 은 콤마 없는 4자리 숫자도 맞다고 본다).

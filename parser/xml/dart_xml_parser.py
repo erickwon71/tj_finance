@@ -505,6 +505,13 @@ _R427_FIRST = re.compile(rb"(\s*\(?-?\d{1,3}(?:,\d{3})+\)?[ \t]*)&cr;(?=\s*\S)")
 _R427B_WON_SUFFIX = True
 _R427_FIRST_WON = re.compile(rb"(\s*\(?-?\d{1,3}(?:,\d{3})+\)?(?:\xbf\xf8|\xec\x9b\x90)?[ \t]*)&cr;(?=\s*\S)")
 _R427_MORE = re.compile(rb"\d{1,3}(?:,\d{3})+|\d{4,}")
+# R427-c (2026-12-24): (1) the cell may be wrapped in one plain <SPAN>...</SPAN> ('<SPAN>25,500,000 &cr;4매 </SPAN>', a 합계 row of
+# a 담보제공자산 table), (2) the only later line may be a small count with its unit ('4매', '3주', '2좌') instead of a second amount.
+# The units are matched in both file encodings (cp949 / utf-8).
+_R427C_SPAN_AND_COUNT = True
+_R427C_UNITS = "|".join(re.escape(u.encode(e)).decode("latin-1") for u in ("매", "주", "좌") for e in ("cp949", "utf-8"))
+_R427C_SPAN_OPEN = re.compile(rb"\s*<SPAN\b[^>]*>\s*")
+_R427C_COUNT_TAIL = re.compile(rb"\s*\d{1,3}[ \t]*(?:" + _R427C_UNITS.encode("latin-1") + rb")[ \t]*(?:</SPAN>)?\s*")
 
 
 def _break_first_line_amount(raw: bytes) -> bytes:
@@ -517,10 +524,23 @@ def _break_first_line_amount(raw: bytes) -> bytes:
     def cell(m):
         c = m.group(0)
         body = m.group(2)
-        fm = (_R427_FIRST_WON if _R427B_WON_SUFFIX else _R427_FIRST).match(body)
-        if not fm or b"<" in body or not _R427_MORE.search(body[fm.end():]):
+        pre = b""
+        if _R427C_SPAN_AND_COUNT and body.count(b"<") == 2 and body.rstrip().endswith(b"</SPAN>"):
+            sm = _R427C_SPAN_OPEN.match(body)
+            if sm:
+                pre, body_in = body[:sm.end()], body[sm.end():]
+            else:
+                return c
+        else:
+            body_in = body
+        fm = (_R427_FIRST_WON if _R427B_WON_SUFFIX else _R427_FIRST).match(body_in)
+        if not fm or (b"<" in body_in and not pre):
             return c
-        return c.replace(body, fm.group(1) + b"&#10;" + body[fm.end():], 1)
+        rest = body_in[fm.end():]
+        count_tail = _R427C_SPAN_AND_COUNT and _R427C_COUNT_TAIL.fullmatch(rest) is not None
+        if not ((_R427_MORE.search(rest) and not pre) or count_tail):      # a SPAN-wrapped cell is read only for the count tail
+            return c
+        return c.replace(body, pre + fm.group(1) + b"&#10;" + rest, 1)
 
     def fix(m):
         tr = m.group(0)

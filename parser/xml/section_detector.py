@@ -251,7 +251,8 @@ def table_has_amount_rows(tbl: etree._Element, minimum: int = 2) -> bool:
     for tr in table_direct_rows(tbl):
         cells = [c.strip() for c in _get_cells(tr)]
         has_label = any(_HANGUL_RE.search(c) for c in cells)
-        has_amount = any(_AMOUNT_CELL_RE.match(c) for c in cells)
+        # R432-c: a stacked cell marked by R296 ('\ue001\ue001210,784') still prints its amounts, one per marked line
+        has_amount = any(_AMOUNT_CELL_RE.match(x.strip()) for c in cells for x in c.split("\ue001"))
         if has_label and has_amount:
             n += 1
             if n >= minimum:

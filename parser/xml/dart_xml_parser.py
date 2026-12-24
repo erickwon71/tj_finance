@@ -397,6 +397,28 @@ def _legacy_note_heading_re() -> re.Pattern:
 
 _LEGACY_NOTE_HEADING = _legacy_note_heading_re()
 
+# R432-c (2026-12-24): the legacy layout (R416 reads its note zones at the element level) has note zones that R432's one printed
+# heading form does not catch: (a) a short marker line with a symbol/enumerator or '관한' ('▣연결재무제표 주석', '1. 당반기 연결재무제표 주석',
+# 'Ⅰ. 연결재무제표에 관한 주석'), (b) NO marker at all (R416-c): the notes follow the statements directly and open with a numbered
+# heading ('1. 일반사항', '2. 유의적인 회계정책'). The byte-level region (until the next section element, like R432) is opened by (a) the marker
+# line, or (b) the first '1. …' heading printed after the first 현금흐름표 title cell.
+_R432C_LEGACY_ZONES = True
+
+
+def _r432c_res():
+    marker, opener, stmt = [], [], []
+    for enc in ("utf-8", "cp949"):
+        sym = "(?:(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+\\.|\\d+[.)]|\\([0-9가-하]\\)|[가-하][.)]|[▣■□◆◇●○◎▶▷※★☆])\\s*)*"
+        mid = sym + "(?:당반기|당분기|당기|당)?\\s*(?:연결|별도|개별)?\\s*재무제표(?:\\s*등)?\\s*(?:에\\s*대한|의\\s*대한|에\\s*관한|의)?\\s*주석(?:\\s*사항)?(?:\\s*등)?(?:\\s*-\\s*계속)?"
+        marker.append((rb"<(?:P|SPAN)\b[^>]*>\s*(?:<|&lt;|\[)?\s*" + mid.encode(enc) + rb"\s*(?:>|&gt;|\])?\s*(?:&cr;|\s)*</(?:P|SPAN)>"))
+        opener.append(rb"<(?:P|SPAN)\b[^>]*>(?:\s|&cr;|<SPAN\b[^>]*>)*1\s*(?:\.|" + "．".encode(enc) + rb")\s*[^\s<&\d]")
+        stmt.append(rb">\s*(?:<SPAN[^>]*>\s*)?" + "(?:연결\\s*)?현금흐름표".encode(enc) + rb"\s*<")
+    return (re.compile(b"|".join(marker), re.DOTALL), re.compile(b"|".join(opener), re.DOTALL),
+            re.compile(b"|".join(stmt), re.DOTALL))
+
+
+_R432C_MARKER, _R432C_OPENER, _R432C_STMT = _r432c_res()
+
 
 def _note_section_starts(raw: bytes) -> tuple[list[int], list[bool]]:
     """Start offsets of the SECTION-1/2 elements and whether each is a note section (title has '주석').
@@ -408,6 +430,12 @@ def _note_section_starts(raw: bytes) -> tuple[list[int], list[bool]]:
         is_note.append(any(w in m.group(2) for w in _NOTE_WORDS))
     if _R432_LEGACY_NOTE_HEADING and not any(is_note):
         extra = [m.start() for m in _LEGACY_NOTE_HEADING.finditer(raw)]
+        if _R432C_LEGACY_ZONES and not extra:
+            extra = [m.start() for m in _R432C_MARKER.finditer(raw)]
+            if not extra:
+                sm = _R432C_STMT.search(raw)
+                om = _R432C_OPENER.search(raw, sm.end()) if sm else None
+                extra = [om.start()] if om else []
         if extra:
             merged = sorted([(p0, n0) for p0, n0 in zip(pos, is_note)] + [(x, True) for x in extra])
             pos, is_note = [a for a, _ in merged], [b for _, b in merged]

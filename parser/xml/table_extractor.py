@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 from lxml import etree
 
-from parser.common.amount_normalizer import (parse_amount, normalize_account_name,
+from parser.common.amount_normalizer import (is_split_grouped_amount, parse_amount, normalize_account_name,
                                              strip_cell_whitespace, _TRAIL_DECOR_RE,
                                              _is_complete_number)
 
@@ -1115,7 +1115,8 @@ def _header_column_stack(grid: list[list[str]], col: int) -> list[str]:
 
 def _row_has_amount(cell_texts: list[str]) -> bool:
     """`cell_texts` 중 하나라도 진짜 금액처럼 보이면(`_NUMBER_PATTERN` 매치) True."""
-    return any(_NUMBER_PATTERN.match(t.strip()) for t in cell_texts if t.strip())
+    # R442: a split amount ('4,260,8 78', '(1,26\n3)') is an amount too - else its row is mistaken for a header row
+    return any(_NUMBER_PATTERN.match(t.strip()) or is_split_grouped_amount(t) for t in cell_texts if t.strip())
 
 
 def _looks_like_header_row(cell_texts: list[str]) -> bool:

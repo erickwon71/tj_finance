@@ -265,6 +265,7 @@ from fin2.extract import legacy_notes as _legacy_notes
 from parser.common.amount_normalizer import (
     detect_unit_declaration, parse_amount, parse_amount_decimal, fractional_or_none,
     normalize_account_name, strip_cell_whitespace, is_malformed_comma_amount_cell, _CELL_OWN_WON_RE)
+from parser.common.amount_normalizer import is_split_grouped_amount   # R442
 from parser.common.amount_normalizer import r278b_scope as _r278b_scope   # R278-b (FY2014+ two-piece space thousands)
 
 from parser.xml.section_detector import (
@@ -1920,8 +1921,10 @@ def _grid_header_split(table, *, use_header_span: bool = False):
     n_header = 0
     for row in grid_rows:
         physical_texts = [" ".join(c.text.split()) for c in row if not c.inherited]
+        # R442: a split amount ('2,442,38 0') is an amount too - else the first data row is read as header
         if len(physical_texts) > 1 and any(_NUMBER_PATTERN.search(t) or _PAIR_AMOUNT_CELL.match(t)
                                            or split_amount_with_tail(t) is not None or is_stacked_amount_cell(t)
+                                           or is_split_grouped_amount(t)
                                            for t in physical_texts[1:]):
             break
         n_header += 1

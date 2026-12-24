@@ -126,6 +126,25 @@ class r278b_scope:
 
 _R301_DASH_LINES = True   # R301: '- \n- \n1,473,000,000' (several lone dash lines, then an amount line) is no negative amount
 _R296B_DASH_FIRST_LINE = True   # R296-b: '-\n3,272,017' (a lone dash line, then an amount line) is two stacked lines, not -3,272,017
+_R442_SPLIT_PIECES = True   # R442: '2,442,38 0' / '(1,26\n3)' (one printed amount broken into pieces) counts as an amount cell
+_R442_JOINED_RE = re.compile(r"\(?-?\d{1,3}(?:,\d{3})+\)?")
+
+
+def is_split_grouped_amount(text: str) -> bool:
+    """R442 - True when `text` is one thousands-grouped amount broken into 2+ whitespace/newline pieces.
+
+    The pieces joined must form a valid grouped number with at least one comma ('2,442,38 0' -> 2,442,380,
+    '(1,26\n3)' -> (1,263)). Pieces that are two amounts ('19,200,000 2,820,000' -> '19,200,0002,820,000'), dates
+    ('2018 3 31', no comma) and lone dash pieces ('-\n3,272,017', R296-b/R301) do not qualify. Used by the row/header
+    gates, which compare the cell text as printed; `parse_amount` already reads such cells."""
+    if not _R442_SPLIT_PIECES or not text:
+        return False
+    parts = text.split()
+    if len(parts) < 2 or any(re.fullmatch(r"[-\u2212\u2013\u2014]", p) for p in parts):
+        return False
+    return bool(_R442_JOINED_RE.fullmatch("".join(parts)))
+
+
 def _is_complete_number(tok: str) -> bool:
     """토큰 하나가 **온전한 금액 표기**인가 — 부호·괄호를 벗긴 뒤 3자리 그룹 또는 무콤마
     정수/소수. 한 셀 안에 이런 토큰이 둘 이상이면 이어붙이면 안 된다(`parse_amount` R1)."""

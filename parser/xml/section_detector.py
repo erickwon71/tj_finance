@@ -20,6 +20,8 @@ import re
 from typing import Optional
 from lxml import etree
 
+from parser.common.amount_normalizer import is_split_grouped_amount
+
 
 # ── 섹션명 패턴 ─────────────────────────────────────────────────────
 # 각 섹션 코드별로 TITLE 텍스트에서 찾을 키워드 패턴
@@ -252,7 +254,9 @@ def table_has_amount_rows(tbl: etree._Element, minimum: int = 2) -> bool:
         cells = [c.strip() for c in _get_cells(tr)]
         has_label = any(_HANGUL_RE.search(c) for c in cells)
         # R432-c: a stacked cell marked by R296 ('\ue001\ue001210,784') still prints its amounts, one per marked line
-        has_amount = any(_AMOUNT_CELL_RE.match(x.strip()) for c in cells for x in c.split("\ue001"))
+        # R442: a split amount ('2,442,38 0') is an amount cell too
+        has_amount = any(_AMOUNT_CELL_RE.match(x.strip()) or is_split_grouped_amount(x)
+                         for c in cells for x in c.split("\ue001"))
         if has_label and has_amount:
             n += 1
             if n >= minimum:

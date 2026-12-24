@@ -1699,7 +1699,25 @@ _PRINTED_DASHES = _LABEL_REGION_PLACEHOLDERS - {""}
 _PAIR_AMOUNT_CELL = re.compile(r"^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?\s*\(-?[\d,]+(?:\.\d+)?\)$")
 
 
+# R291-b (2026-12-25): a two-LINE cell whose first line is a (parenthesised) comma-grouped amount and whose second line is any
+# printed number - '(21,660)\n91', '(61,689)\n11,010', '(1,163)\n1', '(4,264,792)\n(0)' (a row packing an asset and its grant).
+# The cell is a pair amount like R291's: value not read, row and printed text kept. The break must be a real line break:
+# '1,234 5' on one line stays outside (a footnote number may follow an amount).
+_R291B_TWO_LINE_PAIR = True
+_TWO_LINE_PAIR_AMOUNT_CELL = re.compile(
+    r"^\(?-?\d{1,3}(?:,\d{3})+(?:\.\d+)?\)?[ \t]*\n[ \t]*\(?-?[\d,]*\d(?:\.\d+)?\)?$")
+
+
+# The reader glues the lines of such a cell ('(21,660)91'): a PARENTHESISED comma-grouped amount that is closed and then followed
+# directly by another number cannot be one number, so it is the same two-line pair.
+_GLUED_PAIR_AMOUNT_CELL = re.compile(r"^\(-?\d{1,3}(?:,\d{3})+(?:\.\d+)?\)\s*\(?-?[\d,]*\d(?:\.\d+)?\)?$")
+
+
 def is_pair_amount_cell(text: str) -> bool:
+    if (_R291B_TWO_LINE_PAIR and (_TWO_LINE_PAIR_AMOUNT_CELL.match((text or "").strip())
+                                  or _GLUED_PAIR_AMOUNT_CELL.match(" ".join((text or "").split())))
+            and split_amount_with_tail(text) is None):      # a cell R427/R294 already reads (first-line amount) keeps its value
+        return True
     return bool(_PAIR_AMOUNT_CELL.match(" ".join((text or "").split())))
 
 
@@ -1939,6 +1957,9 @@ def _grid_header_split(table, *, use_header_span: bool = False):
     for row in grid_rows:
         physical_texts = [" ".join(c.text.split()) for c in row if not c.inherited]
         # R442: a split amount ('2,442,38 0') is an amount too - else the first data row is read as header
+        physical_raw = [c.text for c in row if not c.inherited]      # R291-b: the line break is needed
+        if len(physical_texts) > 1 and any(is_pair_amount_cell(t) for t in physical_raw[1:] if _R291B_TWO_LINE_PAIR):
+            break
         if len(physical_texts) > 1 and any(_NUMBER_PATTERN.search(t) or _PAIR_AMOUNT_CELL.match(t)
                                            or split_amount_with_tail(t) is not None or is_stacked_amount_cell(t)
                                            or is_split_grouped_amount(t)

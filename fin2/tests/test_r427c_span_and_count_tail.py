@@ -36,7 +36,7 @@ def test_span_wrapped_amount_with_count_tail_is_read(tmp_path):
     assert row.value_won == 25500000                    # table unit 원
     assert "4매" in (row.value_raw or "")                # the whole print stays
     assert got[("합 계", 1)].value_won == 2000
-    assert ("비고", 0) not in got                        # a text line is not a count: unchanged
+    assert ("비고", 0) not in got or got[("비고", 0)].value_won is None   # a text line is not a count: not read (R444: row kept, value_raw only)
 
 
 def test_split_amount_with_tail_count_line():

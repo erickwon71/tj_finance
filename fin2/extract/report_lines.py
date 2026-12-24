@@ -1713,6 +1713,28 @@ _TWO_LINE_PAIR_AMOUNT_CELL = re.compile(
 _GLUED_PAIR_AMOUNT_CELL = re.compile(r"^\(-?\d{1,3}(?:,\d{3})+(?:\.\d+)?\)\s*\(?-?[\d,]*\d(?:\.\d+)?\)?$")
 
 
+# R444 (2026-12-25, user decision C): a note cell that mixes a comma-grouped amount with other printed text or numbers
+# ('61,601원', '28,100,000 4매', '3.85 6,332,840 (RMB 40,000)', 'USD 49,900') and that no reader above turns into a value
+# (R294/R427 first-line amount, R291 pair) is kept as a row with value_raw only - the print, no value. A cell with no
+# comma-grouped amount (a bare '56.12%', '수준3', '1,124회' without grouping) stays out, as before.
+_R444_MIXED_CELL = True
+_R444_GROUPED = re.compile(r"(?<![\d,.])\(?-?\d{1,3}(?:,\d{3})+(?:\.\d+)?\)?(?![\d,])")
+_R444_MAX_LEN = 80                      # a sentence is not a value cell
+_R444_FX_MARK = re.compile(r"[A-Z]{3}|[$\uffe5\u20ac\xa3]")   # a currency code / mark: R370 note_fx_amounts already holds the foreign amount
+_R444_MAX_HANGUL = 6                    # more Hangul than this is prose ('... 한도금액 USD 455백만이 포함되어 있습니다')
+
+
+def is_mixed_amount_cell(text: str) -> bool:
+    t = " ".join((text or "").split())
+    if not (_R444_MIXED_CELL and t and len(t) <= _R444_MAX_LEN and _R444_GROUPED.search(t)):
+        return False
+    if _R444_FX_MARK.search(t) or len(re.findall(r"[\uac00-\ud7a3]", t)) > _R444_MAX_HANGUL:
+        return False
+    if _R444_GROUPED.fullmatch(t):
+        return False                    # a lone amount is an ordinary value cell (unit rules decide), not a mixed one
+    return split_amount_with_tail(text) is None and not is_pair_amount_cell(text)
+
+
 def is_pair_amount_cell(text: str) -> bool:
     if (_R291B_TWO_LINE_PAIR and (_TWO_LINE_PAIR_AMOUNT_CELL.match((text or "").strip())
                                   or _GLUED_PAIR_AMOUNT_CELL.match(" ".join((text or "").split())))
@@ -2694,7 +2716,9 @@ def _emit_note_lines(
                         or (col_idx < len(row.raw_amounts) and is_pair_amount_cell(row.raw_amounts[col_idx]))
                         # R414: a comma-broken amount ('32,75') is not read as a number, row kept
                         or (col_idx < len(row.raw_amounts)
-                            and is_malformed_comma_amount_cell(row.raw_amounts[col_idx])))
+                            and is_malformed_comma_amount_cell(row.raw_amounts[col_idx]))
+                        # R444: a mixed cell (amount + other print) no reader turns into a value: row kept, print only
+                        or (col_idx < len(row.raw_amounts) and is_mixed_amount_cell(row.raw_amounts[col_idx])))
                     raw = row.raw_amounts[col_idx] if col_idx < len(row.raw_amounts) else ""
                     if emit_fx is not None and _R370_NOTE_FX_AMOUNTS:
                         for fx in extract_fx_cell(raw, label=row.account_name,

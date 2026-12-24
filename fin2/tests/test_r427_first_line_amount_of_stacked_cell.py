@@ -27,7 +27,7 @@ def test_first_line_amount_is_read(tmp_path):
                                  report_fiscal_period="FY", include_notes=True)
     got = {(l.label_raw, l.col_index): l.value_won for l in lines if l.statement == "note"}
     assert got[("토지", 1)] == 3600000000 and got[("건물", 1)] == 177000000
-    assert ("기계", 1) not in got                      # no later amount: unchanged (not read)
+    assert got.get(("기계", 1)) is None                # no later amount: not read (R444: the row is kept, value_raw only)
 
 
 def test_split_amount_with_tail_first_line():

@@ -33,7 +33,7 @@ def test_first_line_won_amount_is_read_unscaled(tmp_path):
     row = got[("교환가격", 0)]
     assert row.value_won == 42800                       # own '원': the table unit (천원) is not applied
     assert "2018년" in (row.value_raw or "")             # the whole print stays
-    assert ("비고", 0) not in got                        # no later amount: unchanged (not read)
+    assert ("비고", 0) not in got or got[("비고", 0)].value_won is None   # no later amount: not read (R444: row kept, value_raw only)
     assert got[("액면금액", 0)].value_won == 40500000000
 
 

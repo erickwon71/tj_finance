@@ -354,6 +354,22 @@ _R296_MARK = b"&#57345;"
 # R304 - the same for a row of exactly two lines (see _mark_stacked_rows); the downstream split is
 # report_lines._stacked_subrows.
 _R304_TWO_LINES = True
+# R296-c - a row whose label cell is ONE line but whose last cells are stacked: a name cell ('기초자산 가격&cr;기초자산
+# 변동성&cr;무위험이자율') followed by value cells of the same line count ('21,514원&cr;56.12%&cr;1.47%'), 파생상품부채
+# 평가표 (20200330004599 table 36). Only those cells' line breaks are marked; the other cells keep their text.
+_R296C_STACKED_VALUE_CELLS = True
+_R296C_MIN_LINES = 3
+_R296C_MAX_LINE_LEN = 40
+def _r296c_value_line_re() -> re.Pattern:
+    alts = []
+    for enc in ("utf-8", "cp949"):
+        units = "|".join(re.escape(u) for u in ("%", "%p", "원", "천원", "백만원", "회", "주", "좌", "배", "년", "개월", "일", "개", "명", "건"))
+        alts.append(("[\\(\\[]?-?[\\d,]+(?:\\.\\d+)?[\\)\\]]?\\s*(?:" + units + ")?").encode(enc))
+        alts.append(("연\\s*[\\d.]+\\s*%").encode(enc))             # '연 9%'
+    return re.compile(b"|".join(alts))
+
+
+_R296C_VALUE_LINE = _r296c_value_line_re()
 _R304_AMOUNT_LINE = re.compile(rb"\(?-?[\d,]+(?:\.\d+)?\)?")
 _R304_VALUE_LINE = re.compile(rb"|-|\(?-?[\d,]+(?:\.\d+)?\)?")
 
@@ -403,6 +419,32 @@ _R432B_PRINTED_ANGLE_TEXT = True
 _NESTED_TAG = re.compile(rb"<(?![\x80-\xff])" if _R432B_PRINTED_ANGLE_TEXT else rb"<")   # '<' followed by a non-ASCII byte (Korean word) is text
 
 
+def _mark_stacked_value_cells(tr: bytes, cells: list) -> bytes:
+    """R296-c: one-line label cell, then 2+ cells of the same line count m >= 3 (the first one a name cell without
+    any amount line, every other one printing a digit, each line short). Marks the line breaks of those cells only."""
+    counts = [c.count(b"&cr;") + 1 for c in cells]
+    idx = [i for i, n in enumerate(counts) if n > 1]
+    if len(idx) < 2 or len({counts[i] for i in idx}) != 1 or counts[idx[0]] < _R296C_MIN_LINES or idx[0] == 0:
+        return tr
+    names = [x.strip() for x in cells[idx[0]].split(b"&cr;")]
+    if any(not x or re.search(rb"\d", x) and _R304_AMOUNT_LINE.fullmatch(x) for x in names):
+        return tr
+    for i in idx[1:]:
+        lines = [x.strip() for x in cells[i].split(b"&cr;")]
+        if any(len(x) > _R296C_MAX_LINE_LEN for x in lines):
+            return tr
+        # a value line is empty, a dash or a bare number (with %, a unit word) - a header word with a digit ('제1039호에 따른') is not
+        vals = [x for x in lines if x and x != b"-"]
+        if not vals or any(not _R296C_VALUE_LINE.fullmatch(x) for x in vals):
+            return tr
+    if any(len(x) > _R296C_MAX_LINE_LEN for x in names):
+        return tr
+    out = tr
+    for i in idx:
+        out = out.replace(cells[i], cells[i].replace(b"&cr;", _R296_MARK), 1)
+    return out
+
+
 def _mark_stacked_rows(raw: bytes) -> bytes:
     """R296 applies to the notes only: the body statements (BS/IS/CF) read the same rows through their
     own path (R246/R258/R274), which must keep seeing the old cell text (코리안리 20180515001565 IS)."""
@@ -423,6 +465,8 @@ def _mark_stacked_rows(raw: bytes) -> bytes:
         if len(cells) < 2 or any(_NESTED_TAG.search(c) for c in cells):
             return tr
         k = cells[0].count(b"&cr;") + 1
+        if k == 1 and _R296C_STACKED_VALUE_CELLS:
+            return _mark_stacked_value_cells(tr, cells)
         if k < (2 if _R304_TWO_LINES else 3) or not cells[0].replace(b"&cr;", b"").strip():
             return tr
         if k == 2:

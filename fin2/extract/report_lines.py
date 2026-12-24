@@ -1829,6 +1829,42 @@ def _stacked_subrows(label: str, value_cells, offset: int):
     return out
 
 
+_R296C_STACKED_VALUE_CELLS = True                # R296-c: see parser/xml/dart_xml_parser.py
+
+
+def _stacked_value_subrows(label: str, value_cells, offset: int, label_cells=()):
+    """R296-c - ([base_cells], [(sub_label, {col_idx: line_text})]) for a row with a ONE-line first cell whose stacked
+    cells (marked lines) all carry the same number of lines: the first stacked cell is a name column (its line j
+    extends the label: 'parent>name j'; it may sit in the label area), each later stacked cell prints value j.
+    Cells that are not stacked stay on one base row without the stacked cells. None when the row is not of this shape."""
+    st = sorted([c for c in list(label_cells) + list(value_cells) if _STACK in c.text], key=lambda c: c.grid_col)
+    if len(st) < 2:
+        return None
+    parts = [c.text.split(_STACK) for c in st]
+    k = len(parts[0])
+    if k < 2 or any(len(p) != k for p in parts):
+        return None
+    names = [x.strip() for x in parts[0]]
+    if any(parse_amount(x, 1) is not None for x in names):
+        return None
+    if any(c.grid_col < offset for c in st[1:]):
+        return None                                          # only the name cell may sit in the label area
+    in_label = st[0].grid_col < offset
+    subs = []
+    for j in range(k):
+        if not names[j]:
+            continue
+        cols = {c.grid_col - offset: parts[n + 1][j].strip() for n, c in enumerate(st[1:]) if parts[n + 1][j].strip()}
+        if cols:
+            if in_label:
+                lab = ">".join([c.text.strip() if c is not st[0] else names[j] for c in label_cells if c.text.strip()])
+            else:
+                lab = f"{label.strip()}>{names[j]}"
+            subs.append((lab, cols))
+    base = [c for c in value_cells if _STACK not in c.text]
+    return base, subs
+
+
 # R418: a header block can continue past a row that prints only dashes ('액면이자율 | - | - | -', a printed row with no
 # amount) when the row right below it is the period header of the value columns ('| 당반기말 | 전기말 | 당반기말 | ...'). The
 # dash row has no amount, so the first-amount-row test ended the header there and the period row fell into the body: the
@@ -2376,6 +2412,34 @@ def _grid_body_rows(
         max_idx = max((c.grid_col - offset for c in value_cells), default=-1)
         sub = (_stacked_subrows(label, value_cells, offset)
                if (_STACK in label and not is_continuation and len(label_region_cells) == 1) else None)
+        vsub = None
+        if (_R296C_STACKED_VALUE_CELLS and not is_continuation and physical and _STACK not in physical[0].text
+                and any(_STACK in c.text for c in value_cells)):
+            vsub = _stacked_value_subrows(label, value_cells, offset, label_region_cells)
+        if vsub is not None and vsub[1]:
+            # R296-c: the non-stacked cells keep the row's own label (one base row), each printed stacked line
+            # becomes its own row 'label>name'.
+            base_cells, vsubs = vsub
+            groups = ([(label, {c.grid_col - offset: c.text for c in base_cells if c.text.strip()})]
+                      if any(c.text.strip() for c in base_cells) else [])
+            for sub_label, line_cells in groups + vsubs:
+                raw_sub = [""] * (max_idx + 1)
+                for ci, txt in line_cells.items():
+                    raw_sub[ci] = txt
+                raw_sub = apply_source_typo_fixes(raw_sub, rcept_no)
+                raw_sub = _join_split_leading_digit_by_row_sum(raw_sub)
+                raw_sub = _repair_dot_grouped_cells(raw_sub, sub_label, no_dot_repair_cols)
+                amt_sub = [parse_amount(t, multiplier) if t else None for t in raw_sub]
+                for _i in unresolved_dot_cell_indices(raw_sub, sub_label):
+                    if _i < len(amt_sub):
+                        amt_sub[_i] = None
+                out.append(RowData(
+                    account_name=sub_label.lstrip(), amounts=amt_sub, raw_amounts=raw_sub,
+                    header_hint=None, row_order=row_order, indent_level=_detect_indent(label),
+                    raw_indent=_first_cell_indent(tr),
+                ))
+                row_order += 1
+            continue
         if sub is not None:
             # R296: one source row packs several logical rows - one RowData per printed line
             for sub_label, line_cells in sub:

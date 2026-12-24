@@ -8002,7 +8002,7 @@ Q1 은 3개월 컨텍스트와 누적 컨텍스트의 기간이 같고 FY 는 3�
 
 ## R432-c. 구서식(2014) 필링의 바이트 단계 주석 구간을 마커 변형·무마커(R416-c)까지 넓힌다 (2026-12-24, 적용 계층: 2 — 읽기)
 
-> **상태** 유효(소급 대기) · **적용 계층** 2 · `parser/xml/dart_xml_parser.py`(`_R432C_LEGACY_ZONES`, `_R432C_MARKER`, `_R432C_OPENER`, `_R432C_STMT`, `_note_section_starts`) + `parser/xml/section_detector.py`(`table_has_amount_rows`)
+> **상태** 유효(소급 완료: 배치 435, 131필링 done 131 / failed 0, 2026-12-24) · **적용 계층** 2 · `parser/xml/dart_xml_parser.py`(`_R432C_LEGACY_ZONES`, `_R432C_MARKER`, `_R432C_OPENER`, `_R432C_STMT`, `_note_section_starts`) + `parser/xml/section_detector.py`(`table_has_amount_rows`)
 >
 > **규칙** 바이트 단계의 주석 판정(`_note_section_starts`)은 SECTION 제목에 `주석` 이 있거나 R432 의 단독 문단이 있을 때만 주석 구간을 열었다. 구서식(`XI. 재무제표 등` 한 구역)은 R416 이 요소 단계에서 주석 구역을 읽지만 바이트 단계는 0 이라 R296 계열(R296·R296-b·R296-c·R304)·R427 계열(R427·R427-b·R427-c)이 전혀 닿지 않았다. 주석 제목이 하나도 없을 때 (a) `▣연결재무제표 주석`·`1. 당반기 연결재무제표 주석`·`Ⅰ. 연결재무제표에 관한 주석` 같은 짧은 마커 문단, 또는 (b) 마커가 전혀 없으면(R416-c) 첫 `현금흐름표` 제목 칸 뒤에 처음 나오는 `1. …` 번호 문단이 구간을 연다. 구간은 다음 SECTION 요소까지(R432 와 같음).
 > **함께 고친 것** `table_has_amount_rows` 는 R296 이 표식(U+E001)을 단 칸(`&#57345;&#57345;210,784`)의 금액을 못 봐 금액 행이 모자란 표를 통째로 버렸다(삼화전기 20141128000633 표 84 의 `무형자산상각비>판매비와관리비` 210,784). 표식 줄마다 금액인지 본다.
@@ -8061,7 +8061,7 @@ Q1 은 3개월 컨텍스트와 누적 컨텍스트의 기간이 같고 FY 는 3�
 
 ## R427-c. 단순 `<SPAN>` 로 감싼 칸과 뒷줄이 `4매` 같은 수량 낱말인 칸도 R427 첫 줄 금액으로 읽는다 (2026-12-24, 적용 계층: 2 — 읽기)
 
-> **상태** 유효(소급: 측정 후 기록) · **적용 계층** 2 · `parser/xml/dart_xml_parser.py`(`_R427C_SPAN_AND_COUNT`, `_R427C_COUNT_TAIL`, `_break_first_line_amount`) + `fin2/extract/report_lines.py`(`_R427C_SPAN_AND_COUNT`, `_R427C_COUNT_LINE`, `split_amount_with_tail` 의 R427 폴백)
+> **상태** 유효(소급 완료: 배치 435, 131필링 중 감성코퍼레이션 6필링에 `합계 … \n4매` 행 확인, 2026-12-24) · **적용 계층** 2 · `parser/xml/dart_xml_parser.py`(`_R427C_SPAN_AND_COUNT`, `_R427C_COUNT_TAIL`, `_break_first_line_amount`) + `fin2/extract/report_lines.py`(`_R427C_SPAN_AND_COUNT`, `_R427C_COUNT_LINE`, `split_amount_with_tail` 의 R427 폴백)
 >
 > **규칙** R427 과 같은 조건(라벨 칸 한 줄, 값 칸 첫 줄이 쉼표 묶음 금액)에서 뒷줄이 다른 금액이 아니라 **단위 낱말이 붙은 한 줄짜리 수량**(`4매`·`3주`·`2좌`, 1~3자리 + `매`/`주`/`좌`, cp949·utf-8 양쪽)이고, 칸 전체가 하나의 단순 `<SPAN>…</SPAN>` 로 감싸여 있어도(`<SPAN>25,500,000 &cr;4매 </SPAN>`) 첫 줄 금액을 읽는다. 뒷줄은 싣지 않고 인쇄 전체가 `value_raw`.
 > **왜** 감성코퍼레이션 담보제공자산 표 `합계` 행의 수량 칸(`25,500,000 &cr;4매`, 주식 수 합과 골프회원권 매수가 한 칸에 찍힘)이 `<SPAN>` 때문에 R427 이 건너뛰고, 뒷줄 `4매` 가 금액이 아니라 거절돼 행이 `note_lines` 에 없었다(이슈 1041613·1040207).

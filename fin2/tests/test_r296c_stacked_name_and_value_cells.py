@@ -43,3 +43,10 @@ def test_header_words_with_digits_are_not_marked():
     tr = ("<SECTION-1><TITLE>주석</TITLE><TR><TD>구분</TD><TD>기업회계기준서&cr;제1039호에 따른&cr;장부금액</TD>"
           "<TD>금융자산&cr;금융부채&cr;합계</TD></TR>").encode("utf-8")
     assert dp._R296_MARK not in dp._mark_stacked_rows(tr)
+
+
+def test_shorter_two_line_text_cell_does_not_block_the_split(tmp_path):
+    row = ("<TR><TD>전환권</TD><TD>17,849</TD><TD>모형명&cr;(영문 설명)</TD>"
+           "<TD>기초자산 가격&cr;기초자산 변동성&cr;행사가격</TD><TD>21,514원&cr;56.12%&cr;19,166원</TD></TR>\n")
+    got = {(l.label_raw.strip(), l.col_index): l.value_won for l in _rows(tmp_path, row)}
+    assert got[("전환권>기초자산 가격", 3)] == 21514 and got[("전환권>행사가격", 3)] == 19166

@@ -423,8 +423,9 @@ def _mark_stacked_value_cells(tr: bytes, cells: list) -> bytes:
     """R296-c: one-line label cell, then 2+ cells of the same line count m >= 3 (the first one a name cell without
     any amount line, every other one printing a digit, each line short). Marks the line breaks of those cells only."""
     counts = [c.count(b"&cr;") + 1 for c in cells]
-    idx = [i for i, n in enumerate(counts) if n > 1]
-    if len(idx) < 2 or len({counts[i] for i in idx}) != 1 or counts[idx[0]] < _R296C_MIN_LINES or idx[0] == 0:
+    top = max(counts)
+    idx = [i for i, n in enumerate(counts) if n == top]          # a shorter stacked cell (a wrapped 2-line text) is left as it is
+    if len(idx) < 2 or top < _R296C_MIN_LINES or idx[0] == 0:
         return tr
     names = [x.strip() for x in cells[idx[0]].split(b"&cr;")]
     if any(not x or re.search(rb"\d", x) and _R304_AMOUNT_LINE.fullmatch(x) for x in names):

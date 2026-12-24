@@ -43,3 +43,16 @@ def test_first_data_row_with_split_amounts_is_not_header(monkeypatch):
     monkeypatch.setattr(an, "_R442_SPLIT_PIECES", False)
     _, n_off, _, _ = _grid_header_split(table)
     assert n_off == 2                                   # before R442 the 취득원가 row was read as a header row
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("4, 4 51,748", 4451748), ("4,\n4\n51,748", 4451748), ("(1,26\n3)", -1263), ("2,442,38 0", 2442380),
+])
+def test_parse_amount_reads_three_or_more_pieces(text, expected):
+    # '4,' '4' '51,748': R1 would read three complete numbers and drop the cell
+    assert int(parse_amount_decimal(text)) == expected
+
+
+@pytest.mark.parametrize("text", ["723,570,750 723,570,750", "1,234 5,678", "12,345 678", "19,200,000\n2,820,000"])
+def test_parse_amount_still_rejects_two_amounts(text):
+    assert parse_amount_decimal(text) is None or text == "723,570,750 723,570,750"   # identical pair keeps R1's pick

@@ -492,6 +492,14 @@ def parse_amount_decimal(cell_text: str, multiplier: int = 1) -> Optional[Decima
             cell_text = joined
             toks = [joined]
 
+    # ── R442(2026-12-25): a thousands-grouped amount broken into three or more pieces ('4,' '4' '51,748' = 4,451,748).
+    #   R1 would see three complete numbers ('4,' reads as 4, '4', '51,748') and drop the cell. When the pieces joined
+    #   are one valid grouped number (comma required) it is one amount; two amounts ('723,570,750 723,570,750')
+    #   never join into a valid grouped number, so R1 keeps its meaning for them.
+    if _R442_SPLIT_PIECES and len(toks) >= 3 and is_split_grouped_amount(cell_text):
+        cell_text = "".join(toks)
+        toks = [cell_text]
+
     # ── R278(2026-10-23): 천단위 구분이 콤마 대신 **공백**으로 인쇄된 서식.
     #   '860 400 551' 은 세 값이 아니라 860,400,551 하나다(알엔티엑스 20161114002611 SCE
     #   `전환상환우선주 전환권 행사`). 첫 조각 1~3자리 + 뒤 조각이 모두 정확히 3자리이고 조각이

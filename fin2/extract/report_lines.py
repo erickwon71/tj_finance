@@ -1901,13 +1901,16 @@ _GROUPED_AMOUNT_CELL = re.compile(r"\(?-?\d{1,3}(?:,\d{3})+\)?")
 
 
 def _row_is_labelled_amount_row(row) -> bool:
-    """R443 - a grid row whose first physical cell is a text label (has a Hangul/Latin letter, no digits-only
-    content) and that prints two or more comma-grouped amounts is a data row, never a header row (a year header
-    prints '2014'/'2013' without a comma)."""
+    """R443 - a grid row that starts with text label cell(s) (a footnote marker cell such as '(*)' may come first)
+    and then prints two or more comma-grouped amounts is a data row, never a header row (a year header prints
+    '2014'/'2013' without a comma). The label cells are the cells before the first comma-grouped amount."""
     physical = [" ".join(c.text.split()) for c in row if not c.inherited]
-    if len(physical) < 3 or not re.search(r"[가-힣A-Za-z]", physical[0]):
+    first_amount = next((i for i, t in enumerate(physical) if _GROUPED_AMOUNT_CELL.fullmatch(t)), None)
+    if first_amount is None or first_amount == 0:
         return False
-    return sum(1 for t in physical[1:] if _GROUPED_AMOUNT_CELL.fullmatch(t)) >= 2
+    if not re.search(r"[가-힣A-Za-z]", " ".join(physical[:first_amount])):
+        return False
+    return sum(1 for t in physical[first_amount:] if _GROUPED_AMOUNT_CELL.fullmatch(t)) >= 2
 
 
 def _grid_header_split(table, *, use_header_span: bool = False):

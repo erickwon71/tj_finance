@@ -33,9 +33,11 @@ def test_year_header_row_is_still_header():
 
 @pytest.mark.parametrize("cells,expected", [
     (["취득원가", "60,784,488", "27,605,579"], True),
+    (["(*)", "1.일시적차이로 인한 기말 순이연법인세부채", "(232,207)", "220,307"], True),   # footnote marker cell first
     (["구분", "2014", "2013"], False),
     (["취득원가", "60,784,488", "-"], False),            # only one grouped amount: not enough to call it data
     (["1,000", "2,000", "3,000"], False),                # no text label
+    (["(*)", "(232,207)", "220,307"], False),            # a marker is not a label
 ])
 def test_labelled_amount_row(cells, expected):
     class C:                                              # minimal grid cell stand-in

@@ -2032,6 +2032,13 @@ _DOT_GROUPED_RE = re.compile(
 _DOT_THEN_COMMA_RE = re.compile(
     r"^([(\[]?\s*[-−△▲]?\s*)(\d{1,3})\.(\d{3}(?:,\d{3})+)(\s*[)\]]?)$")
 
+# R446 - a '.'-grouped amount with two or more dots ('3.255.883', '(1.049.452)'): the thousands separator is
+#   printed as a dot. `_DOT_GROUPED_RE` needs a single dot, so such a cell was neither read as a number
+#   (`parse_amount` -> None) nor listed as unreadable, and its row vanished without a trace. Like R160 the cell is
+#   not read (R0-2: no guessing which dot is a separator) but its row is kept with value NULL and the printed text.
+_R446_MULTI_DOT_GROUPING = True
+_MULTI_DOT_GROUPED_RE = re.compile(r"^[(\[]?\s*[-−△▲]?\s*\d{1,3}(?:\.\d{3}){2,}\s*[)\]]?$")
+
 
 # ★R159(2026-09-22) — **원문 자체의 오타 셀**을 rcept 단위 예외목록으로 교정한다.
 #   R118("원문 자체의 헤더 오타"를 rcept 목록으로 교정)과 **같은 패턴**이고, 같은 이유로
@@ -2641,6 +2648,7 @@ def unresolved_dot_cell_indices(amount_cells: list[str],
             if _DOT_GROUPED_RE.match((c or "").strip())
             or _DOT_THEN_COMMA_RE.match((c or "").strip())
             or _UNBALANCED_BRACKET_AMOUNT_RE.match((c or "").strip())
+            or (_R446_MULTI_DOT_GROUPING and _MULTI_DOT_GROUPED_RE.match((c or "").strip()))
             or (_R273_BROKEN_COMMA_GROUPING and _is_broken_comma_grouping(c))
             or (_R279_DOUBLED_AMOUNT_CELL and _is_doubled_amount_cell(c))]
 

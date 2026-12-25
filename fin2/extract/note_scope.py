@@ -146,6 +146,9 @@ _BANNER_MAX_LEN = 14
 _R431_QUALIFIED_BANNER = True
 _R423_BANNER_NO_FIGURES = True
 _FIGURE_IN_TEXT = re.compile(r"\d[\d,.]*(?:원|%|주|천원|백만원)")
+# R423-b: a per-share line ('전기 : 주당 0.0390036') or any line with a decimal figure is no period banner either
+_R423B_PER_SHARE_LINE = True
+_PER_SHARE_OR_DECIMAL = re.compile(r"주당|\d\.\d")
 
 
 def body_period_banner(label: str | None, amounts) -> int | None:
@@ -164,6 +167,8 @@ def body_period_banner(label: str | None, amounts) -> int | None:
         return None
     if _R423_BANNER_NO_FIGURES and _FIGURE_IN_TEXT.search(text):
         return None             # R423: '전기 3,300원(66%)' (a line of a dividend label stack) is no period banner
+    if _R423B_PER_SHARE_LINE and _PER_SHARE_OR_DECIMAL.search(text):
+        return None             # R423-b: '전기 : 주당 0.0390036' prints a per-share figure, it is a text line
     return period_rank(text)
 
 

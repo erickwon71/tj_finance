@@ -66,6 +66,11 @@ _HEADER_WORD = r"(?:장부|금액|잔액|합계|누적|3개월|취득|공정|기
 # period ('당기손익인식' was already excluded by R417-b), so the prior-period word later in the path decides
 # R411-h: the FVTPL / OCI-reclassification CATEGORY words ('당기손익_공정가치…', '당기손익 재분류 미대상', '당반기 손익으로 인식')
 # are no period word for 당기/당분기/당반기 alike
+# R411-k (2026-12-25): '당기손익금융부채' / '당기손익금융자산처분손실' is the FVTPL category too; and a cost lead
+# ('당3분기 비용으로 인식>…>전기', a row banner swallowed into the header) does not make a later bare prior column current
+_R411K_LEAD = True
+_FVTPL_FIN_LEAD = re.compile(r"^당(?:기|분기|반기)손익금융")
+_COST_LEAD = re.compile(r"^당(?:기|분기|반기|[1-4]분기)(?:말)?비용으로인식")
 _CAT = r"손익인식|손익으로|손익[-‐‑–—_]|손익공정|손익측정|손익재분류"
 _R438_NUMBERED_QUARTER = True       # R438: '당3분기'·'전3분기'·'전년동기' are period words
 _CUR_SEG = re.compile(r"^(?:당기(?!" + _CAT + r")|당분기(?!" + _CAT + r")|당반기(?!" + _CAT + r")|금기)(?:(?:말|초)|(?![가-힣])|(?=" + _HEADER_WORD + "))")
@@ -124,6 +129,10 @@ def period_rank(col_label: str | None):
     for i, seg in enumerate(segs):
         if _R417C_ROLLOVER and _ROLLOVER_SEG.match(seg):
             return 0
+        if _R411K_LEAD and _FVTPL_FIN_LEAD.match(seg):
+            continue                    # R411-k: '당기손익금융…' names a category, not a period
+        if _R411K_LEAD and _COST_LEAD.match(seg) and any(_PRIOR_WORD_SEG.match(t) for t in segs[i + 1:]):
+            return 1
         if _R438_NUMBERED_QUARTER:
             if _CUR_NUMQ_SEG.match(seg):
                 return 0

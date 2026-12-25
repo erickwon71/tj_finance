@@ -543,6 +543,11 @@ _R427_MORE = re.compile(rb"\d{1,3}(?:,\d{3})+|\d{4,}")
 # The units are matched in both file encodings (cp949 / utf-8).
 _R427C_SPAN_AND_COUNT = True
 _R427C_UNITS = "|".join(re.escape(u.encode(e)).decode("latin-1") for u in ("매", "주", "좌") for e in ("cp949", "utf-8"))
+# R427-d (2026-12-25): the later lines may be several counts ('28,100,000 &cr;4매&cr;2대'): every later line is a small count with
+# a unit (매/주/좌/대). Switch off = only a single count line as before.
+_R427D_MULTI_COUNT_TAIL = True
+_R427D_UNITS = "|".join(re.escape(u.encode(e)).decode("latin-1") for u in ("매", "주", "좌", "대") for e in ("cp949", "utf-8"))
+_R427D_COUNT_TAIL = re.compile(rb"(?:\s*\d{1,3}[ \t]*(?:" + _R427D_UNITS.encode("latin-1") + rb")[ \t]*(?:&cr;)?)+\s*(?:</SPAN>)?\s*")
 _R427C_SPAN_OPEN = re.compile(rb"\s*<SPAN\b[^>]*>\s*")
 _R427C_COUNT_TAIL = re.compile(rb"\s*\d{1,3}[ \t]*(?:" + _R427C_UNITS.encode("latin-1") + rb")[ \t]*(?:</SPAN>)?\s*")
 
@@ -570,7 +575,8 @@ def _break_first_line_amount(raw: bytes) -> bytes:
         if not fm or (b"<" in body_in and not pre):
             return c
         rest = body_in[fm.end():]
-        count_tail = _R427C_SPAN_AND_COUNT and _R427C_COUNT_TAIL.fullmatch(rest) is not None
+        count_tail = _R427C_SPAN_AND_COUNT and (_R427C_COUNT_TAIL.fullmatch(rest) is not None
+                                                or (_R427D_MULTI_COUNT_TAIL and _R427D_COUNT_TAIL.fullmatch(rest) is not None))
         if not ((_R427_MORE.search(rest) and not pre) or count_tail):      # a SPAN-wrapped cell is read only for the count tail
             return c
         return c.replace(body, pre + fm.group(1) + b"&#10;" + rest, 1)

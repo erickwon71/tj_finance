@@ -1798,6 +1798,8 @@ _R427_FIRST_LINE_AMOUNT = True                      # R427: see parser/xml/dart_
 _R427B_WON_SUFFIX = True                             # R427-b: the first line may carry its own '원'
 _R427C_SPAN_AND_COUNT = True                         # R427-c: the only later line may be a small count with a unit ('4매')
 _R427C_COUNT_LINE = re.compile(r"\s*\d{1,3}\s*[매주좌]\s*")
+_R427D_MULTI_COUNT_TAIL = True                       # R427-d: several count lines ('4매\n2대'); the reader may have dropped later line breaks
+_R427D_COUNT_LINES = re.compile(r"(?:\s*\d{1,3}\s*[매주좌대])+\s*")
 _TAIL_REST = re.compile(r"^(?:\s*" + _TAIL_ITEM + r")+$")
 
 
@@ -1816,7 +1818,8 @@ def split_amount_with_tail(text: str) -> str | None:
     first_line = (text or "").lstrip().split("\n", 1)
     if (_R427_FIRST_LINE_AMOUNT and len(first_line) == 2 and first_line[1].strip()
             and (re.search(r"\d{1,3}(?:,\d{3})+|\d{4,}", first_line[1])      # a later line prints another amount
-                 or (_R427C_SPAN_AND_COUNT and _R427C_COUNT_LINE.fullmatch(first_line[1])))):   # R427-c: or a count with a unit
+                 or (_R427C_SPAN_AND_COUNT and (_R427C_COUNT_LINE.fullmatch(first_line[1])
+                                           or (_R427D_MULTI_COUNT_TAIL and _R427D_COUNT_LINES.fullmatch(first_line[1])))))):   # R427-c: or a count with a unit
         fl = first_line[0].strip()
         fm = _TAIL_FIRST.match(fl)
         # R427-b: the first line may end with its own '원' ('42,800원'); R294-g (`tail_has_own_unit`) then keeps the table unit off it

@@ -474,3 +474,23 @@ tests/ fin2/tests/` 전체 1059 passed(기존에 알려진 무관 실패
 > **발견** 2026-10-22·10-23 데일리 미러가 `KOSDAQ/00152783_코메론/half/2025/20260908000141.viewer.xml` 한 항목 때문에 통째로 실패했다(`storage_sync_log` failed 2건). 그날 받은 [기재정정]반기보고서 6건(지니틱스·종근당 3·아스트·툴젠)이 SD 에 없었다. 이후 성공한 미러의 창(R358: 마지막 성공 이후 최대 30일)에 들지 못해 한 달간 복구되지 않았다. 같은 계열 실패: 09-01(동양생명), 11-20 12:31(엔케이젠바이오텍, R357/R358 이 철자 문제로 처리). R371 이전에는 `--full` 외에 이 구멍을 메울 경로가 없었다.
 > **복구** 6건을 `rsync --files-from`(NAS 실제 철자)으로 SD 에 복사(2026-11-21, 21.7MB). 같은 기간 받은 2,707개 중 SD 에 없는 것은 1건(에코볼트 20261113000878, 2026-11-17 상장폐지 — NAS·SD 양쪽에 폴더 없음)뿐이다.
 > **테스트** `tests/test_sync_storage_mirror_missing_r371.py`(없는 항목 제외·나머지 전송, 목록 전부 없으면 rsync 안 부름, 전송 중 사라진 파일 재시도, 없는 파일 없는 rc=23 은 실패).
+
+## R445. 원문 저장소: NAS 가 1차, SD 는 덧붙이기 2차. 쓰기는 항상 NAS 로 가고, 모든 워크트리의 `raw_report` 심링크도 NAS 를 가리키며, SD 에만 남은 원문은 NAS 로 옮긴다 (2026-12-25, 적용 계층: 운영)
+
+> **규칙**
+> - **1차 (쓰기·정본)** = `/Volumes/tj_finance_data/raw_report` (NAS, RAID1). 프로젝트 `raw_report` 심링크는 NAS 를 가리킨다(`collector/storage_guard.py` I1, 미러 소스).
+> - **2차 (백업)** = `/Volumes/dart_data/raw_report` (SD). `scripts/sync_storage_mirror.py` 가 NAS→SD 로 **덧붙이기만** 한다(`--delete` 없음, R358·R371). 대량 **읽기**(전수 grep·재파싱)는 SD 를 경로로 직접 지정해 쓴다(메모리 `feedback-bulk-read-use-sdcard`). 심링크는 SD 로 돌리지 않는다.
+> - **워크트리도 같다.** `.claude/worktrees/*/raw_report` 는 NAS 를 가리켜야 한다. 워크트리 코드는 `BASE_DIR/raw_report` 로 쓰므로, 심링크가 SD 를 가리키면 그 워크트리가 만든 파일은 SD 에만 남는다.
+> - **SD-only 원문 금지.** SD 에만 있는 원문은 정본이 없는 상태다. 발견 즉시 NAS 로 복사한다(`rsync -a --ignore-existing`, 덮어쓰기·삭제 없이).
+> - **상장폐지 보관본**: NAS `archive/delisted/` 로 옮긴 기업의 SD 옛 원문 정리는 `scripts/delisting_manage.py --sync-backup`(수동, 연 1~2회)만 한다.
+> - **점검 방법** (읽기 전용): `rsync -a --dry-run --delete -i` 를 NAS→SD 로 돌린다. `*deleting` = SD 에만 있는 파일, `>f+++++++` = NAS 에만 있는 파일, `.d..t` = 디렉터리 시각만 다름(무해). 개수 대조는 `find … -name "*.att*"` 처럼 확장자별로 센다.
+>
+> **발견 (2026-12-25)** NAS 와 SD 대조 결과 SD-only 1,359개, NAS-only 2개, 시각만 다른 파일 3개.
+> - SD-only **첨부 1,189개** (`<rcept>.att*.xml`/`.att.json`, 전부 2026-12-19 기록) — R435 첨부 백필이 `camp_err_review` 워크트리(심링크 SD, 2026-09-20 설정)에서 돌아 SD 에만 쓰였다. NAS 에는 0개였다.
+> - SD-only **상장폐지 원문 170개** (`KOSDAQ/00480048_모다이노칩`, 2026 상장폐지 → NAS `archive/delisted/2026/`로 이동). SD 옛 원문은 보관 정리 대상이다(위 규칙).
+> - NAS-only 2개(`KOSDAQ/00442455…/20260515003027.xml`, `KOSPI/00992871…/20261022000500.viewer.xml`): 미러 창 밖이었다. SD 로 복사.
+> - 워크트리 `camp_err_review`·`camp_reload` 의 `raw_report` 심링크가 SD 를 가리키고 있었다(`camp_reload` 는 2026-12-20 생성 때부터).
+>
+> **조치** 첨부 1,189개를 SD→NAS 복사, NAS-only 2개를 NAS→SD 복사, 두 워크트리 심링크를 NAS 로 재지정(`ln -sfn`). 상장폐지 SD 원문은 사용자 요청으로 `delisting_manage.py --sync-backup --apply` 로 정리했다(2026-12-25): 모다이노칩(00480048, 105개·142MB)·코스나인(00442455, 1개). 정리 전에 SD 파일 전부가 아카이브에 같은 바이트로 있음을 확인했다. 모다이노칩 아카이브에는 2014 첨부 2개가 없었으므로 `archive/delisted/2026/00480048_모다이노칩/half/2014/` 에 복사한 뒤 정리했다(아카이브 105개). 첨부 2개는 NAS `raw_report` 에도 남아 있다.
+>
+> **테스트** 없음(운영 점검). 미러 회귀는 `tests/test_sync_storage_mirror_window_r358.py`, `tests/test_sync_storage_mirror_missing_r371.py`.

@@ -445,6 +445,10 @@ def _note_section_starts(raw: bytes) -> tuple[list[int], list[bool]]:
 # R432-b: a cell holding markup is not split; a printed angle-bracket word ('<상장주식>(주1)', '<수익증권>') is text, not markup
 _R432B_PRINTED_ANGLE_TEXT = True
 _NESTED_TAG = re.compile(rb"<(?![\x80-\xff])" if _R432B_PRINTED_ANGLE_TEXT else rb"<")   # '<' followed by a non-ASCII byte (Korean word) is text
+# R296-d: a plain <SPAN>...</SPAN> wrapper around the cell text is no nested markup for the stacked-row test (one
+#   wrapped cell used to keep the whole row from being split by line, e.g. 20180330000152 table 54).
+_R296D_PLAIN_SPAN = True
+_NESTED_TAG_NO_SPAN = re.compile(rb"<(?!/?SPAN\b)(?![\x80-\xff])" if _R432B_PRINTED_ANGLE_TEXT else rb"<(?!/?SPAN\b)")
 
 
 def _mark_stacked_value_cells(tr: bytes, cells: list) -> bytes:
@@ -491,7 +495,8 @@ def _mark_stacked_rows(raw: bytes) -> bytes:
         if tr.count(b"&cr;") < (2 if _R304_TWO_LINES else 4) or tr.count(b"<TR") != 1:
             return tr
         cells = [(c.group(2)) for c in _CELL_BLOCK.finditer(tr)]
-        if len(cells) < 2 or any(_NESTED_TAG.search(c) for c in cells):
+        nested = _NESTED_TAG_NO_SPAN if _R296D_PLAIN_SPAN else _NESTED_TAG
+        if len(cells) < 2 or any(nested.search(c) for c in cells):
             return tr
         k = cells[0].count(b"&cr;") + 1
         if k == 1 and _R296C_STACKED_VALUE_CELLS:

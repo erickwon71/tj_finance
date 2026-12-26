@@ -268,6 +268,79 @@ def closes_prior_block(label: str | None, amounts) -> bool:
     return bool(_CLOSING_BANNER.match(re.sub(r"\s+", "", label or "").rstrip(":：")))
 
 
+# R453 (2026-12-26): a roll-forward table that prints two periods one under the other as BALANCE rows with amounts:
+#   전기초 / movements / 전기말 / [당기초 /] movements / 당기말
+# (TS트릴리온 20260814002251 consolidated table 109, F&F홀딩스 20160330001659 consolidated table 53). '전기초' was no marker, so the prior
+# movements were loaded, and '전기말' opened a block that only '당기말' closed, so the CURRENT movements were not. The order of the
+# balance rows decides: the prior opening row opens the prior block, the current opening row closes it, and with no current
+# opening row the prior end row is the only prior row left (the movements under it lead to '당기말').
+_R453_BALANCE_ROWS = True
+PRIOR_OPEN, PRIOR_END, CURRENT_OPEN, CURRENT_END = "prior_open", "prior_end", "current_open", "current_end"
+BLOCK_OPEN, BLOCK_CLOSE, BLOCK_ONLY_ROW = "open", "close", "only"
+_DATE_TEXT = re.compile(r"(?:19|20)\d\d[.\-/년]\d{1,2}[.\-/월]\d{1,2}[일.]?")
+_ROLLOVER_BALANCE = re.compile(r"^전(?:기|분기|반기)말[(/·,]당(?:기|분기|반기)초\)?$")
+_BALANCE_WORD = re.compile(
+    r"^(전전?|당)(?:기|[1-4]?분기|반기)의?기?(초|말)"
+    r"(?:순부채|순자산|부채|자산)?(?:의?(?:잔액|잔고|금액|순?장부금액|순?장부가액|공정가치|현재))?$")
+
+
+def balance_row_kind(label: str | None) -> str | None:
+    """R453 - which balance a row prints: the WHOLE label is a balance word ('전기초', '전기말 장부금액', '2014.01.01(전기초)',
+    '당기말(2015.12.31)'). '전기말>취득원가' (a period block with its own item rows) and '전기초자(주)' are none."""
+    segs = [_DATE_TEXT.sub("", s) for s in re.sub(r"\s+", "", label or "").split(">")]
+    segs = [s for s in (re.sub(r"\(\)|[:：;]+$", "", s) for s in segs) if s]
+    if len(segs) != 1:
+        return None
+    word = segs[0]
+    if _ROLLOVER_BALANCE.match(word):
+        return CURRENT_OPEN                     # R417-c: one balance, the current opening
+    m = _BALANCE_WORD.match(_SEG_BRACKETS.sub("", word)) or _BALANCE_WORD.match(re.sub(r"\([^()]*\)$", "", word))
+    if not m:
+        return None
+    if m.group(1) == "당":
+        return CURRENT_OPEN if m.group(2) == "초" else CURRENT_END
+    if m.group(2) == "초":
+        return PRIOR_OPEN
+    return PRIOR_END if m.group(1) == "전" else None      # '전전기말' is not read
+
+
+def balance_block_events(seq) -> dict:
+    """R453 - {key: BLOCK_OPEN | BLOCK_CLOSE | BLOCK_ONLY_ROW} for the balance rows of ONE table in row order.
+    `seq` = [(key, kind, has_amount, is_exact_marker)]. A row without any printed cell is a banner (R417): it takes part in
+    the order but gets no event. Shared with the verification side (`machine_note._prior_block_rows`)."""
+    out: dict = {}
+    if not _R453_BALANCE_ROWS:
+        return out
+    for i, (key, kind, has_amount, exact) in enumerate(seq):
+        if not has_amount:
+            # a prior end row left blank between two printed balances (전기초 10 / 전기말 / 상각 / 당기말 8) is a balance that was
+            # not printed, not the banner of a prior block
+            if (kind == PRIOR_END and 0 < i < len(seq) - 1 and seq[i - 1][1] == PRIOR_OPEN and seq[i - 1][2]
+                    and seq[i + 1][1] == CURRENT_END and seq[i + 1][2]):
+                out[key] = BLOCK_ONLY_ROW
+            continue
+        before = next((k for _, k, _, _ in reversed(seq[:i]) if k != kind), None)
+        after = next((k for _, k, _, _ in seq[i + 1:] if k != kind), None)
+        following = seq[i + 1][1] if i + 1 < len(seq) else None
+        if kind == PRIOR_OPEN and after in (PRIOR_END, CURRENT_OPEN):
+            out[key] = BLOCK_OPEN
+        elif kind == CURRENT_OPEN and before in (PRIOR_OPEN, PRIOR_END):
+            out[key] = BLOCK_CLOSE
+        elif kind == PRIOR_END and before == PRIOR_OPEN:
+            # nothing current follows: an exact '전기말' keeps the rows below it prior as before (R411-c)
+            if following == CURRENT_END or (following in (None, PRIOR_OPEN) and not exact):
+                out[key] = BLOCK_ONLY_ROW
+    return out
+
+
+def balance_mark(label: str | None, raw_amounts):
+    """R453 - the mark the extractor hands over for a balance row, None for any other row."""
+    kind = balance_row_kind(label)
+    if kind is None:
+        return None
+    return kind, any((a or "").strip() for a in (raw_amounts or ())), row_marker(label) is not None
+
+
 def prior_row_block_keys(lines, marks=None) -> set:
     """{(basis, table_seq, row_order)} of the note rows inside a prior-period row block (R411-c/d).
 
@@ -284,7 +357,11 @@ def prior_row_block_keys(lines, marks=None) -> set:
         key = (l.basis, l.table_seq, l.row_order)
         if key not in marker:
             marker[key] = row_marker(getattr(l, "label_raw", None))
+    balance: dict = {}
     for b, t, r, m in (marks or ()):
+        if isinstance(m, tuple):                       # R453: a balance row (kind, has_amount, is_exact_marker)
+            balance.setdefault((b, t), []).append(((b, t, r), *m))
+            continue
         if (b, t, r) not in marker or marker[(b, t, r)] is None:
             marker[(b, t, r)] = m
     out: set = set()
@@ -303,11 +380,23 @@ def prior_row_block_keys(lines, marks=None) -> set:
             if (len(marked) == 2 and marker[marked[0]] == 1 and marker[marked[1]] == 0
                     and marked[0] == keys[0] and marked[1] == keys[-1] and len(keys) > 2):
                 movement[tab] = marked[0]
+    events: dict = {}
+    for tab, seq in balance.items():
+        if tab not in movement:
+            events.update(balance_block_events(sorted(seq, key=lambda s: s[0][2])))
+    if events:                                         # a balance row of dashes has no line, its event still counts
+        ordered = sorted(set(ordered) | set(events), key=lambda k: (str(k[0]), k[1] if k[1] is not None else -1, k[2]))
     for key in ordered:
         tab = (key[0], key[1])
-        m = marker[key]
+        m = marker.get(key)
         if m is not None:
             state[tab] = m == 1
+        event = events.get(key)                        # R453
+        if event is not None:
+            state[tab] = event == BLOCK_OPEN
+            if event == BLOCK_ONLY_ROW:
+                out.add(key)
+                continue
         if tab in movement:
             if key == movement[tab]:
                 out.add(key)

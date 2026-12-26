@@ -187,7 +187,7 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn69"
+TOOL_VERSION = "mn70"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN50_MOVEMENT_TABLE = True
 _MN53_QUALIFIED_MARKER = True          # mn53: a marker row may carry a parenthesised qualifier ('전기말(재작성된 금액):') when it prints no amount
@@ -391,7 +391,63 @@ def _prior_block_rows(grid) -> set:
             and marks[1][0] - marks[0][0] > 1
             and not any(_read_source_cell(c) is not None for row in grid[:marks[0][0]] for c in row[1:])):
         return {marks[0][0]}
+    if _MN70_BALANCE_ROWS:
+        out = _apply_balance_rows(grid, marks, out)
     return out
+
+
+# mn70 (2026-12-26, R453): a roll-forward table printed as 전기초 / 전기말 / [당기초] / 당기말 balance rows. The machine had the same
+# gap as the loader (no '전기초' marker; '전기말' ran on until '당기말'), so neither the loaded prior movements nor the missing current
+# ones were ever reported.
+_MN70_BALANCE_ROWS = True
+_DASH_CELL = re.compile(r"^[-‐‑–—−0]+$")
+
+
+def _balance_seq(grid) -> list:
+    from fin2.extract import note_scope as ns
+    seq = []
+    for i, row in enumerate(grid):
+        raw = [c for c in row if c and c.strip()]
+        while len(raw) > 1 and ns._DATE_TEXT.fullmatch(re.sub(r"\s+|&cr;", "", raw[0])):
+            raw = raw[1:]                                       # a date column in front of the label
+        cells = [c.replace("&cr;", "").strip() for c in raw]
+        kind = ns.balance_row_kind(cells[0]) if cells else None
+        if kind is None and raw and "&cr;" in raw[0] and any("&cr;" in c for c in raw[1:]):
+            # a stacked row ('당기초&cr;대손상각비' | '2,605&cr;867'): the loader splits it, its first line opens the period.
+            # A stacked prior END row is not read: its other lines may already be current movements.
+            kind = ns.balance_row_kind(raw[0].split("&cr;")[0])
+            if kind == ns.PRIOR_END:
+                kind = None
+            cells = [raw[0].split("&cr;")[0]] + [c.split("&cr;")[0].strip() for c in raw[1:]]
+        if kind is None:
+            continue
+        rest = cells[1:]
+        printed = [c for c in rest if _read_source_cell(c) is not None or _DASH_CELL.match(re.sub(r"\s+", "", c))]
+        if any(c not in printed and re.search(r"[가-힣A-Za-z]", c) for c in rest):
+            continue                                            # a header row or a row with an item label of its own
+        seq.append((i, kind, bool(rest), ns.row_marker(cells[0]) is not None))
+    return seq
+
+
+def _apply_balance_rows(grid, marks, out: set) -> set:
+    from fin2.extract import note_scope as ns
+    events = ns.balance_block_events(_balance_seq(grid))
+    if not events:
+        return out
+    exact = dict(marks)
+    res, state = set(), False
+    for i in range(len(grid)):
+        if i in exact:
+            state = exact[i] == 1
+        event = events.get(i)
+        if event is not None:
+            state = event == ns.BLOCK_OPEN
+            if event == ns.BLOCK_ONLY_ROW:
+                res.add(i)
+                continue
+        if state:
+            res.add(i)
+    return res
 
 
 def _label_like(a: str, b: str) -> bool:

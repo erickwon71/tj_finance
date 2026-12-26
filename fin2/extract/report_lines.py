@@ -2713,6 +2713,9 @@ def _emit_note_lines(
             cu = note_column_units(table, note_col_labels)
             node_roles = _classify_positions(note_rows)
             banner: str | None = None           # R417: the period banner row above the current row
+            balance_events = _note_scope.balance_block_events(                                  # R453
+                [(id(r), *m) for r in note_rows
+                 if (m := _note_scope.balance_mark(r.account_name, r.raw_amounts)) is not None])
             for row in note_rows:
                 if not row.account_name:
                     continue
@@ -2722,7 +2725,16 @@ def _emit_note_lines(
                         emit_mark((basis, table_seq, row.row_order, _mk))
                     elif _note_scope.closes_prior_block(row.account_name, row.raw_amounts):     # R452
                         emit_mark((basis, table_seq, row.row_order, _note_scope.BANNER_CLOSE_MARK))
-                if _note_scope.body_period_banner(row.account_name, row.raw_amounts) is not None:
+                    _bal = _note_scope.balance_mark(row.account_name, row.raw_amounts)          # R453
+                    if _bal is not None:
+                        emit_mark((basis, table_seq, row.row_order, _bal))
+                if balance_events.get(id(row)) in (_note_scope.BLOCK_CLOSE, _note_scope.BLOCK_ONLY_ROW):
+                    # R453: the current part starts here, so a blank '전기초' / '전기말' row above no longer makes the
+                    # columns prior (이원컴포텍 20141128001509 separate table 11: every current row was dropped)
+                    # a current banner ('당분기') stays: it corrects a header that swallowed '전기' (신일전자 20241113000110)
+                    if banner is not None and _note_scope.period_rank(banner) == 1:
+                        banner = None
+                elif _note_scope.body_period_banner(row.account_name, row.raw_amounts) is not None:
                     banner = row.account_name
                     continue                    # a banner prints no amount: no row to emit either way
                 row_col_labels = ({i: _note_scope.banner_col_label(banner, l) for i, l in note_col_labels.items()}

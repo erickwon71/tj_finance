@@ -8052,7 +8052,7 @@ Q1 은 3개월 컨텍스트와 누적 컨텍스트의 기간이 같고 FY 는 3�
 
 ## R449. 금액으로 시작하지만 뒤의 글자를 읽을 수 없는 주석 칸은 행을 싣고 값은 비운다 (2026-12-26, 적용 계층: 2 — 읽기, 사용자 승인)
 
-> **상태** 유효(소급 재적재 진행) · **적용 계층** 2 · `fin2/extract/report_lines.py::is_amount_first_cell`(스위치 `_R449_AMOUNT_FIRST_CELL`), 호출은 `_emit_note_lines` 의 `is_unreadable`
+> **상태** 유효(소급 재적재 완료 2026-12-26: 배치 496·497, 800필링 1,891행) · **적용 계층** 2 · `fin2/extract/report_lines.py::is_amount_first_cell`(스위치 `_R449_AMOUNT_FIRST_CELL`), 호출은 `_emit_note_lines` 의 `is_unreadable`
 >
 > **왜** `61,910,416USD 9,600,0000`(깨진 외화), `1,166.4원 (USD당 누적이익 …)`, `6,930원(단, …)`, `1316303 (596615)`(쉼표 없음)은 R294·R291 이 읽는 모양이 아니고 R444 는 외화 표시나 긴 한글 때문에 뺀다. 그래서 행째 흔적 없이 버려졌다. 전수 조회: 782필링 1,865행(`docs/plans/note_vanished_amount_cells_2026-12-26.md`).
 >

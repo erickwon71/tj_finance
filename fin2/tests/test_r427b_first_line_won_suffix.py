@@ -48,7 +48,8 @@ def test_won_suffix_switch_off(tmp_path):
     rl._R427B_WON_SUFFIX = False
     dp._R427B_WON_SUFFIX = False
     try:
-        assert ("교환가격", 0) not in _got(tmp_path)
+        got = _got(tmp_path)
+        assert ("교환가격", 0) not in got or got[("교환가격", 0)].value_won is None   # not read (R449: row kept, value_raw only)
     finally:
         rl._R427B_WON_SUFFIX = True
         dp._R427B_WON_SUFFIX = True

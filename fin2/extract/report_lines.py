@@ -1735,6 +1735,29 @@ def is_mixed_amount_cell(text: str) -> bool:
     return split_amount_with_tail(text) is None and not is_pair_amount_cell(text)
 
 
+# R449 (2026-12-26, user approved): a note cell that STARTS with an amount and goes on with print no reader above takes
+# ('61,910,416USD 9,600,0000', '1,166.4원 (USD당 누적이익 ...)', '6,930원(단, ...)', '1316303 (596615)') used to vanish with
+# its row. R444 leaves these out because of the currency mark or the long remark. The row is kept, the print goes to
+# value_raw, no value is read. A lone foreign amount ('111,583,264,388(VND)', 'USD 1,000') stays out, as R444 decided.
+_R449_AMOUNT_FIRST_CELL = True
+_R449_CCY = r"(?:[A-Z]{3}|US\$|[$＄￥¥€£])"
+_R449_AMOUNT = re.compile(r"^\(?-?\d{1,3}(?:,\d{3})+(?:\.\d+)?\)?(?![\d,.])")
+_R449_UNGROUPED = re.compile(
+    r"^(?:\(?-?\d{4,}\)?\s*\(-?\d{4,}\)"                                                        # '1316303 (596615)'
+    r"|\(?-?(?:\d{5,}|\d{1,3}\s,\d{3})\)?\s*\(?\s*" + _R449_CCY + r"\s*\(?[\d,.]+\)?)$")        # '1609768USD 12,760,000'
+_R449_FOREIGN_ONLY = re.compile(r"^\(?-?[\d,.]+\)?\s*(?:백만|천|억|만)?\s*\(?\s*" + _R449_CCY + r"\s*[A-Z]?\s*\)?$")
+
+
+def is_amount_first_cell(text: str) -> bool:
+    t = " ".join((text or "").split())
+    if not (_R449_AMOUNT_FIRST_CELL and t) or _R449_FOREIGN_ONLY.match(t):
+        return False
+    if _R449_UNGROUPED.match(t):
+        return split_amount_with_tail(text) is None
+    m = _R449_AMOUNT.match(t)
+    return bool(m) and m.end() < len(t) and split_amount_with_tail(text) is None
+
+
 def is_pair_amount_cell(text: str) -> bool:
     if (_R291B_TWO_LINE_PAIR and (_TWO_LINE_PAIR_AMOUNT_CELL.match((text or "").strip())
                                   or _GLUED_PAIR_AMOUNT_CELL.match(" ".join((text or "").split())))
@@ -2721,7 +2744,9 @@ def _emit_note_lines(
                         or (col_idx < len(row.raw_amounts)
                             and is_malformed_comma_amount_cell(row.raw_amounts[col_idx]))
                         # R444: a mixed cell (amount + other print) no reader turns into a value: row kept, print only
-                        or (col_idx < len(row.raw_amounts) and is_mixed_amount_cell(row.raw_amounts[col_idx])))
+                        or (col_idx < len(row.raw_amounts) and is_mixed_amount_cell(row.raw_amounts[col_idx]))
+                        # R449: starts with an amount, the rest is unreadable print: row kept, print only
+                        or (col_idx < len(row.raw_amounts) and is_amount_first_cell(row.raw_amounts[col_idx])))
                     raw = row.raw_amounts[col_idx] if col_idx < len(row.raw_amounts) else ""
                     if emit_fx is not None and _R370_NOTE_FX_AMOUNTS:
                         for fx in extract_fx_cell(raw, label=row.account_name,

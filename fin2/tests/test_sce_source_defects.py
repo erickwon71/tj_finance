@@ -337,7 +337,7 @@ def test_r184b_skips_when_group_and_grand_total_differ():
 
 # ── wiring ────────────────────────────────────────────────────────────────────
 def test_wired_before_sign_repair_and_verified_after_chain_in_xml_path():
-    src = inspect.getsource(report_lines.extract_report_lines)
+    src = inspect.getsource(report_lines._extract_report_lines_impl)      # split off in 04a57c5
     assert src.index("apply_source_defect_fixes(") < src.index("repair_sce_sign_loss(")
     assert src.index("repair_cf_cash_sign_loss(") < src.index("verify_row_drops(")
 

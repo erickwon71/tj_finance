@@ -218,11 +218,15 @@ def recheck(scope: str, dry_run: bool = False, shard: tuple[int, int] | None = N
 
 
 def retriage(scope: str, statuses=("reopened", "open"), dry_run: bool = False,
-             shard: tuple[int, int] | None = None) -> dict:
+             shard: tuple[int, int] | None = None, exclude_held: bool = False) -> dict:
     """Close every issue of the given statuses whose finding the CURRENT machine version no longer
     produces (a machine false positive found later: header years, nested tables, ...). Same key as
     recheck(). Unlike recheck it works on issues nobody has fixed, so it needs no reload; the
-    evidence names the machine version. Admin / verify role (reopened/open -> closed)."""
+    evidence names the machine version. Admin / verify role (reopened/open -> closed).
+
+    exclude_held leaves held (deferred / frozen) issues untouched: the current machine not
+    reporting them does not prove the DB is right (2026-12-26: confirmed missing cells among
+    them were not reported). Held issues whose release waits for withdrawal are not "held"."""
     from fin2.verification import machine_pass_scope as mps
     from fin2.verification.machine_pass import _source_path
     from collector.db import engine
@@ -234,12 +238,21 @@ def retriage(scope: str, statuses=("reopened", "open"), dry_run: bool = False,
             SELECT issue_id, rcept_no, basis, table_ref, column_label, db_label, source_value_raw
             FROM verification.issues WHERE scope = :sc AND status = ANY(:st) ORDER BY issue_id"""),
             {"sc": scope, "st": list(statuses)}).mappings()]
+        held: set[int] = set()
+        if exclude_held:
+            held = set(conn.execute(text(f"""
+                SELECT i.issue_id FROM verification.issues i
+                WHERE i.scope = :sc AND i.status = ANY(:st)
+                  AND {ops._HELD_SQL} AND NOT {ops._PENDING_WITHDRAW_SQL}"""),
+                {"sc": scope, "st": list(statuses)}).scalars())
+            rows = [r for r in rows if r["issue_id"] not in held]
     by_rcept: dict[str, list[dict]] = {}
     for i in rows:
         if shard and int(i["rcept_no"]) % shard[1] != shard[0]:
             continue
         by_rcept.setdefault(i["rcept_no"], []).append(i)
-    out = {"closed": 0, "kept": 0, "no_source": 0, "filings": len(by_rcept), "dry_run": dry_run}
+    out = {"closed": 0, "kept": 0, "no_source": 0, "held_excluded": len(held),
+           "filings": len(by_rcept), "dry_run": dry_run}
     for rcept, issues in by_rcept.items():
         with engine.connect() as conn:
             path = _source_path(conn, rcept)

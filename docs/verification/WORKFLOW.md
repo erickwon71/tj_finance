@@ -248,6 +248,9 @@ touch ~/.claude/notify/STOP_RELOAD
 - 재적재에 실패한 필링이 있는 배치는 자동으로 닫지 않고 세션이 사유를 확인한다(`vq.py batch status <id>`).
 - **작업 지시서** `logs/fix_orders/{pending,running,done,blocked}/NNNN_이름.md`(git 밖, 절대경로 공유). 머리말: `title`, `model`(생략=sonnet, `opus` 는 규칙 설계·어려운 근본 원인만), `after_batch_done: <배치 id>`(영역 무관, 상태를 확인하지 못하면 기다린다), `night_exempt: true`(데일리 장애 복구는 야간 1배치 한도에서 제외).
   러너만 읽고 옮긴다. 끝나면 `done/` 맨 끝에 결과 한 줄이 붙는다. 사용자 판단이 필요하면 `blocked/`.
+- **자동 후속 지시서(2026-12-26)**: 세션이 막혔거나(`blocked`) 일하다 다른 결함을 찾으면 임시 폴더에 초안 `followup.md` 를 남기고, **러너가** 그것을 `NNNN_auto_{blocked,defect}.md`(머리말 `origin: auto`, `model: opus`)로 `pending/` 에 넣는다. 초안에서는 제목과 본문만 쓴다.
+  하루 `FIX_AUTO_ORDERS_PER_DAY`(기본 2)건만 돌고, 넘으면 다음 날까지 `pending/` 에 두고 큐의 일을 계속한다. 막힌 일은 상위 모델로 **한 번만** 다시 한다: 성공하면 막힘 기록을 지우고, 또 막히면 `blocked/` 에 두고 텔레그램으로 알린다. 사용자 판단(`판단 #번호`)을 기다리는 막힘은 넘기지 않는다. 같은 일·같은 제목은 다시 만들지 않는다.
+- **커밋 안 된 수정(2026-12-26)**: 세션이 끝났는데 커밋되지 않은 수정이 남으면 러너가 `logs/fix_runner/unfinished/*.patch` 로 보관하고 작업 폴더를 되돌린다(다음 일에 섞이지 않게). 되살리려면 `git apply <파일>`. 테스트 실패로 `pending` 에 돌아간 사람 지시서는 이어서 하므로 그대로 둔다. 일을 시작하기 전부터 있던 수정은 건드리지 않는다.
 - **재적재 원문 경로**: `reload_worker` 는 `batch reload <id> --sd` 로 SD 카드 미러(`/Volumes/dart_data/raw_report`)에서 읽는다(파일마다 없으면 NAS 경로로 폴백). NAS 가 꺼진 2026-12-21 에 배치 421 의 36,598필링이 "XML 원문 없음"으로 실패한 일의 재발 방지다.
 - **재적재 사전 승인 범위**(`CLAUDE.local.md`): scope `note`/`biz` 의 현행 파서 재추출, 대상 ≤ 20,000필링(report 는 1,000 미만)이면 묻지 않고 `reload_worker` 가 돈다. 그 밖은 `vq.py ask --category irreversible` 이고 답 `A` 가 오면 그 배치도 돈다.
 - **러너 정지·알림**(텔레그램): 연속 3회 실패, 연속 4개 일 막힘, 테스트 2회 연속 실패, ff-only 실패, 디스크 50GB 미만. 진행 보고는 보내지 않는다(08:00 다이제스트가 git log 로 만든다).

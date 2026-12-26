@@ -42,6 +42,8 @@ pick_order() {
   local f
   for f in "$FIX_ORDERS_DIR"/pending/*.md; do
     [ -e "$f" ] || continue
+    # an automatic order waits while today's limit is used up; the next order or the queue goes on meanwhile
+    if [ "$(order_field "$f" origin)" = auto ] && ! auto_order_allowed "${STATE_DIR:-/nonexistent}"; then continue; fi
     if order_ready "$f"; then printf '%s' "$f"; return 0; fi
   done
   return 1
@@ -55,6 +57,83 @@ move_order() {
   if [ -n "$note" ]; then printf '\n결과(%s %s): %s\n' "$state" "$(date '+%Y-%m-%d %H:%M')" "$note" >> "$f"; fi
   mv "$f" "$dest/$(basename "$f")"
   printf '%s' "$dest/$(basename "$f")"
+}
+
+# ---- automatic follow-up orders ------------------------------------------------------------------------------
+# Two things a Sonnet session leaves behind had nobody to pick them up: a job it could not do (blocked) and a defect it found
+# next to its own job. The session writes a draft (FOLLOWUP_FILE); the RUNNER turns it into an order for the stronger model.
+# The draft gives title and text only: model, origin and source are set here, so a session cannot raise its own rights.
+# One try per blocked job: an automatic order that blocks stays in blocked/ and the user is told.
+FIX_AUTO_ORDERS_PER_DAY="${FIX_AUTO_ORDERS_PER_DAY:-2}"
+auto_order_count() { local f; f="$1/auto_orders_$(date +%Y-%m-%d)"; if [ -s "$f" ]; then wc -l < "$f" | tr -d ' '; else printf 0; fi; }
+auto_order_allowed() { [ "$(auto_order_count "$1")" -lt "$FIX_AUTO_ORDERS_PER_DAY" ]; }
+auto_order_mark() { mkdir -p "$1"; printf '%s\t%s\n' "$(date '+%H:%M:%S')" "$2" >> "$1/auto_orders_$(date +%Y-%m-%d)"; }
+
+# waits_for_user LINE -> 0 when a blocked result names a decision that was asked (a number): the user's answer is what is
+# missing there, not a stronger model.
+waits_for_user() { printf '%s' "$1" | command grep -Eq '(판단|decision)( *id)? *#?[0-9]+'; }
+
+# next_order_number -> 4 digits, one above the highest number in any state folder
+next_order_number() {
+  local n
+  n="$(ls "$FIX_ORDERS_DIR"/pending "$FIX_ORDERS_DIR"/running "$FIX_ORDERS_DIR"/done "$FIX_ORDERS_DIR"/blocked 2>/dev/null | command grep -Eo '^[0-9]{4}_' | sort -n | tail -1 | tr -d '_')"
+  printf '%04d' "$(( 10#${n:-0} + 1 ))"
+}
+
+# order_exists KEY VALUE STATE... -> 0 when an automatic order with that front-matter value is in one of the state folders
+order_exists() {
+  local k="$1" v="$2" st f; shift 2
+  for st in "$@"; do
+    for f in "$FIX_ORDERS_DIR/$st"/*.md; do
+      [ -e "$f" ] || continue
+      if [ "$(order_field "$f" origin)" = auto ] && [ "$(order_field "$f" "$k")" = "$v" ]; then return 0; fi
+    done
+  done
+  return 1
+}
+
+# file_followup KIND SOURCE DRAFT MODEL RESULT_LINE LOG -> path of the new order; rc 1 when nothing was filed.
+#   KIND blocked: the job SOURCE itself. A draft is optional (the result line is used). Not filed twice while one waits or has failed.
+#   KIND defect : something else the session found. Needs a draft with a title; the same title is filed once.
+file_followup() {
+  local kind="$1" src="$2" draft="$3" model="$4" line="$5" log="$6" title="" f
+  [ -s "$draft" ] && title="$(order_field "$draft" title | tr -d '\r' | cut -c1-120)"
+  if [ "$kind" = defect ]; then
+    [ -n "$title" ] || return 1
+    order_exists title "$title" pending running "done" blocked && return 1
+  else
+    [ -n "$title" ] || title="막힌 일 다시 보기: $src"
+    order_exists source "$src" pending running blocked && return 1
+  fi
+  mkdir -p "$FIX_ORDERS_DIR/pending"
+  f="$FIX_ORDERS_DIR/pending/$(next_order_number)_auto_${kind}.md"
+  {
+    printf -- '---\ntitle: %s\nmodel: %s\norigin: auto\nkind: %s\nsource: %s\n---\n\n' "$title" "$model" "$kind" "$src"
+    printf '이 지시서는 러너가 자동으로 만들었다(%s). 앞 회차의 조사 내용은 참고이고, 원인은 원문과 코드로 다시 확인한다.\n' "$(date '+%Y-%m-%d %H:%M')"
+    printf '앞 회차의 일: %s\n앞 회차의 결과: %s\n앞 회차 로그: %s\n\n' "$src" "$line" "$log"
+    if [ -s "$draft" ]; then awk 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { fm = 0; next } !fm' "$draft" | head -c 20000; fi
+  } > "$f"
+  printf '%s' "$f"
+}
+
+# ---- unfinished edits ----------------------------------------------------------------------------------------
+# A session that stops half way leaves edits in the worktree; the next job would commit them as its own.
+tree_dirty() { [ -n "$(git status --porcelain --untracked-files=no 2>/dev/null)" ]; }
+untracked_files() { git ls-files --others --exclude-standard | sort; }
+
+# set_aside_edits DIR UNTRACKED_BEFORE -> path of a patch with every tracked change and every new file since then, and a clean
+# tree; rc 1 when there was nothing to save. Nothing is undone unless the patch was written and holds it.
+set_aside_edits() {
+  local dir="$1" before="$2" new f patch
+  new="$(untracked_files | comm -13 "$before" -)"
+  { tree_dirty || [ -n "$new" ]; } || return 1
+  mkdir -p "$dir"; patch="$dir/unfinished_$(date '+%Y-%m-%d_%H%M%S').patch"
+  while IFS= read -r f; do [ -n "$f" ] && git add -N -- "$f"; done <<<"$new"
+  git diff --binary HEAD > "$patch" || return 1
+  [ -s "$patch" ] && git apply --check -R "$patch" 2>/dev/null || return 1
+  git apply -R "$patch" || return 1
+  git reset -q
+  printf '%s' "$patch"
 }
 
 # ---- clock ---------------------------------------------------------------------------------------------------
@@ -137,6 +216,10 @@ new_groups() {
 # FIX_BLOCK_HOURS, or until somebody deletes its line from the file (STATE_DIR/blocked_jobs.tsv: epoch, key, reason).
 FIX_BLOCK_HOURS="${FIX_BLOCK_HOURS:-72}"
 block_job() { mkdir -p "$1"; printf '%s\t%s\t%s\n' "$(date +%s)" "$2" "$(printf '%s' "$3" | tr '\t\n' '  ')" >> "$1/blocked_jobs.tsv"; }
+unblock_job() {   # STATE_DIR KEY: an order solved what blocked the job, so the queue may take it again
+  [ -s "$1/blocked_jobs.tsv" ] || return 0
+  awk -F'\t' -v k="$2" '$2 != k' "$1/blocked_jobs.tsv" > "$1/blocked_jobs.tmp" && mv "$1/blocked_jobs.tmp" "$1/blocked_jobs.tsv"
+}
 job_blocked() {
   [ -s "$1/blocked_jobs.tsv" ] || return 1
   awk -F'\t' -v k="$2" -v min="$(( $(date +%s) - FIX_BLOCK_HOURS * 3600 ))" '$2 == k && $1 >= min { hit = 1 } END { exit !hit }' "$1/blocked_jobs.tsv"

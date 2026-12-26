@@ -60,6 +60,7 @@ for s in pending running done blocked; do
   n="$(ls "$FIX_ORDERS_DIR/$s"/*.md 2>/dev/null | wc -l | tr -d ' ')"
   printf '  %-8s %s\n' "$s" "$n"
 done
+printf '  자동 지시서(opus) 오늘 %s/%s건\n' "$(auto_order_count "$WT_ROOT/camp_err_review/logs/fix_runner/state")" "$FIX_AUTO_ORDERS_PER_DAY"
 ls "$FIX_ORDERS_DIR/pending"/*.md 2>/dev/null | head -5 | sed 's/^/    대기: /'
 ls "$FIX_ORDERS_DIR/blocked"/*.md 2>/dev/null | head -5 | sed 's/^/    막힘: /'
 

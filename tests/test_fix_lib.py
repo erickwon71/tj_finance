@@ -278,3 +278,80 @@ def test_runner_opens_the_scratch_folder_only():
     src = (Path(__file__).resolve().parents[1] / "scripts" / "fix_runner.sh").read_text()
     assert '--add-dir "$SCRATCH"' in src and '"Edit(/$SCRATCH/**)"' in src and '"Bash($PY -I:*)"' in src
     assert "/fix_runner}" in next(ln for ln in src.splitlines() if ln.startswith("SCRATCH="))
+
+
+# ---- automatic follow-up orders ---------------------------------------------------------------------------------------
+
+DRAFT = "---\ntitle: 당기 변동액 구간 누락\nmodel: fable\nnight_exempt: true\norigin: user\n---\n## 증상과 원문 근거\n표 30\n"
+
+
+def _file(tmp_path, kind="blocked", src="new:note:extra_row", draft=DRAFT, line="FIX_RESULT: blocked 원인 미확정"):
+    d = tmp_path / "followup.md"
+    d.write_text(draft or "", encoding="utf-8")
+    out = sh(f'file_followup {kind} "{src}" "{d}" opus "{line}" /log.json', tmp_path)
+    return Path(out) if "rc=" not in out else None
+
+
+def test_followup_order_takes_only_title_and_text_from_the_draft(tmp_path):
+    f = _file(tmp_path)
+    assert f.name == "0001_auto_blocked.md"
+    get = lambda k: sh(f'order_field "{f}" {k}', tmp_path)
+    assert [get(k) for k in ("title", "model", "origin", "source", "night_exempt")] == [
+        "당기 변동액 구간 누락", "opus", "auto", "new:note:extra_row", ""]
+    body = f.read_text(encoding="utf-8")
+    assert "표 30" in body and "원인 미확정" in body and "fable" not in body
+
+
+def test_blocked_job_without_a_draft_still_gets_an_order_and_only_one(tmp_path):
+    assert _file(tmp_path, draft=None).name == "0001_auto_blocked.md"
+    assert _file(tmp_path) is None                                   # one waits already
+    sh('move_order "$FIX_ORDERS_DIR/pending/0001_auto_blocked.md" blocked "no"', tmp_path)
+    assert _file(tmp_path) is None                                   # the stronger model failed too: no second try
+    assert _file(tmp_path, src="new:biz:value_mismatch").name == "0002_auto_blocked.md"
+
+
+def test_defect_needs_a_title_and_is_filed_once(tmp_path):
+    assert _file(tmp_path, kind="defect", draft=None) is None
+    assert _file(tmp_path, kind="defect", draft="no front matter") is None
+    f = _file(tmp_path, kind="defect")
+    sh(f'move_order "{f}" done ok', tmp_path)
+    assert _file(tmp_path, kind="defect", src="finish:7") is None
+
+
+def test_daily_limit_holds_automatic_orders_only(tmp_path):
+    _file(tmp_path)
+    order(tmp_path, "0009_user.md", "title: from the user\nmodel: opus")
+    pick = f'STATE_DIR="{tmp_path}/state"; basename "$(pick_order)"'
+    assert sh(pick, tmp_path) == "0001_auto_blocked.md"
+    sh(f'auto_order_mark "{tmp_path}/state" a; auto_order_mark "{tmp_path}/state" b', tmp_path)
+    assert sh(f'auto_order_count "{tmp_path}/state"', tmp_path) == "2"
+    assert sh(pick, tmp_path) == "0009_user.md"
+
+
+@pytest.mark.parametrize("line,waits", [("FIX_RESULT: blocked 범위 밖 · 판단 #12", True), ("FIX_RESULT: blocked x · 만든 판단 id 31", True),
+                                        ("FIX_RESULT: blocked 원인 미확정 · 만든 판단 없음", False), ("FIX_RESULT: blocked 필링 20180514004531 · 판단 id 없음", False)])
+def test_a_job_that_waits_for_the_user_is_not_escalated(line, waits, tmp_path):
+    assert sh(f'waits_for_user "{line}" && echo yes || echo no', tmp_path) == ("yes" if waits else "no")
+
+
+def test_unblock_removes_only_that_job(tmp_path):
+    st = tmp_path / "state"
+    sh(f'block_job "{st}" new:note:extra_row a; block_job "{st}" finish:7 b; unblock_job "{st}" new:note:extra_row', tmp_path)
+    assert sh(f'job_blocked "{st}" new:note:extra_row && echo yes || echo no', tmp_path) == "no"
+    assert sh(f'job_blocked "{st}" finish:7 && echo yes || echo no', tmp_path) == "yes"
+
+
+def test_unfinished_edits_are_set_aside_and_the_tree_is_clean(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    go = lambda cmd: sh(f'cd "{repo}"; {cmd}', tmp_path)
+    go("git init -q .; git config user.email a@b; git config user.name t; echo one > a.txt; git add a.txt; git commit -qm x; echo mine > keep.txt")
+    go(f'untracked_files > "{tmp_path}/before"')
+    assert go(f'set_aside_edits "{tmp_path}/u" "{tmp_path}/before"').endswith("rc=1")          # nothing to save
+    go("echo two > a.txt; echo new > b.txt")
+    patch = go(f'set_aside_edits "{tmp_path}/u" "{tmp_path}/before"')
+    assert (repo / "a.txt").read_text() == "one\n" and not (repo / "b.txt").exists()
+    assert (repo / "keep.txt").read_text() == "mine\n"                                         # was there before: not touched
+    assert go("tree_dirty && echo dirty || echo clean") == "clean"
+    go(f'git apply "{patch}"')
+    assert (repo / "a.txt").read_text() == "two\n" and (repo / "b.txt").read_text() == "new\n"

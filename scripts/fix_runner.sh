@@ -37,6 +37,8 @@ MAX_BLOCKED="${VQ_FIX_MAX_BLOCKED:-4}"
 MAX_TEST_FAILS="${VQ_FIX_MAX_TEST_FAILS:-2}"
 SCRATCH="${VQ_FIX_SCRATCH:-/private/tmp/claude-501/s/fix_runner}"   # a folder of its own: other sessions keep files next to it
 
+FOLLOWUP_FILE="$SCRATCH/followup.md"           # the draft a session leaves (fix_prompt.md section 8)
+
 # shellcheck source=scripts/fix_lib.sh
 . "$ROOT/scripts/fix_lib.sh"
 # shellcheck source=scripts/git_lock_lib.sh
@@ -217,6 +219,14 @@ main() {
     order_file=""
     if [ "$JOB_KIND" = order ]; then order_file="$(move_order "$JOB_ARG" running)"; JOB_ARG="$order_file"; fi
 
+    auto=""; auto_src=""
+    if [ -n "$order_file" ] && [ "$(order_field "$order_file" origin)" = auto ]; then
+      auto=1; auto_src="$(order_field "$order_file" source)"; auto_order_mark "$STATE_DIR" "$JOB_NOTE"
+    fi
+    was_dirty=""; tree_dirty && was_dirty=1       # edits that were here before the job (a returned order, a person) are left alone
+    untracked_files > "$STATE_DIR/untracked_before"
+    rm -f "$FOLLOWUP_FILE"                       # a draft of an earlier job must not be filed for this one
+
     fix_log "job 시작: $JOB_KIND $JOB_NOTE (model=$MODEL)"
     run_claude "$(job_prompt)" "$MODEL" "$logf"
     rc=$?
@@ -230,16 +240,38 @@ main() {
       "FIX_RESULT: blocked"*)                            outcome=blocked ;;
       *)                                                 outcome=fail ;;
     esac
+    # An order that goes back to pending resumes with its edits; in every other case the tree is cleaned for the next job.
+    if [ -z "$was_dirty" ] && ! { [ "$outcome" = test_fail ] && [ -n "$order_file" ] && [ -z "$auto" ]; }; then
+      if patch="$(set_aside_edits "$LOG_ROOT/unfinished" "$STATE_DIR/untracked_before")"; then
+        fix_log "커밋 안 된 수정을 따로 보관하고 작업 폴더를 되돌림: $patch"
+        line="${line:-FIX_RESULT 없음} · 커밋 안 된 수정: $patch"
+      fi
+    fi
     if [ -n "$order_file" ]; then
       case "$outcome" in
         ok)        move_order "$order_file" done "${line#FIX_RESULT: }" >/dev/null ;;
-        test_fail) move_order "$order_file" pending "테스트 실패로 되돌림: ${line#FIX_RESULT: }" >/dev/null ;;
+        test_fail) if [ -n "$auto" ]; then move_order "$order_file" blocked "${line#FIX_RESULT: }" >/dev/null   # one try only
+                   else move_order "$order_file" pending "테스트 실패로 되돌림: ${line#FIX_RESULT: }" >/dev/null; fi ;;
         *)         move_order "$order_file" blocked "${line:-FIX_RESULT 없음(rc=$rc)}" >/dev/null ;;
       esac
     fi
 
     # A blocked job is a finished answer ("I cannot decide this"), not a crash: remember it and take the next one.
     if [ "$outcome" = blocked ] && [ -n "$JOB_KEY" ]; then block_job "$STATE_DIR" "$JOB_KEY" "$line"; fi
+
+    # Follow-up orders (fix_lib.sh). An automatic order is not escalated again: the user is told instead.
+    job_id="${JOB_KEY:-order:$JOB_NOTE}"; new_order=""
+    if [ -n "$auto" ] && [ "$outcome" != ok ]; then
+      if ! waits_for_user "$line"; then notify "[fix 러너] $MODEL 재시도로도 못 푼 일: $JOB_NOTE - 지시서 blocked 폴더 확인 필요"; fi
+    elif [ "$outcome" = blocked ] && [ "$MODEL" = "$MODEL_HARD" ]; then
+      if ! waits_for_user "$line"; then notify "[fix 러너] $MODEL 로도 막힌 지시서: $JOB_NOTE - blocked 폴더 확인 필요"; fi
+    elif [ "$outcome" = blocked ]; then
+      if ! waits_for_user "$line"; then new_order="$(file_followup blocked "$job_id" "$FOLLOWUP_FILE" "$MODEL_HARD" "$line" "$logf")" || new_order=""; fi
+    elif [ "$outcome" = ok ]; then
+      if [ -n "$auto" ] && [ -n "$auto_src" ] && [ "$(order_field "$FIX_ORDERS_DIR/done/$(basename "$order_file")" kind)" = blocked ]; then unblock_job "$STATE_DIR" "$auto_src"; fi
+      new_order="$(file_followup defect "$job_id" "$FOLLOWUP_FILE" "$MODEL_HARD" "$line" "$logf")" || new_order=""
+    fi
+    [ -n "$new_order" ] && fix_log "후속 지시서 생성: $(basename "$new_order") - $(order_field "$new_order" title)"
     if [ "$outcome" = ok ]; then
       fail_count "$STATE_DIR/consecutive_blocked" ok >/dev/null
       fail_count "$STATE_DIR/consecutive_failures" ok >/dev/null

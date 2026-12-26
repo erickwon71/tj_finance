@@ -1012,3 +1012,22 @@ def test_scope_issues_stay_out_of_report_fix_queue_and_batches(engines, as_role)
     other = ops.batch_new("value_mismatch", "ids", [i for (i,) in _admin_sql(
         engines, "SELECT issue_id FROM verification.issues WHERE scope = 'biz'")], scope="report")
     assert other["issues"] == 0
+
+
+def test_inactive_corp_is_never_reloaded(engines, as_role, monkeypatch):
+    """2026-12-26: a fix batch wrote back the purged rows of delisted corps. Kept out at add time and at reload time."""
+    monkeypatch.setattr(ops, "require_clean_pushed_head", lambda: "c0ffee")
+    calls = []
+    monkeypatch.setattr(ops, "_reload_rcept", lambda r, reason, use_sd=False: (calls.append(r), ("done", None))[1])
+    as_role("fix")
+    bid = ops.batch_new("value_mismatch", "inactive guard", [], "R_INACT")["batch_id"]
+    assert ops.batch_add_targets(bid, [R1]) == 1                    # active: accepted
+    _admin_sql(engines, "UPDATE corporations SET is_active = false WHERE corp_code = :c", {"c": CORP})
+    try:
+        assert ops.batch_add_targets(bid, [R2]) == 0                # inactive: refused
+        res = ops.batch_reload(bid)                                 # R1 became inactive after it was added
+        assert (res["targets"], res["skipped_inactive"], calls) == (0, 1, [])
+        assert _admin_sql(engines, "SELECT status FROM verification.batch_targets WHERE batch_id = :b",
+                          {"b": bid}) == [("failed",)]
+    finally:
+        _admin_sql(engines, "UPDATE corporations SET is_active = true WHERE corp_code = :c", {"c": CORP})

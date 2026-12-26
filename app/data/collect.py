@@ -96,13 +96,20 @@ def discover_recent_corps(days: int = 7) -> dict:
     }
 
 
-_POST_PENDING_SQL = """
+# 2026-12-26 (user decision): inactive (delisted) corps are never picked up again by the daily selectors. Purging their
+# parsed rows also removes the "done" marks these selectors look for, so without this guard the next daily run loads
+# everything back (2026-12-08: 1,024 filings of the corps purged on 2026-12-05).
+_NOT_INACTIVE = """NOT EXISTS (SELECT 1 FROM corporations c
+                      WHERE c.corp_code = f.corp_code AND c.is_active = FALSE)"""
+
+_POST_PENDING_SQL = f"""
     SELECT DISTINCT f.corp_code, f.fiscal_year, f.report_type
     FROM filings f
     JOIN download_tasks dt ON dt.rcept_no = f.rcept_no
      AND dt.status = 'completed' AND dt.file_type = 'xml' AND dt.file_path IS NOT NULL
     WHERE f.report_type IN ('annual', 'half', 'quarter')
       AND NOT EXISTS (SELECT 1 FROM pipeline_post_stage_done d WHERE d.rcept_no = f.rcept_no)
+      AND {_NOT_INACTIVE}
     ORDER BY f.corp_code
 """
 
@@ -171,6 +178,7 @@ def needs_standardize_corps(only: list[str] | None = None) -> list[str]:
         JOIN download_tasks dt ON dt.rcept_no = f.rcept_no
          AND dt.status='completed' AND dt.file_type='xml' AND dt.file_path IS NOT NULL
         WHERE f.report_type IN ('annual','half','quarter')
+          AND {_NOT_INACTIVE}
           AND (
             COALESCE(dt.layer2_reload_pending, FALSE)
             OR ({only_clause} (
@@ -213,6 +221,7 @@ def needs_xbrl_instance_corps(only: list[str] | None = None) -> list[str]:
         JOIN filings f ON f.rcept_no = dt.rcept_no
         WHERE dt.status='completed' AND dt.file_type='xbrl_zip' AND dt.file_path IS NOT NULL
           AND f.fiscal_year >= 2015 {clause}
+          AND {_NOT_INACTIVE}
           AND dt.viewer_xml_path IS NULL
           AND NOT EXISTS (
             SELECT 1 FROM report_lines r
@@ -225,6 +234,7 @@ def needs_xbrl_instance_corps(only: list[str] | None = None) -> list[str]:
         FROM download_tasks dt
         JOIN filings f ON f.rcept_no = dt.rcept_no
         WHERE dt.viewer_xml_path IS NOT NULL
+          AND {_NOT_INACTIVE}
           AND NOT (dt.status = 'completed' AND dt.file_type = 'xml')
           AND f.fiscal_year >= 1999        -- viewer_source.VIEWER_FY_MIN
           AND (COALESCE(dt.layer2_reload_pending, FALSE)

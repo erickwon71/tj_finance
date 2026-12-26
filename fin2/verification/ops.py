@@ -1341,6 +1341,13 @@ def issues_of_type(error_type: str, statuses=("open", "reopened"), held: bool = 
             ORDER BY i.issue_id"""), {"t": error_type, "s": list(statuses), "sc": scope}).mappings()]
 
 
+# Inactive (delisted) corps never get reloaded by a fix batch (user decision 2026-12-26): their parsed rows are purged on
+# purpose, and batches 331..496 wrote 200+ of those filings back. Kept out when targets are added AND at reload time,
+# because a corp can become inactive in between.
+_INACTIVE_FILING_SQL = """EXISTS (SELECT 1 FROM filings xf JOIN corporations xc ON xc.corp_code = xf.corp_code
+                                   WHERE xf.rcept_no = {r} AND xc.is_active = FALSE)"""
+
+
 def batch_new(error_type: str, title: str, issue_ids: list[int] | None,
               rule_id: str | None = None, scope: str = "report") -> dict:
     _require("fix")
@@ -1364,9 +1371,10 @@ def batch_new(error_type: str, title: str, issue_ids: list[int] | None,
                                   THEN rule_id ELSE coalesce(:r, rule_id) END
              WHERE issue_id = ANY(:ids) AND status IN ('open', 'reopened') AND scope = :sc"""),
             {"b": bid, "ids": issue_ids, "r": rule_id, "sc": scope}).rowcount
-        conn.execute(text("""
+        conn.execute(text(f"""
             INSERT INTO verification.batch_targets (batch_id, rcept_no)
-            SELECT DISTINCT :b, rcept_no FROM verification.issues WHERE fix_batch_id = :b
+            SELECT DISTINCT :b, i.rcept_no FROM verification.issues i WHERE i.fix_batch_id = :b
+              AND NOT {_INACTIVE_FILING_SQL.format(r='i.rcept_no')}
             ON CONFLICT DO NOTHING"""), {"b": bid})
     return {"batch_id": bid, "issues": n}
 
@@ -1374,9 +1382,10 @@ def batch_new(error_type: str, title: str, issue_ids: list[int] | None,
 def batch_add_targets(batch_id: int, rcepts: list[str]) -> int:
     _require("fix")
     with _Tx() as conn:
-        return conn.execute(text("""
+        return conn.execute(text(f"""
             INSERT INTO verification.batch_targets (batch_id, rcept_no)
             SELECT :b, f.rcept_no FROM filings f WHERE f.rcept_no = ANY(:rs)
+              AND NOT {_INACTIVE_FILING_SQL.format(r='f.rcept_no')}
             ON CONFLICT DO NOTHING"""), {"b": batch_id, "rs": rcepts}).rowcount
 
 
@@ -1696,10 +1705,20 @@ def batch_reload(batch_id: int, limit: int | None = None,
     commit = require_clean_pushed_head()
     batch_set(batch_id, status="reloading", commit_sha=commit)
     with engine.connect() as conn:
-        targets = [r[0] for r in conn.execute(text("""
-            SELECT rcept_no FROM verification.batch_targets
-            WHERE batch_id = :b AND status IN ('pending', 'deferred') ORDER BY rcept_no"""),
-            {"b": batch_id}).fetchall()]
+        rows = conn.execute(text(f"""
+            SELECT t.rcept_no, {_INACTIVE_FILING_SQL.format(r='t.rcept_no')} AS inactive
+            FROM verification.batch_targets t
+            WHERE t.batch_id = :b AND t.status IN ('pending', 'deferred') ORDER BY t.rcept_no"""),
+            {"b": batch_id}).fetchall()
+    targets = [r.rcept_no for r in rows if not r.inactive]
+    skipped = [r.rcept_no for r in rows if r.inactive]
+    if skipped:
+        with _Tx() as conn:
+            conn.execute(text("""
+                UPDATE verification.batch_targets SET status = 'failed', updated_at = now(),
+                       last_error = 'inactive corp: not reloaded (2026-12-26)'
+                 WHERE batch_id = :b AND rcept_no = ANY(:r) AND status IN ('pending', 'deferred')"""),
+                {"b": batch_id, "r": skipped})
     with engine.connect() as conn:
         bscope = conn.execute(text("SELECT scope FROM verification.fix_batches WHERE batch_id = :b"),
                               {"b": batch_id}).scalar_one()
@@ -1745,7 +1764,8 @@ def batch_reload(batch_id: int, limit: int | None = None,
             raise VqError("원문 읽기 오류가 20건 연속 — 저장소(NAS/SD) 연결을 확인한 뒤 다시 reload 한다")
         if i % 50 == 0:
             print(f"  [{i}/{len(targets)}] {tally}", flush=True)
-    return {"batch_id": batch_id, "commit": commit, "targets": len(targets), **tally}
+    return {"batch_id": batch_id, "commit": commit, "targets": len(targets),
+            "skipped_inactive": len(skipped), **tally}
 
 
 def batch_mark_fixed(batch_id: int, exclude: list[int] | None = None,

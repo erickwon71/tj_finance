@@ -16,6 +16,9 @@
 사용:
     python scripts/purge_delisted_data.py              # dry-run(집계만)
     python scripts/purge_delisted_data.py --apply      # 실제 삭제
+    python scripts/purge_delisted_data.py --corps 00480048,00163716 --expect 12345 --apply
+        # 지정 기업만. 전부 is_active=FALSE · delisting_status='confirmed' 여야 하고, 집계와 실제 삭제 행 수가
+        # --expect 와 다르면 커밋하지 않는다(2026-12-26: 베노티앤알처럼 폐지 근거가 없는 비활성 기업이 섞여 있었다)
 """
 from __future__ import annotations
 
@@ -33,7 +36,7 @@ from collector.db import get_session
 # 지우지 않는다 — 원장(무엇이 있었고 왜 빠졌는지의 기록).
 KEEP = {"corporations", "filings", "download_tasks", "delisting_audit"}
 
-SQL_CORPS = "SELECT corp_code FROM corporations WHERE is_active = FALSE"
+SQL_CORPS = "SELECT corp_code FROM corporations WHERE is_active = FALSE AND (:all_corps OR corp_code = ANY(:corps))"
 
 
 def _targets(s) -> list[tuple[str, str]]:
@@ -68,14 +71,23 @@ def _where(kind: str) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--apply", action="store_true", help="실제 삭제(기본은 집계만)")
+    ap.add_argument("--corps", default="", help="쉼표구분 corp_code — 이 기업만")
+    ap.add_argument("--expect", type=int, default=None, help="삭제될 총 행 수 — 다르면 중단")
     args = ap.parse_args()
+    only = sorted({c.strip() for c in args.corps.split(",") if c.strip()})
+    prm = {"all_corps": not only, "corps": only}
 
     with get_session() as s:
-        corps = s.execute(text("""
-            SELECT corp_name, corp_code FROM corporations
-             WHERE is_active=FALSE ORDER BY corp_name""")).fetchall()
+        corps = s.execute(text(f"""
+            SELECT corp_name, corp_code, delisting_status FROM corporations
+             WHERE corp_code IN ({SQL_CORPS}) ORDER BY corp_name"""), prm).fetchall()
+        if only:
+            bad = set(only) - {c for _, c, st in corps if st == "confirmed"}
+            if bad:
+                print(f"중단: 상장폐지 확정(비활성·confirmed)이 아닌 기업 {sorted(bad)}")
+                return 1
         print(f"대상 기업(is_active=FALSE) {len(corps)}개:")
-        for name, cc in corps:
+        for name, cc, _ in corps:
             print(f"   {name} ({cc})")
 
         targets = _targets(s)
@@ -83,7 +95,7 @@ def main() -> int:
         total = 0
         plan = []
         for t, kind in targets:
-            n = s.execute(text(f"SELECT count(*) FROM {t} WHERE {_where(kind)}")).scalar()
+            n = s.execute(text(f"SELECT count(*) FROM {t} WHERE {_where(kind)}"), prm).scalar()
             if n:
                 print(f"   {t:31s} {n:>12,}")
                 total += n
@@ -91,19 +103,28 @@ def main() -> int:
         print(f"   {'합계':31s} {total:>12,}")
         print(f"\n남기는 것(원장): {', '.join(sorted(KEEP))}")
 
+        if args.expect is not None and total != args.expect:
+            print(f"\n중단: 집계 {total:,} ≠ 예상 {args.expect:,}")
+            return 1
         if not args.apply:
             print("\n집계만 했다. 실제 삭제는 --apply.")
             return 0
 
         logger.warning(f"[purge] 삭제 시작 — {len(plan)}개 테이블 {total:,}행")
+        gone = 0
         for t, kind, n in plan:
-            res = s.execute(text(f"DELETE FROM {t} WHERE {_where(kind)}"))
+            res = s.execute(text(f"DELETE FROM {t} WHERE {_where(kind)}"), prm)
+            gone += res.rowcount
             logger.info(f"  {t:31s} {res.rowcount:>12,} 삭제")
+        if args.expect is not None and gone != args.expect:
+            s.rollback()
+            print(f"\n중단(되돌림): 삭제 {gone:,} ≠ 예상 {args.expect:,}")
+            return 1
         s.commit()
         logger.success("[purge] 완료 — 원장은 보존됨")
 
         # 사후 확인
-        left = sum(s.execute(text(f"SELECT count(*) FROM {t} WHERE {_where(k)}")).scalar()
+        left = sum(s.execute(text(f"SELECT count(*) FROM {t} WHERE {_where(k)}"), prm).scalar()
                    for t, k, _ in plan)
         print(f"\n삭제 후 잔여: {left}  (0 이어야 함)")
     return 0

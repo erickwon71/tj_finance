@@ -2745,8 +2745,9 @@ def _emit_note_lines(
                         mult = 1
                     if mult is not None and _units.row_label_is_eps(row.account_name):
                         mult = 1                                                   # R436
-                    if mult is not None and tail_first is None and _units.unmarked_share_price(
-                            row.account_name, row_col_labels.get(col_idx), amount, mult, note_col_labels.values()):
+                    printed = parse_amount_decimal(tail_first, 1) if tail_first is not None else amount
+                    if mult is not None and _units.unmarked_share_price(
+                            row.account_name, row_col_labels.get(col_idx), printed, mult, note_col_labels.values()):
                         mult = 1                                                   # R448
                     if tail_first is not None and mult is not None and tail_has_own_unit(raw):
                         mult = 1                                                   # R294-g

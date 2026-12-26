@@ -4,6 +4,7 @@ from __future__ import annotations
 import pytest
 
 from fin2.extract import units as u
+from fin2.extract.report_lines import extract_report_lines
 
 
 @pytest.mark.parametrize("label", [
@@ -76,3 +77,29 @@ def test_switches(monkeypatch):
     monkeypatch.setattr(u, "_R447_OWN_UNIT_MARK", False)
     monkeypatch.setattr(u, "_R448_UNMARKED_SHARE_PRICE", False)
     assert u.row_label_own_unit("행사가격(원)") is None and u.unmarked_share_price("행사가격", "1차", 5000, 1000) is False
+
+
+XML = """<?xml version="1.0" encoding="utf-8"?>
+<DOCUMENT><BODY>
+<SECTION-1><TITLE>III. 재무에 관한 사항</TITLE>
+<SECTION-2><TITLE>3. 연결재무제표 주석</TITLE>
+<P>전환사채 내역 (단위 : 천원)</P>
+<TABLE>
+<TR><TD>구분</TD><TD>제8회 전환사채</TD><TD>제9회 전환사채</TD></TR>
+<TR><TD>액면금액</TD><TD>10,000,000</TD><TD>5,000,000</TD></TR>
+<TR><TD>전환가액</TD><TD>2,932 / 주</TD><TD>3,872</TD></TR>
+</TABLE>
+</SECTION-2></SECTION-1>
+</BODY></DOCUMENT>
+"""
+
+
+def test_price_with_a_tail_is_read_like_a_plain_one(tmp_path):
+    path = tmp_path / "20250728000408.xml"
+    path.write_text(XML, encoding="utf-8")
+    rows = {(r.label_raw, r.col_index): r for r in extract_report_lines(
+        path, rcept_no="20250728000408", corp_code="00000000", report_fiscal_year=2025,
+        report_fiscal_period="H1", include_notes=True) if r.statement == "note"}
+    assert rows[("액면금액", 0)].value_won == 10_000_000_000
+    assert (rows[("전환가액", 0)].value_won, rows[("전환가액", 0)].value_raw) == (2932, "2,932 / 주")
+    assert rows[("전환가액", 1)].value_won == 3872

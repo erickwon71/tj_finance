@@ -258,7 +258,8 @@ def _diff_grids(db: list, src: list) -> list[dict]:
     return out
 
 
-def compare(db_tables: list[dict], grids: list[SrcGrid], section_found: bool) -> Result:
+def compare(db_tables: list[dict], grids: list[SrcGrid],
+            section_found: bool, max_findings: int | None = MAX_FINDINGS) -> Result:
     """db_tables: [{table_ord, domain, metric, grid}] of one filing."""
     res = Result()
     used: set[int] = set()
@@ -309,20 +310,21 @@ def compare(db_tables: list[dict], grids: list[SrcGrid], section_found: bool) ->
         res.verdict = "mismatch"
     else:
         res.verdict = "clean"
-    if len(res.findings) > MAX_FINDINGS:
+    if max_findings is not None and len(res.findings) > max_findings:
         counts["findings_total"] = len(res.findings)
-        res.findings = res.findings[:MAX_FINDINGS]
+        res.findings = res.findings[:max_findings]
     return res
 
 
-def compare_filing(conn, rcept: str, xml_path: str) -> Result:
+def compare_filing(conn, rcept: str, xml_path: str,
+                   max_findings: int | None = MAX_FINDINGS) -> Result:
     """Compare one filing against its source file (conn: SQLAlchemy connection)."""
     from sqlalchemy import text
     rows = conn.execute(text(
         "SELECT table_ord, domain, metric, grid FROM biz_section_tables "
         "WHERE rcept_no = :r ORDER BY table_ord"), {"r": rcept}).mappings().all()
     grids, found = load_source_grids(xml_path)
-    return compare([dict(r) for r in rows], grids, found)
+    return compare([dict(r) for r in rows], grids, found, max_findings)
 
 
 def to_json(res: Result) -> tuple[str, str]:

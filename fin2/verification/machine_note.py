@@ -898,7 +898,8 @@ def _align(db: DbTable, src_values: tuple, src_amounts: list) -> list[dict]:
     return out
 
 
-def compare(db_tables: list[DbTable], src_tables: list[SrcTable], section_found: bool) -> Result:
+def compare(db_tables: list[DbTable], src_tables: list[SrcTable],
+            section_found: bool, max_findings: int | None = MAX_FINDINGS) -> Result:
     res = Result()
     prior_tables = [s for s in src_tables if s.prior_valueset]      # mn38
     src_tables = [s for s in src_tables if not s.prior_only]
@@ -1004,12 +1005,13 @@ def compare(db_tables: list[DbTable], src_tables: list[SrcTable], section_found:
         res.verdict = "mismatch"
     else:
         res.verdict = "clean"
-    if len(res.findings) > MAX_FINDINGS:
+    if max_findings is not None and len(res.findings) > max_findings:
         counts["findings_total"] = len(res.findings)
-        res.findings = res.findings[:MAX_FINDINGS]
+        res.findings = res.findings[:max_findings]
     return res
 
 
-def compare_filing(conn, rcept: str, xml_path: str) -> Result:
+def compare_filing(conn, rcept: str, xml_path: str,
+                   max_findings: int | None = MAX_FINDINGS) -> Result:
     src, found = load_source_tables(xml_path)
-    return compare(load_db_tables(conn, rcept), src, found)
+    return compare(load_db_tables(conn, rcept), src, found, max_findings)

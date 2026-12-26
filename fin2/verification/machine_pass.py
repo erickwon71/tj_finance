@@ -23,8 +23,9 @@ from sqlalchemy.exc import IntegrityError
 from collector.db import engine
 from fin2.verification import machine_compare as mc
 from collector.viewer_source import VIEWER_SOURCE_SQL
-from fin2.verification import ops
+from fin2.verification import ops, source_files
 from fin2.verification.ops import Slot
+from fin2.verification.source_files import SourceUnavailable
 
 MACHINE_LEASE_MINUTES = 15
 
@@ -55,7 +56,7 @@ def audit_pct(conn) -> float:
 
 
 def _source_path(conn, rcept: str) -> str | None:
-    from pathlib import Path
+    """Source file of a filing, None when it has none. Raises SourceUnavailable when the storage is down."""
     # the main XML, else the web-viewer print of a filing without one (2026-10-10)
     for (fp,) in conn.execute(text("""
             SELECT CASE WHEN status = 'completed' AND file_type = 'xml' THEN file_path
@@ -64,9 +65,18 @@ def _source_path(conn, rcept: str) -> str | None:
             WHERE rcept_no = :r AND ((status = 'completed' AND file_type = 'xml' AND file_path IS NOT NULL)
                                      OR viewer_xml_path IS NOT NULL)
             ORDER BY id DESC"""), {"r": rcept}).fetchall():
-        if Path(fp).exists():
-            return fp
+        path = source_files.resolve(fp)
+        if path is not None:
+            return path
     return None
+
+
+def _compare(conn, rcept: str, path: str) -> mc.Result:
+    """compare_filing, but a read error caused by the storage going away is SourceUnavailable."""
+    res = mc.compare_filing(conn, rcept, path)
+    if res.verdict == "error":           # compare_filing turns a read error into this verdict
+        source_files.require_store(path)
+    return res
 
 
 # mc17 (2026-10-14): 200 hid 51 of the 251 findings of 20190515001449, so the model reviewer could
@@ -354,6 +364,9 @@ def verify_slot(slot: Slot) -> dict:
     with engine.connect() as conn:
         filings = [dict(r) for r in conn.execute(text("""
             SELECT pf.rcept_no, pf.claim_load_seq, fl.scope_hashes,
+                   EXISTS (SELECT 1 FROM verification.machine_checks m
+                            WHERE m.rcept_no = pf.rcept_no AND m.audit
+                              AND m.checked_at > coalesce(pf.verified_at, '-infinity')) AS audit_due,
                    (SELECT count(*) FROM verification.issues i
                      WHERE i.rcept_no = pf.rcept_no AND i.scope = 'report'
                        AND i.status <> 'closed') AS n_open
@@ -371,7 +384,7 @@ def verify_slot(slot: Slot) -> dict:
             if path is None:
                 res = mc.Result("no_source", mc.Counter(), [{"kind": "no_source"}])
             else:
-                res = mc.compare_filing(conn, f["rcept_no"], path)
+                res = _compare(conn, f["rcept_no"], path)
             results.append((f, res))
         known = {f["rcept_no"]: _all_no_fix(conn, f["rcept_no"], r)
                  for f, r in results if r.verdict == "mismatch"}
@@ -385,7 +398,10 @@ def verify_slot(slot: Slot) -> dict:
             pct = max(pct, VIEWER_AUDIT_PCT)
     clean = [(f, r) for f, r in results if r.verdict == "clean"]
     # Audit draw per slot, only when the machine would otherwise pass all of it.
-    audit = bool(results) and len(clean) == len(results) and random.random() * 100 < pct
+    # A slot drawn earlier that no reviewer has looked at yet stays drawn: a new tool version or a reload
+    # compares it again, and a second 1% draw would let 99% of the audit sample pass unreviewed.
+    drawn = any(f["audit_due"] for f, _ in results)
+    audit = bool(results) and len(clean) == len(results) and (drawn or random.random() * 100 < pct)
     out["audit"] = audit
     with ops._Tx(evidence="machine") as conn:
         for f, r in results:
@@ -430,6 +446,11 @@ def run(limit: int | None = None, log=print) -> dict:
             break
         try:
             r = verify_slot(slot)
+        except SourceUnavailable as exc:
+            ops.release(slot, failed=False)          # not the slot's fault: no retry penalty, stop the pass
+            log(f"원문 저장소 연결 안 됨 - 기계 대조 중단: {exc}")
+            total["storage_down"] = True
+            break
         except Exception as exc:
             ops.release(slot, failed=True, note=f"machine: {type(exc).__name__}: {exc}"[:500])
             log(f"{slot} 실패: {type(exc).__name__}: {exc}")
@@ -466,7 +487,9 @@ def recheck_slot(slot: Slot) -> dict:
             path = _source_path(conn, rcept)
             if path is None:
                 continue
-            res = mc.compare_filing(conn, rcept, path)
+            res = _compare(conn, rcept, path)
+            if res.verdict in ("error", "no_structure"):
+                continue                 # nothing was compared: a missing finding proves nothing
             still[rcept] = {_issue_key(x) for x in sign_issues(res) + arith_issues(res)}
     for rcept, items in by_rcept.items():
         if rcept not in still:
@@ -485,7 +508,7 @@ def recheck_slot(slot: Slot) -> dict:
     if out["skipped"]:
         # source XML missing: releasing as failed keeps recheck() from claiming the same slot
         # forever (it stays has_issues with a fixed issue); blocked after 3 tries like any slot
-        ops.release(slot, failed=True, note=f"machine recheck: 원문 XML 없음 {out['skipped']}건")
+        ops.release(slot, failed=True, note=f"machine recheck: 원문 XML 없음/구조 못 읽음 {out['skipped']}건")
         out["status"] = "released_failed"
         return out
     res = ops.done(slot)
@@ -509,6 +532,11 @@ def recheck(limit: int | None = None, log=print) -> dict:
             break
         try:
             r = recheck_slot(slot)
+        except SourceUnavailable as exc:
+            ops.release(slot, failed=False)
+            log(f"원문 저장소 연결 안 됨 - 재확인 중단: {exc}")
+            total["storage_down"] = True
+            break
         except Exception as exc:
             ops.release(slot, failed=True, note=f"machine recheck: {type(exc).__name__}: {exc}"[:500])
             log(f"{slot} 실패: {type(exc).__name__}: {exc}")
@@ -544,7 +572,7 @@ def repass(limit: int | None = None, log=print) -> dict:
             if path is None:
                 total["no_source"] += 1
                 continue
-            res = mc.compare_filing(conn, rcept, path)
+            res = _compare(conn, rcept, path)
         total["checked"] += 1
         with ops._Tx(evidence=f"[machine repass {mc.TOOL_VERSION}] {res.verdict}") as conn:
             seq = conn.execute(text("SELECT verification.ensure_baseline(:r)"), {"r": rcept}).scalar_one()
@@ -600,7 +628,7 @@ def restamp(limit: int | None = None, log=print, mismatch: bool = False) -> dict
             if path is None:
                 total["no_source"] += 1
                 continue
-            res = mc.compare_filing(conn, rcept, path)
+            res = _compare(conn, rcept, path)
         total["checked"] += 1
         if res.verdict != "clean":
             total["not_clean"] += 1

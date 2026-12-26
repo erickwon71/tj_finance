@@ -26,6 +26,8 @@ MAX_FAILS="${RELOAD_MAX_FAILS:-3}"
 
 # shellcheck source=scripts/fix_lib.sh
 . "$ROOT/scripts/fix_lib.sh"
+# shellcheck source=scripts/git_lock_lib.sh
+. "$ROOT/scripts/git_lock_lib.sh"
 
 notify() {
   [ -x "$NOTIFY" ] || return 0
@@ -57,12 +59,13 @@ main() {
       sleep "$POLL"; continue
     fi
 
-    q="$(queue_json)"
+    if ! q="$(queue_json)"; then fix_log "큐 조회 실패(DB 확인) - 다음 주기에 재시도"; sleep "$POLL"; continue; fi
     id="$(pick_reload_batch "$q")"
     if [ -z "$id" ]; then sleep "$POLL"; continue; fi
 
     # The reload gate demands HEAD on origin/main (and not behind it): follow origin/main first.
     git fetch -q origin main || { fix_log "git fetch 실패 - 다음 주기에 재시도"; sleep "$POLL"; continue; }
+    clear_dead_lock
     if ! git merge --ff-only -q origin/main; then
       fix_log "ff-only 실패 - 워커 정지"
       notify "[fix_reload 정지] camp_reload 코드 동기화(ff-only) 실패 - 로컬 변경 확인 필요"

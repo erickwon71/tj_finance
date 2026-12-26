@@ -9,6 +9,9 @@
 # Stop it gracefully (the current job finishes first):
 #   touch ~/.claude/notify/STOP_FIX
 #
+# See what it would take next, without a model and without touching anything but the checkout (ff-only):
+#   scripts/fix_runner.sh --dry-run
+#
 # Design: docs/plans/verification_workflow_orchestration_2026-12-20.md section 3-1. Prompt: docs/verification/fix_prompt.md
 set -uo pipefail
 
@@ -30,11 +33,14 @@ PAUSE="${VQ_FIX_PAUSE:-30}"
 IDLE_WAIT="${VQ_FIX_IDLE_WAIT:-1800}"
 MIN_FREE_GB="${VQ_MIN_FREE_GB:-50}"
 MAX_FAILS="${VQ_FIX_MAX_FAILS:-3}"
+MAX_BLOCKED="${VQ_FIX_MAX_BLOCKED:-4}"
 MAX_TEST_FAILS="${VQ_FIX_MAX_TEST_FAILS:-2}"
 SCRATCH="${VQ_FIX_SCRATCH:-/private/tmp/claude-501/s}"
 
 # shellcheck source=scripts/fix_lib.sh
 . "$ROOT/scripts/fix_lib.sh"
+# shellcheck source=scripts/git_lock_lib.sh
+. "$ROOT/scripts/git_lock_lib.sh"
 
 # Enforced with --permission-mode dontAsk: anything not listed is denied outright (absolute paths need a leading "//").
 # A "*" in the middle of a Bash rule is not a wildcard in claude 2.1.353: "Bash($PY scripts/*:*)" denied every vq.py call
@@ -71,12 +77,7 @@ prune_logs() { find "$LOG_ROOT" -type f -mtime +30 -not -name runs.tsv -delete 2
 sync_code() {
   git fetch -q origin main || { fix_log "git fetch 실패 - 이번 회차는 현재 코드로 진행"; return 0; }
   if ! git merge --ff-only -q origin/main; then
-    lock="$(git rev-parse --git-dir)/index.lock"
-    for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
-      [ -e "$lock" ] || break
-      if [ -n "$(find "$lock" -mmin +2 2>/dev/null)" ] && ! pgrep -x git >/dev/null; then rm -f "$lock"; break; fi
-      sleep 15
-    done
+    clear_dead_lock      # a dead or briefly held index.lock is not "local changes" (scripts/git_lock_lib.sh)
     if ! git merge --ff-only -q origin/main; then
       fix_log "ff-only 실패: 워크트리에 로컬 커밋/변경이 있다 - 러너 정지"
       notify "[fix 러너 정지] camp_err_review 코드 동기화(ff-only) 실패 - 로컬 변경 또는 git 락 확인 필요"
@@ -101,24 +102,30 @@ run_claude() {  # $1 = prompt, $2 = model, $3 = log file; returns claude's exit 
 result_line() { jq -r '.result // empty' "$1" 2>/dev/null | command grep -a '^FIX_RESULT:' | tail -1; }
 
 SELF="$ROOT/scripts/fix_runner.sh"
-SELF_SUM="$(shasum "$SELF" | cut -d' ' -f1)"
+code_sum() { cat "$SELF" "$ROOT/scripts/git_lock_lib.sh" "$ROOT/scripts/fix_lib.sh" | shasum | cut -d' ' -f1; }   # libraries included: a sourced file is read once at start
+SELF_SUM="$(code_sum)"
 
-# One job per loop. Sets JOB_KIND (order|answered|finish|new), JOB_ARG and JOB_NOTE; returns 1 when there is nothing to do.
+# One job per loop. Sets JOB_KIND (order|answered|close|finish|new), JOB_ARG, JOB_NOTE and JOB_KEY (what a blocked job is
+# remembered by); returns 1 when there is nothing to do, 2 when the queue could not be read.
 pick_job() {
-  local q f ids
-  JOB_KIND=""; JOB_ARG=""; JOB_NOTE=""
+  local q f id grp sc et n
+  JOB_KIND=""; JOB_ARG=""; JOB_NOTE=""; JOB_KEY=""
   if f="$(pick_order)" && [ -n "$f" ]; then JOB_KIND=order; JOB_ARG="$f"; JOB_NOTE="$(basename "$f" .md)"; return 0; fi
-  q="$(queue_json)"
-  ids="$(answered_batch_ids "$q" | head -1)"
-  if [ -n "$ids" ]; then JOB_KIND=answered; JOB_ARG="$ids"; JOB_NOTE="batch $ids (답이 온 판단)"; return 0; fi
-  # a reload that ended with nothing to mark: close it without a model
-  ids="$(finish_done_only_ids "$q" | head -1)"
-  if [ -n "$ids" ] && ! reload_running; then JOB_KIND=close; JOB_ARG="$ids"; JOB_NOTE="batch $ids (재적재 끝, 이슈 없음)"; return 0; fi
-  ids="$(finish_with_fixing_ids "$q" | head -1)"
-  if [ -n "$ids" ] && ! reload_running; then JOB_KIND=finish; JOB_ARG="$ids"; JOB_NOTE="batch $ids (재적재 끝, 마무리)"; return 0; fi
-  # fix-queue groups that still hold unassigned issues
-  if jq -e 'any(.groups[]?; (.n_issues // 0) > 0)' >/dev/null 2>&1 <<<"$("${VQ[@]}" fix-queue --json --scope note 2>/dev/null)"; then
-    JOB_KIND=new; JOB_ARG=""; JOB_NOTE="새 배치(note)"; return 0
+  q="$(queue_json)" || return 2
+  if id="$(answered_batch_ids "$q" | first_free "$STATE_DIR" answered)"; then
+    JOB_KIND=answered; JOB_ARG="$id"; JOB_KEY="answered:$id"; JOB_NOTE="batch $id (답이 온 판단)"; return 0; fi
+  if ! reload_running; then
+    # a reload that ended with nothing to mark: close it without a model
+    id="$(finish_done_only_ids "$q" | head -1)"
+    if [ -n "$id" ]; then JOB_KIND=close; JOB_ARG="$id"; JOB_NOTE="batch $id (재적재 끝, 이슈 없음)"; return 0; fi
+    if id="$(finish_with_fixing_ids "$q" | first_free "$STATE_DIR" finish)"; then
+      JOB_KIND=finish; JOB_ARG="$id"; JOB_KEY="finish:$id"; JOB_NOTE="batch $id (재적재 끝, 마무리)"; return 0; fi
+  fi
+  # unassigned issues of all three scopes; the runner picks the group so that it can remember a blocked one
+  if grp="$(new_groups "$q" | while read -r sc et n; do
+              job_blocked "$STATE_DIR" "new:$sc:$et" || { printf '%s %s %s' "$sc" "$et" "$n"; break; }; done)" && [ -n "$grp" ]; then
+    read -r sc et n <<<"$grp"
+    JOB_KIND=new; JOB_ARG="$sc $et"; JOB_KEY="new:$sc:$et"; JOB_NOTE="새 배치($sc $et, 이슈 ${n}건)"; return 0
   fi
   return 1
 }
@@ -128,8 +135,8 @@ job_prompt() {
   case "$JOB_KIND" in
     order)    body="작업 지시서: $JOB_ARG"$'\n'"---"$'\n'"$(cat "$JOB_ARG")" ;;
     answered) body="답이 온 판단이 걸린 배치 $JOB_ARG 를 처리한다: \`vq.py fix-queue\` 와 \`vq.py decision list\` 로 답을 읽고 그 답대로 진행한다." ;;
-    finish)   body="배치 $JOB_ARG 의 재적재가 끝났다. 대상 필링을 검증하고(무작위 재추출 대조, 남은 증상, 이슈 필링을 기계로 다시 대조) \`mark-fixed\`(판정표대로 --exclude/--verdict)·\`batch set $JOB_ARG --status done --note ...\` 로 마무리한다." ;;
-    new)      body="새 배치를 하나 고른다: \`vq.py fix-queue --scope note\` 에서 CLAUDE.md 우선순위(데일리 장애 > 시총 상위·DQ3 > 열린 본문 이슈 > note 남은 누락)로 한 묶음을 정해 처리한다." ;;
+    finish)   body="배치 $JOB_ARG 의 재적재가 끝났다. 실패한 필링이 있으면(\`vq.py batch status $JOB_ARG\` 의 failed) 사유를 먼저 보고 배치 노트에 남긴다. 대상 필링을 검증하고(무작위 재추출 대조, 남은 증상, 이슈 필링을 기계로 다시 대조) \`mark-fixed\`(판정표대로 --exclude/--verdict)·\`batch set $JOB_ARG --status done --note ...\` 로 마무리한다." ;;
+    new)      body="새 배치: scope \`${JOB_ARG% *}\` 의 error_type \`${JOB_ARG#* }\` 묶음(\`vq.py issues --type ${JOB_ARG#* } --scope ${JOB_ARG% *}\`)에서 원인이 같은 한 덩어리를 골라 처리한다(시총 상위·DQ3 먼저). \`batch new\` 에는 \`--scope ${JOB_ARG% *} --issues\` 를 쓴다. 다른 묶음은 이번 회차에 손대지 않는다." ;;
   esac
   printf '%s\n\n---\n이번 회차의 일: %s\n%s\n임시 파일은 %s 아래에만 쓴다.\n' "$(cat "$PROMPT_FILE")" "$JOB_NOTE" "$body" "$SCRATCH"
 }
@@ -138,10 +145,12 @@ main() {
   [ -f "$PROMPT_FILE" ] || { fix_log "프롬프트 파일 없음: $PROMPT_FILE"; exit 1; }
   "${VQ[@]}" whoami | command grep -q '"role": "fix"' || { fix_log "이 워크트리의 DB 역할이 fix 가 아니다 - .env 의 DATABASE_URL 확인"; exit 1; }
   mkdir -p "$LOG_ROOT" "$STATE_DIR" "$FIX_ORDERS_DIR"/{pending,running,done,blocked} "$SCRATCH"  # the job's allowed mkdir is not in the allowlist, so the scratch dir is made here
+  # a restart is a person saying "try again": old counters made the first failure after it stop the runner (4 in a row, 12-23)
+  [ "${1:-}" = "--dry-run" ] || rm -f "$STATE_DIR"/consecutive_*
   fix_log "fix 러너 시작 (model=$MODEL_DEFAULT, timeout=${RUN_TIMEOUT}s, max-turns=$MAX_TURNS)"
 
   while :; do
-    if [ -e "$STOP_FILE" ]; then fix_log "STOP 파일 발견 - 정지 (재개하려면 파일 삭제 후 다시 실행)"; exit 0; fi
+    if [ -e "$STOP_FILE" ] && [ "${1:-}" != "--dry-run" ]; then fix_log "STOP 파일 발견 - 정지 (재개하려면 파일 삭제 후 다시 실행)"; exit 0; fi
 
     free=$(free_gb)
     if [ -n "$free" ] && [ "$free" -lt "$MIN_FREE_GB" ]; then
@@ -152,23 +161,31 @@ main() {
 
     budget=$("${VQ[@]}" runner budget 2>/dev/null)
     wait_s=$(printf '%s' "$budget" | jq -r '.wait_seconds // 0' 2>/dev/null)
-    if [ "${wait_s:-0}" -gt 0 ]; then
+    if [ "${wait_s:-0}" -gt 0 ] && [ "${1:-}" != "--dry-run" ]; then
       fix_log "사용량 예산 대기 ${wait_s}s"
       sleep "$(( wait_s < 1800 ? wait_s : 1800 ))"
       continue
     fi
 
     sync_code
-    if [ "$(shasum "$SELF" | cut -d' ' -f1)" != "$SELF_SUM" ]; then
+    if [ "$(code_sum)" != "$SELF_SUM" ]; then
       fix_log "러너 스크립트가 갱신됨 - 새 버전으로 재시작"
       exec "$SELF" "$@"
     fi
     prune_logs
 
-    if ! pick_job; then
-      fix_log "할 일 없음 - ${IDLE_WAIT}s 대기"
+    pick_job; picked=$?
+    if [ "$picked" -eq 2 ]; then
+      fix_log "큐 조회 실패(DB 확인) - 300s 뒤 재시도"
+      sleep 300
+      continue
+    elif [ "$picked" -ne 0 ]; then
+      fix_log "할 일 없음 - ${IDLE_WAIT}s 대기 (막힌 일: $STATE_DIR/blocked_jobs.tsv)"
       sleep "$IDLE_WAIT"
       continue
+    fi
+    if [ "${1:-}" = "--dry-run" ]; then
+      printf 'dry-run: %s | %s | key=%s\n' "$JOB_KIND" "$JOB_NOTE" "${JOB_KEY:--}"; exit 0
     fi
 
     # model-free job: a finished reload without issues just closes
@@ -208,6 +225,7 @@ main() {
     case "$line" in
       "FIX_RESULT: ok"*|"FIX_RESULT: reload_requested"*) outcome=ok ;;
       "FIX_RESULT: test_fail"*)                          outcome=test_fail ;;
+      "FIX_RESULT: blocked"*)                            outcome=blocked ;;
       *)                                                 outcome=fail ;;
     esac
     if [ -n "$order_file" ]; then
@@ -218,7 +236,10 @@ main() {
       esac
     fi
 
+    # A blocked job is a finished answer ("I cannot decide this"), not a crash: remember it and take the next one.
+    if [ "$outcome" = blocked ] && [ -n "$JOB_KEY" ]; then block_job "$STATE_DIR" "$JOB_KEY" "$line"; fi
     if [ "$outcome" = ok ]; then
+      fail_count "$STATE_DIR/consecutive_blocked" ok >/dev/null
       fail_count "$STATE_DIR/consecutive_failures" ok >/dev/null
       fail_count "$STATE_DIR/consecutive_test_failures" ok >/dev/null
     elif [ "$outcome" = test_fail ]; then
@@ -227,6 +248,13 @@ main() {
         fix_log "테스트 ${n}회 연속 실패 - 러너 정지"
         notify "[fix 러너 정지] 테스트 ${n}회 연속 실패($JOB_NOTE) - 로그: $logf"
         exit 6
+      fi
+    elif [ "$outcome" = blocked ]; then
+      n="$(fail_count "$STATE_DIR/consecutive_blocked" fail)"
+      if [ "$n" -ge "$MAX_BLOCKED" ]; then     # different jobs all blocked: a tool or permission problem, or work for a person
+        fix_log "연속 ${n}개 일이 막힘 - 러너 정지"
+        notify "[fix 러너 정지] 서로 다른 일 ${n}개가 연속으로 막힘(마지막 $JOB_NOTE) - 사유: $STATE_DIR/blocked_jobs.tsv"
+        exit 7
       fi
     else
       n="$(fail_count "$STATE_DIR/consecutive_failures" fail)"

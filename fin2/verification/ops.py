@@ -1271,6 +1271,8 @@ def fix_queue(scope: str = "report") -> dict:
                    (SELECT count(*) FROM verification.batch_targets t
                      WHERE t.batch_id = b.batch_id AND t.status IN ('pending', 'deferred'))
                      AS n_to_reload,
+                   (SELECT count(*) FROM verification.batch_targets t
+                     WHERE t.batch_id = b.batch_id AND t.status = 'failed') AS n_failed,
                    (SELECT count(*) FROM verification.decisions d WHERE d.batch_id = b.batch_id
                      AND d.status = 'answered'
                      AND d.answered_at > coalesce(b.updated_at, b.created_at)) AS n_answered
@@ -1426,6 +1428,24 @@ def batch_set(batch_id: int, *, status: str | None = None, rule_id: str | None =
                  WHERE fix_batch_id = :b AND status IN ('open', 'reopened')"""), {"b": batch_id})
 
 
+def batch_info(batch_id: int) -> dict:
+    """Status of one batch whatever its scope or state (fix_queue lists open batches of one scope)."""
+    with engine.connect() as conn:
+        b = conn.execute(text("""
+            SELECT batch_id, scope, status, error_type, rule_id, title FROM verification.fix_batches
+            WHERE batch_id = :b"""), {"b": batch_id}).mappings().fetchone()
+        if b is None:
+            raise VqError(f"batch {batch_id} 가 없다")
+        targets = dict(conn.execute(text("""
+            SELECT status, count(*) FROM verification.batch_targets WHERE batch_id = :b GROUP BY 1"""),
+            {"b": batch_id}).fetchall())
+        failed = [dict(r) for r in conn.execute(text("""
+            SELECT last_error AS error, count(*) AS n, min(rcept_no) AS example
+            FROM verification.batch_targets WHERE batch_id = :b AND status = 'failed'
+            GROUP BY 1 ORDER BY 2 DESC LIMIT 10"""), {"b": batch_id}).mappings()]
+    return {**dict(b), "targets": targets, "failed": failed}
+
+
 def _git(*args: str) -> str:
     out = subprocess.run(["git", "-C", str(REPO_ROOT), *args], capture_output=True, text=True,
                          timeout=60)
@@ -1508,8 +1528,10 @@ def _reload_rcept(rcept: str, reason: str, use_sd: bool = False) -> tuple[str, s
     if t is None:
         return "failed", "XML/XBRL 원문 없음 — PDF 경로는 전용 스크립트로 처리"
     from collector.raw_paths import on_disk_str
+    from fin2.verification.source_files import require_store
     file_path = _sd_path(t.file_path) if use_sd and t.file_type == "xml" else on_disk_str(t.file_path)
     if not Path(file_path).exists():
+        require_store(t.file_path)       # storage down -> SourceUnavailable (OSError): batch_reload defers it
         return "failed", "XML/XBRL 원문 없음 — PDF 경로는 전용 스크립트로 처리"
     if t.file_type == "xbrl_zip":
         # R170: XBRL-instance filings (body only, no notes) — the same extract+store
@@ -1584,8 +1606,11 @@ def _reload_note(rcept: str, reason: str, use_sd: bool = False) -> tuple[str, st
             LIMIT 1"""), {"r": rcept}).fetchone()
     if t is None or not t.file_path:
         return "failed", "XML 원문 없음 — 주석은 XML/웹뷰 인쇄본에서만 읽는다"
-    file_path = _sd_path(t.file_path) if use_sd else t.file_path
+    from collector.raw_paths import on_disk_str
+    from fin2.verification.source_files import require_store
+    file_path = _sd_path(t.file_path) if use_sd else on_disk_str(t.file_path)
     if not Path(file_path).exists():
+        require_store(t.file_path)       # storage down -> SourceUnavailable (OSError): batch_reload defers it
         return "failed", "XML 원문 없음 — 주석은 XML/웹뷰 인쇄본에서만 읽는다"
     lines, _corrections = extract_xml_with_corrections(
         file_path, rcept_no=rcept, corp_code=t.corp_code, report_fiscal_year=t.fiscal_year,
@@ -1633,8 +1658,11 @@ def _reload_biz(rcept: str, reason: str, use_sd: bool = False) -> tuple[str, str
             LIMIT 1"""), {"r": rcept}).fetchone()
     if t is None or not t.file_path:
         return "failed", "XML 원문 없음 — PDF 경로는 전용 스크립트로 처리"
-    file_path = _sd_path(t.file_path) if use_sd else t.file_path
+    from collector.raw_paths import on_disk_str
+    from fin2.verification.source_files import require_store
+    file_path = _sd_path(t.file_path) if use_sd else on_disk_str(t.file_path)
     if not Path(file_path).exists():
+        require_store(t.file_path)       # storage down -> SourceUnavailable (OSError): batch_reload defers it
         return "failed", "XML 원문 없음 — PDF 경로는 전용 스크립트로 처리"
     rows = extract_biz_raw_tables(Path(file_path), t.corp_code, t.fiscal_year, t.report_type)
     if not rows:
@@ -1978,6 +2006,29 @@ def status() -> dict:
         issues = dict(conn.execute(text(
             "SELECT status, count(*) FROM verification.issues WHERE scope = 'report' "
             "GROUP BY 1")).fetchall())
+        # The same figures for every scope side by side: the lines above are report_lines only, and
+        # 12,000 waiting note filings did not show anywhere (2026-12-26).
+        scopes = {"report": {"filings": filings, "issues": {k: v for k, v in issues.items() if k != "closed"},
+                             "unchecked": machine["unchecked_pending_filings"],
+                             "model_ready": machine["model_ready_slots"],
+                             "audit_waiting": conn.execute(text("""
+                                 SELECT count(*) FROM verification.machine_checks m
+                                 JOIN verification.progress_filings pf USING (rcept_no)
+                                 WHERE m.audit AND pf.status = 'pending'""")).scalar_one()}}
+        for sc in ("biz", "note"):
+            scopes[sc] = {
+                "filings": dict(conn.execute(text("""
+                    SELECT status, count(*) FROM verification.scope_progress_filings
+                    WHERE scope = :sc GROUP BY 1"""), {"sc": sc}).fetchall()),
+                "issues": dict(conn.execute(text("""
+                    SELECT status, count(*) FROM verification.issues
+                    WHERE scope = :sc AND status <> 'closed' GROUP BY 1"""), {"sc": sc}).fetchall()),
+                "unchecked": machine["scope_unchecked_pending_filings"].get(sc, 0),
+                "model_ready": machine["scope_model_ready_slots"].get(sc, 0),
+                "audit_waiting": conn.execute(text("""
+                    SELECT count(*) FROM verification.scope_machine_checks m
+                    JOIN verification.scope_progress_filings pf USING (scope, rcept_no)
+                    WHERE m.scope = :sc AND m.audit AND pf.status = 'pending'"""), {"sc": sc}).scalar_one()}
         corps_done = conn.execute(text("""
             SELECT count(*) FROM (SELECT corp_code FROM verification.progress
             GROUP BY corp_code HAVING bool_and(status = 'passed')) x""")).scalar_one()
@@ -2000,7 +2051,7 @@ def status() -> dict:
             WHERE n.nspname = 'verification' AND c.relkind IN ('r', 'm')""")).scalar_one()
     free_gb = shutil.disk_usage("/opt/homebrew/var").free / 2**30 if Path(
         "/opt/homebrew/var").exists() else None
-    return {"slots": slots, "filings": filings, "issues": issues, "corps_done": corps_done,
+    return {"slots": slots, "filings": filings, "issues": issues, "scopes": scopes, "corps_done": corps_done,
             "top200_passed": top200[0], "top200_total": top200[1], "in_progress": in_progress,
             "runs_24h": runs, "pending_decisions": pending_decisions, "machine": machine,
             "db_size": db_size,

@@ -58,6 +58,12 @@ def cmd_status(a):
         print(_j(st))
         return
     print(f"[verification 현황 {st['at']}]")
+    print("  영역별 (필링 상태 · 안 닫힌 이슈 · 기계 미대조 · 모델 대기 슬롯 · 표본 대기):")
+    for name, sc in (("본문", "report"), ("biz", "biz"), ("note", "note")):
+        x = st["scopes"][sc]
+        print(f"    {name:5s} {x['filings']} · {x['issues'] or '없음'} · {x['unchecked']} · {x['model_ready']} · "
+              f"{x['audit_waiting']}")
+    print("  ── 아래는 본문(report) 기준 ──")
     print(f"  슬롯   : {st['slots']}")
     print(f"  필링   : {st['filings']}")
     print(f"  이슈   : {st['issues']}")
@@ -381,6 +387,7 @@ def cmd_fix_queue(a):
     for b in q["batches"] or []:
         print(f"  batch {b['batch_id']} [{b['status']}] {b['error_type']} {b['rule_id'] or ''} "
               f"{b['title']} — fixing {b['n_fixing']}건, 재적재 대기 {b['n_to_reload']}건"
+              f"{', ★재적재 실패 %d건' % b['n_failed'] if b['n_failed'] else ''}"
               f"{', ★답 도착' if b['n_answered'] else ''}")
     if not q["batches"]:
         print("  없음")
@@ -455,6 +462,18 @@ def cmd_batch_mark_fixed(a):
 
 def cmd_batch_set(a):
     ops.batch_set(a.batch_id, status=a.status, rule_id=a.rule, note=a.note)
+    print("ok")
+
+
+def cmd_batch_status(a):
+    print(_j(ops.batch_info(a.batch_id)))
+
+
+def cmd_source_check(a):
+    """Exit 1 when the source storage is down (the machine daemon asks before every pass)."""
+    from fin2.verification import source_files
+    if not source_files.store_available():
+        raise VqError(f"원문 저장소에 접근할 수 없다: {source_files.RAW_REPORT}")
     print("ok")
 
 
@@ -691,6 +710,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="XML 을 NAS(raw_report 심링크) 대신 SD 미러(/Volumes/dart_data/raw_report)에서 읽는다"
                          "(파일이 SD 에 없으면 자동으로 NAS 로 폴백)")
     y.set_defaults(fn=cmd_batch_reload)
+    y = bsp.add_parser("status", help="배치 하나의 상태·재적재 결과(scope 무관, JSON)")
+    y.add_argument("batch_id", type=int); y.set_defaults(fn=cmd_batch_status)
     y = bsp.add_parser("mark-fixed"); y.add_argument("batch_id", type=int)
     y.add_argument("--exclude", help="쉼표구분 issue_id — 고치지 않은(주차) 이슈. fixed 대신 open 으로 되돌린다")
     y.add_argument("--note", help="--exclude 이슈를 되돌리는 사유(evidence 에 남음)")
@@ -705,6 +726,9 @@ def build_parser() -> argparse.ArgumentParser:
     y = bsp.add_parser("set"); y.add_argument("batch_id", type=int)
     y.add_argument("--status", choices=["open", "waiting_decision", "reloading", "done", "abandoned"])
     y.add_argument("--rule"); y.add_argument("--note"); y.set_defaults(fn=cmd_batch_set)
+
+    sp.add_parser("source-check", help="원문 저장소(NAS) 접근 확인 — 안 되면 종료코드 1").set_defaults(
+        fn=cmd_source_check)
 
     x = sp.add_parser("ask", help="수정: 사용자 판단 요청(텔레그램 버튼)")
     x.add_argument("--category", required=True); x.add_argument("--question", required=True)

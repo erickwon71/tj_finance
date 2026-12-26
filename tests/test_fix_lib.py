@@ -55,9 +55,19 @@ def test_pick_order_respects_batch_condition_and_number_order(tmp_path):
     assert sh(stub + "basename \"$(pick_order)\"", tmp_path) == "0002_free.md"
     stub_done = 'batch_status() { echo done; }\n'
     assert sh(stub_done + "basename \"$(pick_order)\"", tmp_path) == "0001_wait.md"
-    # a batch that left the queue (empty status) counts as finished
-    stub_gone = 'batch_status() { echo ""; }\n'
-    assert sh(stub_gone + "basename \"$(pick_order)\"", tmp_path) == "0001_wait.md"
+    # an unknown status (lookup failed, no such batch) is not "finished": the order keeps waiting
+    stub_unknown = 'batch_status() { echo ""; }\n'
+    assert sh(stub_unknown + "basename \"$(pick_order)\"", tmp_path) == "0002_free.md"
+
+
+def test_batch_status_does_not_depend_on_the_scope_and_fails_closed(tmp_path):
+    order(tmp_path, "0001_wait.md", "title: waits\nafter_batch_done: 999")
+    f = tmp_path / "orders" / "pending" / "0001_wait.md"
+    down = 'fake() { return 1; }; VQ=(fake)\n'
+    reloading = """fake() { [ "$1 $2 $3" = "batch status 999" ] && echo '{"scope":"report","status":"reloading"}'; }; VQ=(fake)\n"""
+    for stub in (down, reloading):
+        assert sh(stub + f'order_ready "{f}" && echo ready || echo waits', tmp_path) == "waits"
+    assert sh(reloading.replace("reloading", "done") + f'order_ready "{f}" && echo ready || echo waits', tmp_path) == "ready"
 
 
 def test_pick_order_none(tmp_path):
@@ -139,6 +149,65 @@ def test_finish_and_answered_ids(tmp_path):
     assert ids("answered_batch_ids", tmp_path) == [9]
 
 
+def test_finished_reload_with_failed_filings_needs_a_session(tmp_path):
+    q = json.dumps({"batches": [{**b(1, "note", "reloading"), "n_failed": 126}, b(2, "note", "reloading")], "decisions": []})
+    assert sh(f"finish_done_only_ids '{q}'", tmp_path) == "2"
+    assert sh(f"finish_with_fixing_ids '{q}'", tmp_path) == "1"
+
+
+def test_queue_json_fails_when_one_scope_cannot_be_read(tmp_path):
+    ok = """fake() { echo '{"batches":[],"groups":[{"error_type":"missing_row","n_issues":3}],"decisions":[]}'; }; VQ=(fake)\n"""
+    out = json.loads(sh(ok + "queue_json", tmp_path))
+    assert [g["scope"] for g in out["groups"]] == ["report", "note", "biz"]
+    half = """fake() { case "$*" in *biz*) return 1;; *) echo '{"batches":[],"groups":[],"decisions":[]}';; esac; }; VQ=(fake)\n"""
+    assert sh(half + "queue_json", tmp_path) == "|rc=1"
+
+
+def test_new_groups_cover_every_scope_statements_first(tmp_path):
+    q = json.dumps({"groups": [
+        {"scope": "note", "error_type": "extra_row", "n_issues": 939}, {"scope": "note", "error_type": "missing_row", "n_issues": 2000},
+        {"scope": "biz", "error_type": "value_mismatch", "n_issues": 5}, {"scope": "report", "error_type": "sign_flip", "n_issues": 1},
+        {"scope": "report", "error_type": "empty", "n_issues": 0}]})
+    assert sh(f"new_groups '{q}'", tmp_path).splitlines() == [
+        "report sign_flip 1", "biz value_mismatch 5", "note missing_row 2000", "note extra_row 939"]
+
+
+def test_blocked_job_is_skipped_until_it_expires(tmp_path):
+    d = tmp_path / "state"
+    sh(f'block_job "{d}" new:note:extra_row "FIX_RESULT: blocked 원인 미확정"', tmp_path)
+    q = f'job_blocked "{d}" %s && echo blocked || echo free'
+    assert sh(q % "new:note:extra_row", tmp_path) == "blocked"
+    assert sh(q % "new:note:extra_table", tmp_path) == "free"
+    assert sh(q % "new:note:extra_row", tmp_path, {"FIX_BLOCK_HOURS": "-1"}) == "free"
+    sh(f'block_job "{d}" finish:7 x', tmp_path)
+    assert sh(f"printf '7\\n8\\n' | first_free '{d}' finish", tmp_path) == "8"
+    assert sh(f"printf '7\\n' | first_free '{d}' finish", tmp_path) == "|rc=1"
+
+
+# ---- git lock ---------------------------------------------------------------------------------------------------------
+
+def test_dead_lock_is_removed_and_a_live_one_kept(tmp_path):
+    lib = f'. "{ROOT}/scripts/git_lock_lib.sh"; cd "{tmp_path}"\n'
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    lock = tmp_path / ".git" / "index.lock"
+    lock.touch()
+    assert sh(lib + "clear_dead_lock 1 0 && echo gone || echo kept", tmp_path) == "kept"      # fresh: maybe a live git
+    old = lock.stat().st_mtime - 600
+    os.utime(lock, (old, old))
+    with open(lock):                                                                         # somebody holds it open
+        assert sh(lib + "clear_dead_lock 1 0 && echo gone || echo kept", tmp_path) == "kept"
+    assert sh(lib + "clear_dead_lock 1 0", tmp_path).count("제거") == 1
+    assert not lock.exists()
+
+
+def test_machine_daemon_waits_instead_of_exiting_and_reports_a_problem_once(tmp_path):
+    text = (ROOT / "scripts" / "machine_daemon.sh").read_text(encoding="utf-8")
+    assert "exit 3" not in text and "source-check" in text and "withdraw-released" in text
+    fn = text[text.index('PROBLEMS=" "'):text.index("# Start the verify runner when model work")]
+    out = sh('notify() { echo "$1"; }\n' + fn + "notify_once a m1; notify_once a m1; notify_once b m2; clear_problem a; notify_once a m3", tmp_path)
+    assert out.splitlines() == ["m1", "m2", "m3"]
+
+
 def test_fail_count(tmp_path):
     f = tmp_path / "fails"
     assert sh(f'fail_count "{f}" fail', tmp_path) == "1"
@@ -149,7 +218,7 @@ def test_fail_count(tmp_path):
 
 # ---- scripts ----------------------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("name", ["fix_lib.sh", "fix_runner.sh", "reload_worker.sh", "ops_status.sh"])
+@pytest.mark.parametrize("name", ["fix_lib.sh", "git_lock_lib.sh", "fix_runner.sh", "reload_worker.sh", "ops_status.sh", "machine_daemon.sh", "verify_runner.sh"])
 def test_scripts_parse(name):
     assert subprocess.run(["bash", "-n", str(ROOT / "scripts" / name)], capture_output=True).returncode == 0
 

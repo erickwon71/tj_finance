@@ -18,7 +18,7 @@
 # Design: docs/qa/handoff_2026-09-26_full_automation.md section 1.
 #
 # Run it in the camp_run worktree, inside tmux:
-#   caffeinate -i scripts/machine_daemon.sh
+#   caffeinate -i scripts/machine_daemon.sh 2>&1 | tee -a logs/machine_daemon.log
 # Stop it gracefully (finishes the in-flight batch first):
 #   touch ~/.claude/notify/STOP_MACHINE
 set -uo pipefail
@@ -50,6 +50,9 @@ RUNNER_MIN_GAP_S="${VQ_RUNNER_AUTOSTART_MIN_GAP_S:-3600}"     # at most one star
 RUNNER_MAX_PER_DAY="${VQ_RUNNER_AUTOSTART_MAX_PER_DAY:-2}"
 RUNNER_AUTOSTART_HOURS="${VQ_RUNNER_AUTOSTART_HOURS-}"        # local START-END, empty (default) = any time
 
+# shellcheck source=scripts/git_lock_lib.sh
+. "$ROOT/scripts/git_lock_lib.sh"
+
 log() { printf '%s  %s\n' "$(date '+%m-%d %H:%M:%S')" "$*"; }
 
 notify() {
@@ -58,6 +61,15 @@ notify() {
   "$NOTIFY" "$1" >/dev/null 2>&1 && st=sent
   printf '%s  machine_daemon  %s %s\n' "$(date '+%m-%d %H:%M:%S')" "$st" "$1" >> "$HOME/.claude/notify/sent.log"
 }
+
+# notify_once KEY MSG: one message per problem until clear_problem KEY (a 10-min loop must not repeat it).
+PROBLEMS=" "
+notify_once() {
+  case "$PROBLEMS" in *" $1 "*) return 0 ;; esac
+  PROBLEMS="$PROBLEMS$1 "
+  notify "$2"
+}
+clear_problem() { PROBLEMS="${PROBLEMS/ $1 / }"; }
 
 # Start the verify runner when model work is waiting and no runner is alive.
 # $1 = number of slots a model reviewer could claim now (status.machine.model_ready_slots).
@@ -106,29 +118,16 @@ runner_autostart() {
 }
 
 # The camp_run worktree never edits code, so a fast-forward always succeeds unless someone
-# broke that rule — then stop instead of running old code against new data.
+# broke that rule — then the cycle is skipped instead of running old code against new data.
 sync_code() {
   git fetch -q origin main || { log "git fetch 실패 - 이번 회차는 현재 코드로 진행"; return 0; }
   if ! git merge --ff-only -q origin/main; then
-    # A git process holding index.lock (another session, a nightly job) made this look like
-    # "local changes" and stopped the machine daemon twice at 00:00 (2026-10-15/17). Wait once for a live
-    # holder; remove a lock that is older than 2 min with no git process (it is a dead one).
-    lock="$(git rev-parse --git-dir)/index.lock"
-    # A live holder can keep the lock for minutes (2026-10-22 11:52: a 20s wait was not enough
-    # and stopped the runner), so retry for up to ~3 min before giving up.
-    for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
-      [ -e "$lock" ] || break
-      if [ -n "$(find "$lock" -mmin +2 2>/dev/null)" ] && ! pgrep -x git >/dev/null; then
-        log "죽은 index.lock 제거: $lock"
-        rm -f "$lock"
-        break
-      fi
-      sleep 15
-    done
+    clear_dead_lock      # a dead or briefly held index.lock is not "local changes" (scripts/git_lock_lib.sh)
     if ! git merge --ff-only -q origin/main; then
-      log "ff-only 실패: 워크트리에 로컬 커밋/변경이 있다 - 데몬 정지"
-      notify "[machine_daemon 정지] camp_run 코드 동기화(ff-only) 실패 - 로컬 변경 또는 git 락 확인 필요"
-      exit 3
+      # skip this cycle and try again: exiting left every scope unverified for 1.5 days (2026-12-24)
+      log "ff-only 실패: 워크트리에 로컬 커밋/변경이 있다 - 이번 주기 건너뜀"
+      notify_once sync "[machine_daemon 대기] camp_run 코드 동기화(ff-only) 실패 - 로컬 변경 확인 필요(풀리면 스스로 재개)"
+      return 1
     fi
   fi
 }
@@ -138,7 +137,8 @@ prune_logs() { find "$LOG_ROOT" -type f -mtime +30 -delete 2>/dev/null; }
 # Everything runs inside main(): bash parses a function body completely before running it,
 # so `git merge --ff-only` above can safely replace this very file mid-loop.
 SELF="$ROOT/scripts/machine_daemon.sh"
-SELF_SUM="$(shasum "$SELF" | cut -d' ' -f1)"
+code_sum() { cat "$SELF" "$ROOT/scripts/git_lock_lib.sh" | shasum | cut -d' ' -f1; }   # libraries included: a sourced file is read once at start
+SELF_SUM="$(code_sum)"
 
 main() {
   "${VQ[@]}" whoami | grep -q '"role": "verify"' || {
@@ -153,8 +153,9 @@ main() {
       exit 0
     fi
 
-    sync_code
-    if [ "$(shasum "$SELF" | cut -d' ' -f1)" != "$SELF_SUM" ]; then
+    if ! sync_code; then sleep "$POLL_S"; continue; fi
+    clear_problem sync
+    if [ "$(code_sum)" != "$SELF_SUM" ]; then
       log "데몬 스크립트가 갱신됨 - 새 버전으로 재시작"
       exec "$SELF" "$@"
     fi
@@ -163,6 +164,23 @@ main() {
     day_dir="$LOG_ROOT/$(date '+%Y-%m-%d')"
     mkdir -p "$day_dir"
     stamp="$(date '+%H%M%S')"
+
+    # no_fix conclusions of the fix side need no model: close them here too, or they pile up whenever the
+    # verify runner is off (1,816 waited on 2026-12-26). A live runner does it itself between runs.
+    if ! pgrep -f "scripts/verify_runner.sh" >/dev/null; then
+      wr_out=$("${VQ[@]}" withdraw-released --json 2>>"$day_dir/withdraw_${stamp}.log" \
+        | jq -c '{withdrawn: (.withdrawn | length), passed: (.passed_filings | length)}' 2>/dev/null)
+      log "no_fix withdraw: ${wr_out:-실패(로그 확인)}"
+    fi
+
+    # Source storage (NAS / SD) down: nothing can be compared, so do not start any pass.
+    if ! src_out=$("${VQ[@]}" source-check 2>&1); then
+      log "원문 저장소 연결 안 됨 - 대조 건너뜀: ${src_out}"
+      notify_once storage "[machine_daemon 대기] 원문 저장소(NAS) 연결 안 됨 - 연결되면 스스로 재개"
+      sleep "$POLL_S"
+      continue
+    fi
+    clear_problem storage
 
     recheck_out=$(VQ_ACTOR=camp_run:machine "${VQ[@]}" machine recheck 2>>"$day_dir/recheck_${stamp}.log")
     log "recheck: ${recheck_out:-처리 없음}"

@@ -23,19 +23,18 @@ order_field() {
   ' "$1"
 }
 
-# batch_status ID -> status text of a fix batch ("" when unknown). Overridable (tests define their own).
-batch_status() {
-  "${VQ[@]}" fix-queue --json --scope note 2>/dev/null | jq -r --argjson id "$1" '.batches[]? | select(.batch_id == $id) | .status' 2>/dev/null | head -1
-}
+# batch_status ID -> status text of a fix batch of any scope ("" when the lookup failed or the batch does not exist).
+# Overridable (tests define their own).
+batch_status() { "${VQ[@]}" batch status "$1" 2>/dev/null | jq -r '.status // empty' 2>/dev/null; }
 
-# order_ready FILE -> 0 when its `after_batch_done` condition (if any) holds.
+# order_ready FILE -> 0 when its `after_batch_done` condition (if any) holds. An unknown status is NOT "done": the old
+# code asked the note queue only and read an empty answer (a report/biz batch, or the DB being down) as finished.
 order_ready() {
   local need st
   need="$(order_field "$1" after_batch_done)"
   [ -z "$need" ] && return 0
   st="$(batch_status "$need")"
-  # a batch that is no longer listed in the queue is finished (closed batches leave fix-queue)
-  [ -z "$st" ] || [ "$st" = "done" ] || [ "$st" = "abandoned" ]
+  [ "$st" = "done" ] || [ "$st" = "abandoned" ]
 }
 
 # pick_order -> path of the first pending order (by file name) whose condition holds.
@@ -78,16 +77,18 @@ night_batch_mark() { mkdir -p "$1"; : > "$1/night_$(night_key)"; }
 
 # ---- queue (JSON from `vq.py fix-queue --json`) --------------------------------------------------------------
 
-# queue_json -> merged JSON of the three scopes: {"batches":[{...,"scope":"note"}], "decisions":[...]}
+# queue_json fails (rc 1, no output) when any scope could not be read: half a queue must not look like an empty one.
+# queue_json -> merged JSON of the three scopes: {"batches":[{...,"scope":"note"}], "groups":[{...,"scope":"note"}], "decisions":[...]}
 queue_json() {
-  local sc out="[]" dec="[]" one
+  local sc out="[]" grp="[]" dec="[]" one
   for sc in report note biz; do
-    one="$("${VQ[@]}" fix-queue --json --scope "$sc" 2>/dev/null)" || continue
-    [ -n "$one" ] || continue
+    one="$("${VQ[@]}" fix-queue --json --scope "$sc" 2>/dev/null)" || return 1
+    jq -e . >/dev/null 2>&1 <<<"$one" || return 1
     out="$(jq -c --argjson a "$out" --arg sc "$sc" '$a + [.batches[]? | . + {scope: $sc}]' <<<"$one")"
+    grp="$(jq -c --argjson a "$grp" --arg sc "$sc" '$a + [.groups[]? | . + {scope: $sc}]' <<<"$one")"
     dec="$(jq -c --argjson a "$dec" '$a + [.decisions[]?]' <<<"$one")"
   done
-  jq -nc --argjson b "$out" --argjson d "$dec" '{batches: $b, decisions: ($d | unique_by(.decision_id))}'
+  jq -nc --argjson b "$out" --argjson g "$grp" --argjson d "$dec" '{batches: $b, groups: $g, decisions: ($d | unique_by(.decision_id))}'
 }
 
 # approved_batch_ids JSON -> ids (one per line) of reloading batches with filings left to reload that may run now:
@@ -109,17 +110,45 @@ approved_batch_ids() {
 pick_reload_batch() { approved_batch_ids "$1" | head -1; }
 
 # finish_batch_ids JSON -> reloading batches whose reload is over: nothing left to reload.
-#   "done-only" ones have no `fixing` issues (no model needed); the others still need mark-fixed by a session.
+#   "done-only" ones have no `fixing` issues and no failed filing (no model needed); the others need a session:
+#   mark-fixed, or a look at why filings failed (a batch used to close silently over them).
 finish_done_only_ids() {
-  jq -r '.batches[] | select(.status == "reloading" and (.n_to_reload // 0) == 0 and (.n_fixing // 0) == 0) | .batch_id' <<<"$1" | sort -n
+  jq -r '.batches[] | select(.status == "reloading" and (.n_to_reload // 0) == 0 and (.n_fixing // 0) == 0 and (.n_failed // 0) == 0) | .batch_id' <<<"$1" | sort -n
 }
 finish_with_fixing_ids() {
-  jq -r '.batches[] | select(.status == "reloading" and (.n_to_reload // 0) == 0 and (.n_fixing // 0) > 0) | .batch_id' <<<"$1" | sort -n
+  jq -r '.batches[] | select(.status == "reloading" and (.n_to_reload // 0) == 0 and ((.n_fixing // 0) > 0 or (.n_failed // 0) > 0)) | .batch_id' <<<"$1" | sort -n
 }
 
 # answered_batch_ids JSON -> batches that wait on a decision that has been answered and are not reloading yet.
 answered_batch_ids() {
   jq -r '.batches[] | select(.status == "waiting_decision" and (.n_answered // 0) > 0) | .batch_id' <<<"$1" | sort -n
+}
+
+# new_groups JSON -> "scope error_type n_issues" per line, in work order: report (statements) > biz > note, biggest first.
+new_groups() {
+  jq -r '({report: 0, biz: 1, note: 2}) as $rank
+    | [.groups[]? | select((.n_issues // 0) > 0)] | sort_by([$rank[.scope], -.n_issues])
+    | .[] | "\(.scope) \(.error_type) \(.n_issues)"' <<<"$1"
+}
+
+# ---- jobs that ended "blocked" ---------------------------------------------------------------------------------
+# Every run starts with an empty context, so the runner has to remember what the last one could not do; without this it
+# took the same group again until 3 failures stopped it (5 stops on 2026-12-23). A blocked job is left alone for
+# FIX_BLOCK_HOURS, or until somebody deletes its line from the file (STATE_DIR/blocked_jobs.tsv: epoch, key, reason).
+FIX_BLOCK_HOURS="${FIX_BLOCK_HOURS:-72}"
+block_job() { mkdir -p "$1"; printf '%s\t%s\t%s\n' "$(date +%s)" "$2" "$(printf '%s' "$3" | tr '\t\n' '  ')" >> "$1/blocked_jobs.tsv"; }
+job_blocked() {
+  [ -s "$1/blocked_jobs.tsv" ] || return 1
+  awk -F'\t' -v k="$2" -v min="$(( $(date +%s) - FIX_BLOCK_HOURS * 3600 ))" '$2 == k && $1 >= min { hit = 1 } END { exit !hit }' "$1/blocked_jobs.tsv"
+}
+# first_free STATE_DIR PREFIX  (ids on stdin) -> the first id whose job PREFIX:id is not blocked
+first_free() {
+  local id
+  while read -r id; do
+    [ -n "$id" ] || continue
+    if ! job_blocked "$1" "$2:$id"; then printf '%s' "$id"; return 0; fi
+  done
+  return 1
 }
 
 # ---- processes -----------------------------------------------------------------------------------------------

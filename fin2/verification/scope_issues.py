@@ -171,12 +171,32 @@ def register(scope: str, rcept: str, items: list[dict]) -> list[int]:
     return ids
 
 
+def _finding_keys(scope: str, res) -> set[tuple]:
+    return {(it.get("basis"), it["table_ref"], it.get("column_label"), it.get("db_label"),
+             it.get("source_value_raw")) for it in findings_to_items(scope, res.findings, "x")}
+
+
+def _compare_all(conn, mod, rcept: str):
+    """(result, None) of the current machine with its FULL finding list, or (None, why) when nothing was
+    really compared. Closing an issue rests on "the finding is gone", so a cut list, an unreadable file
+    or a section the machine did not find must never count as gone."""
+    from fin2.verification import machine_pass_scope as mps
+    path = mps._source_path(conn, rcept)
+    if path is None:
+        return None, "no_source"
+    res = mps.compare_source(conn, mod, rcept, path, max_findings=None)
+    if res.verdict not in ("clean", "mismatch"):
+        return None, res.verdict
+    return res, None
+
+
 def recheck(scope: str, dry_run: bool = False, shard: tuple[int, int] | None = None) -> dict:
     """Verify side of a fix: for every `fixed` issue of the scope, compare its (reloaded) filing
     with the source again. The issue is closed when no current finding describes the same cell
-    (same table, column label and the same DB / source texts), otherwise reopened."""
+    (same table, column label and the same DB / source texts), otherwise reopened. A filing the
+    machine could not compare leaves its issues `fixed` (listed under `not_compared`)."""
     from fin2.verification import machine_pass_scope as mps
-    _source_path = mps._source_path
+    from fin2.verification.source_files import SourceUnavailable
     from collector.db import engine
 
     ops._require("verify")
@@ -191,16 +211,18 @@ def recheck(scope: str, dry_run: bool = False, shard: tuple[int, int] | None = N
         if shard and int(i["rcept_no"]) % shard[1] != shard[0]:
             continue                       # n processes share the work, one filing each
         by_rcept.setdefault(i["rcept_no"], []).append(i)
-    out = {"closed": [], "reopened": [], "no_source": [], "dry_run": dry_run}
+    out = {"closed": [], "reopened": [], "no_source": [], "not_compared": [], "dry_run": dry_run}
     for rcept, issues in by_rcept.items():
-        with engine.connect() as conn:
-            path = _source_path(conn, rcept)
-            res = mod.compare_filing(conn, rcept, path) if path else None
+        try:
+            with engine.connect() as conn:
+                res, why = _compare_all(conn, mod, rcept)
+        except SourceUnavailable as exc:
+            out["storage_down"] = str(exc)
+            break
         if res is None:
-            out["no_source"] += [i["issue_id"] for i in issues]
+            out["no_source" if why == "no_source" else "not_compared"] += [i["issue_id"] for i in issues]
             continue
-        now = {(it.get("basis"), it["table_ref"], it.get("column_label"), it.get("db_label"),
-                it.get("source_value_raw")) for it in findings_to_items(scope, res.findings, "x")}
+        now = _finding_keys(scope, res)
         for i in issues:
             still = (i["basis"], i["table_ref"], i["column_label"], i["db_label"],
                      i["source_value_raw"]) in now
@@ -228,7 +250,7 @@ def retriage(scope: str, statuses=("reopened", "open"), dry_run: bool = False,
     reporting them does not prove the DB is right (2026-12-26: confirmed missing cells among
     them were not reported). Held issues whose release waits for withdrawal are not "held"."""
     from fin2.verification import machine_pass_scope as mps
-    from fin2.verification.machine_pass import _source_path
+    from fin2.verification.source_files import SourceUnavailable
     from collector.db import engine
 
     ops._require("verify")
@@ -251,20 +273,19 @@ def retriage(scope: str, statuses=("reopened", "open"), dry_run: bool = False,
         if shard and int(i["rcept_no"]) % shard[1] != shard[0]:
             continue
         by_rcept.setdefault(i["rcept_no"], []).append(i)
-    out = {"closed": 0, "kept": 0, "no_source": 0, "held_excluded": len(held),
+    out = {"closed": 0, "kept": 0, "no_source": 0, "not_compared": 0, "held_excluded": len(held),
            "filings": len(by_rcept), "dry_run": dry_run}
     for rcept, issues in by_rcept.items():
-        with engine.connect() as conn:
-            path = _source_path(conn, rcept)
-            res = mod.compare_filing(conn, rcept, path) if path else None
+        try:
+            with engine.connect() as conn:
+                res, why = _compare_all(conn, mod, rcept)
+        except SourceUnavailable as exc:
+            out["storage_down"] = str(exc)
+            break
         if res is None:
-            out["no_source"] += len(issues)
+            out["no_source" if why == "no_source" else "not_compared"] += len(issues)
             continue
-        if (res.counts or {}).get("findings_total"):
-            out["kept"] += len(issues)         # findings were cut at MAX_FINDINGS: absence proves nothing
-            continue
-        now = {(it.get("basis"), it["table_ref"], it.get("column_label"), it.get("db_label"),
-                it.get("source_value_raw")) for it in findings_to_items(scope, res.findings, "x")}
+        now = _finding_keys(scope, res)
         for i in issues:
             if (i["basis"], i["table_ref"], i["column_label"], i["db_label"],
                     i["source_value_raw"]) in now:

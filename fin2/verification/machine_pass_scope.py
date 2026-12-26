@@ -21,15 +21,16 @@ from sqlalchemy import text
 
 from collector.db import engine
 from fin2.verification import machine_biz, machine_note
-from fin2.verification import ops
+from fin2.verification import ops, source_files
+from fin2.verification.source_files import SourceUnavailable
 
 MODULES = {"biz": machine_biz, "note": machine_note}
 
 
 def _source_path(conn, rcept: str) -> str | None:
     """Source XML of a filing, preferring the local SD mirror: a stat on the NAS (SMB) costs
-    ~0.4 s per file and made the bulk pass IO-bound (measured 2026-10-27, 40 filings/min)."""
-    from pathlib import Path
+    ~0.4 s per file and made the bulk pass IO-bound (measured 2026-10-27, 40 filings/min).
+    None = the filing has no source file; raises SourceUnavailable when the storage is down."""
     for (fp,) in conn.execute(text("""
             SELECT CASE WHEN status = 'completed' AND file_type = 'xml' THEN file_path
                         ELSE viewer_xml_path END
@@ -37,10 +38,21 @@ def _source_path(conn, rcept: str) -> str | None:
             WHERE rcept_no = :r AND ((status = 'completed' AND file_type = 'xml' AND file_path IS NOT NULL)
                                      OR viewer_xml_path IS NOT NULL)
             ORDER BY id DESC"""), {"r": rcept}).fetchall():
-        sd = ops._sd_path(fp)
-        if sd != fp or Path(fp).exists():
-            return sd
+        path = source_files.resolve(fp)
+        if path is not None:
+            return path
     return None
+
+
+def compare_source(conn, mod, rcept: str, path: str, **kw):
+    """compare_filing with a failure of one file turned into the verdict 'error' - except when the
+    storage went away, which is SourceUnavailable (nothing may be recorded for the filing)."""
+    try:
+        return mod.compare_filing(conn, rcept, path, **kw)
+    except Exception as exc:  # noqa: BLE001 - one bad file must not stop the pass
+        if isinstance(exc, OSError):
+            source_files.require_store(path)
+        return mod.Result(verdict="error", counts={"error": f"{type(exc).__name__}: {exc}"[:300]})
 
 
 def pending_filings(conn, scope: str, limit: int | None, shard: tuple[int, int] | None) -> list[str]:
@@ -101,18 +113,15 @@ def check_one(rcept: str, scope: str) -> str:
     mod = MODULES[scope]
     with engine.connect() as conn:
         path = _source_path(conn, rcept)
-        res = None
-        if path is not None:
-            try:
-                res = mod.compare_filing(conn, rcept, path)
-            except Exception as exc:  # noqa: BLE001 - one bad file must not stop the pass
-                res = mod.Result(verdict="error", counts={"error": f"{type(exc).__name__}: {exc}"[:300]})
-        else:
-            res = mod.Result(verdict="no_source", counts={})
+        res = (compare_source(conn, mod, rcept, path) if path is not None
+               else mod.Result(verdict="no_source", counts={}))
 
     with ops._Tx() as conn:
         f = conn.execute(text("""
-            SELECT pf.status, pf.corp_code, pf.fiscal_year, pf.fiscal_period
+            SELECT pf.status, pf.corp_code, pf.fiscal_year, pf.fiscal_period,
+                   EXISTS (SELECT 1 FROM verification.scope_machine_checks m
+                            WHERE m.scope = pf.scope AND m.rcept_no = pf.rcept_no AND m.audit
+                              AND m.checked_at > coalesce(pf.verified_at, '-infinity')) AS audit_due
             FROM verification.scope_progress_filings pf
             WHERE pf.scope = :sc AND pf.rcept_no = :r FOR UPDATE"""),
             {"sc": scope, "r": rcept}).mappings().fetchone()
@@ -123,8 +132,11 @@ def check_one(rcept: str, scope: str) -> str:
         # A clean filing is drawn for the model's web-view audit with the same share as report_lines
         # (kv machine.audit_pct, default 1%): then it stays pending with the audit flag set.
         # A filing with no stored table has nothing for the model to compare: never draw it.
+        # A filing drawn earlier and not reviewed since stays drawn: every new tool version compares the
+        # pending filings again, and drawing again let 99% of the sample pass (note: 0 audits left by
+        # 2026-12-26 after mn60 -> mn66).
         audit = (res.verdict == "clean" and res.counts.get("db_tables", 1) != 0
-                 and random.random() * 100 < audit_pct(conn))
+                 and (f["audit_due"] or random.random() * 100 < audit_pct(conn)))
         _store_check(conn, rcept, scope, seq, mod, res, audit)
         new_status = None if audit else {"clean": "passed", "no_structure": "skipped"}.get(res.verdict)
         if res.verdict == "no_structure" and res.counts.get("db_tables"):
@@ -156,11 +168,17 @@ def run(scope: str, limit: int | None = None, shard: tuple[int, int] | None = No
         todo = pending_filings(conn, scope, limit, shard)
     tally: dict[str, int] = {}
     for i, rcept in enumerate(todo, 1):
-        v = check_one(rcept, scope)
+        try:
+            v = check_one(rcept, scope)
+        except SourceUnavailable as exc:
+            print(f"원문 저장소 연결 안 됨 - 기계 대조 중단({i - 1}/{len(todo)}): {exc}", flush=True)
+            tally["storage_down"] = 1
+            break
         tally[v] = tally.get(v, 0) + 1
         if i % 200 == 0:
             print(f"  [{i}/{len(todo)}] {tally}", flush=True)
-    return {"scope": scope, "tool": MODULES[scope].TOOL_VERSION, "checked": len(todo), **tally}
+    checked = sum(n for v, n in tally.items() if v != "storage_down")
+    return {"scope": scope, "tool": MODULES[scope].TOOL_VERSION, "checked": checked, **tally}
 
 
 def repass(scope: str, limit: int | None = None, shard: tuple[int, int] | None = None,
@@ -176,7 +194,8 @@ def repass(scope: str, limit: int | None = None, shard: tuple[int, int] | None =
     mod = MODULES[scope]
     with engine.connect() as conn:
         rows = conn.execute(text("""
-            SELECT pf.rcept_no, pf.status, pf.corp_code, pf.fiscal_year, pf.fiscal_period
+            SELECT pf.rcept_no, pf.status, pf.corp_code, pf.fiscal_year, pf.fiscal_period,
+                   coalesce(mc.audit, false)
             FROM verification.scope_progress_filings pf
             LEFT JOIN verification.scope_machine_checks mc
                    ON mc.rcept_no = pf.rcept_no AND mc.scope = pf.scope
@@ -186,7 +205,7 @@ def repass(scope: str, limit: int | None = None, shard: tuple[int, int] | None =
     if shard:
         rows = [r for r in rows if int(r[0]) % shard[1] == shard[0]]
     total = {"checked": 0, "kept": 0, "demoted": 0, "no_source": 0}
-    for rcept, status, corp, fy, fp in rows:
+    for rcept, status, corp, fy, fp, was_audit in rows:
         if limit is not None and total["checked"] + total["no_source"] >= limit:
             break
         with engine.connect() as conn:
@@ -194,10 +213,7 @@ def repass(scope: str, limit: int | None = None, shard: tuple[int, int] | None =
             if path is None:
                 total["no_source"] += 1
                 continue
-            try:
-                res = mod.compare_filing(conn, rcept, path)
-            except Exception as exc:  # noqa: BLE001 - one bad file must not stop the pass
-                res = mod.Result(verdict="error", counts={"error": f"{type(exc).__name__}: {exc}"[:300]})
+            res = compare_source(conn, mod, rcept, path)
         total["checked"] += 1
         keep = res.verdict == "clean" or (
             status == "skipped" and res.verdict == "no_structure" and not res.counts.get("db_tables"))
@@ -210,7 +226,7 @@ def repass(scope: str, limit: int | None = None, shard: tuple[int, int] | None =
             seq = conn.execute(text("SELECT verification.ensure_scope_baseline(:r, :sc)"),
                                {"r": rcept, "sc": scope}).scalar()
             if keep:
-                _store_check(conn, rcept, scope, seq, mod, res)
+                _store_check(conn, rcept, scope, seq, mod, res, was_audit)   # keep the audit record
                 total["kept"] += 1
                 continue
             conn.execute(text("""

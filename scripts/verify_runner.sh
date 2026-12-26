@@ -53,6 +53,9 @@ ALLOWED_TOOLS=(
 )
 DISALLOWED_TOOLS=("Edit" "NotebookEdit" "Bash(git:*)" "Bash(python3:*)" "Bash(psql:*)")
 
+# shellcheck source=scripts/git_lock_lib.sh
+. "$ROOT/scripts/git_lock_lib.sh"
+
 log() { printf '%s  %s\n' "$(date '+%m-%d %H:%M:%S')" "$*"; }
 
 notify() {
@@ -67,21 +70,7 @@ notify() {
 sync_code() {
   git fetch -q origin main || { log "git fetch 실패 - 이번 회차는 현재 코드로 진행"; return 0; }
   if ! git merge --ff-only -q origin/main; then
-    # A git process holding index.lock (another session, a nightly job) made this look like
-    # "local changes" and stopped the verify runner twice at 00:00 (2026-10-15/17). Wait once for a live
-    # holder; remove a lock that is older than 2 min with no git process (it is a dead one).
-    lock="$(git rev-parse --git-dir)/index.lock"
-    # A live holder can keep the lock for minutes (2026-10-22 11:52: a 20s wait was not enough
-    # and stopped the runner), so retry for up to ~3 min before giving up.
-    for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
-      [ -e "$lock" ] || break
-      if [ -n "$(find "$lock" -mmin +2 2>/dev/null)" ] && ! pgrep -x git >/dev/null; then
-        log "죽은 index.lock 제거: $lock"
-        rm -f "$lock"
-        break
-      fi
-      sleep 15
-    done
+    clear_dead_lock      # a dead or briefly held index.lock is not "local changes" (scripts/git_lock_lib.sh)
     if ! git merge --ff-only -q origin/main; then
       log "ff-only 실패: 워크트리에 로컬 커밋/변경이 있다 - 러너 정지"
       notify "[verify 러너 정지] camp_run 코드 동기화(ff-only) 실패 - 로컬 변경 또는 git 락 확인 필요"
@@ -307,7 +296,8 @@ run_claude() {  # $1 = prompt, $2 = log file; returns claude's exit code (124 on
 # so the `git merge --ff-only` below can safely replace this very file mid-loop (a plain
 # top-level script is read incrementally and would execute the new bytes at an old offset).
 SELF="$ROOT/scripts/verify_runner.sh"
-SELF_SUM="$(shasum "$SELF" | cut -d' ' -f1)"
+code_sum() { cat "$SELF" "$ROOT/scripts/git_lock_lib.sh" | shasum | cut -d' ' -f1; }   # libraries included: a sourced file is read once at start
+SELF_SUM="$(code_sum)"
 
 main() {
   [ -f "$PROMPT_FILE" ] || { log "프롬프트 파일 없음: $PROMPT_FILE"; exit 1; }
@@ -354,7 +344,7 @@ main() {
     # main() is parsed once at start, so a pulled change to THIS script would otherwise only
     # take effect after a manual restart (it did: the tab cleanup and max-turns 120 stayed
     # inactive for hours). Re-exec between runs when the file changed.
-    if [ "$(shasum "$SELF" | cut -d' ' -f1)" != "$SELF_SUM" ]; then
+    if [ "$(code_sum)" != "$SELF_SUM" ]; then
       log "러너 스크립트가 갱신됨 - 새 버전으로 재시작"
       exec "$SELF" "$@"
     fi

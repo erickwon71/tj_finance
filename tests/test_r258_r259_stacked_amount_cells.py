@@ -48,7 +48,7 @@ def test_stacked_parent_total_requires_the_sum_proof():
 
 def _lines(rcept, corp, fy, fp):
     from fin2.extract.report_lines import extract_report_lines
-    g = glob.glob(str(ROOT / "*" / "*" / "*" / "*" / f"{rcept}.xml"))
+    g = glob.glob(str(ROOT / "*" / f"{corp}_*" / "*" / "*" / f"{rcept}.xml"))
     if not g:
         pytest.skip("raw report not available")
     return extract_report_lines(Path(g[0]), rcept_no=rcept, corp_code=corp, report_fiscal_year=fy,

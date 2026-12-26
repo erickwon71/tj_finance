@@ -167,8 +167,17 @@ mc20 은 이 외에 소수 EPS 를 `value_exact` 로 정확 비교한다(R212: `
 소수이면 `eps_exact_missing` 발견이다. 2015+ 소수 EPS 1,409필링과 대조 표본 400필링에서 새 EPS 발견 0건이었다.
 
 ```bash
-tmux new-session -d -s verify_machine -c /Users/taejin/Project/tj_finance/.claude/worktrees/camp_run 'caffeinate -i scripts/machine_daemon.sh'
+tmux new-session -d -s verify_machine -c /Users/taejin/Project/tj_finance/.claude/worktrees/camp_run 'caffeinate -i scripts/machine_daemon.sh 2>&1 | tee -a logs/machine_daemon.log'
 ```
+
+재부팅하면 tmux 창이 모두 사라진다. 자동으로 다시 뜨지 않으므로 위 명령으로 한 번 켠다(`scripts/ops_status.sh` 가 실행 여부를 보여 준다).
+
+**도구 장애를 판정으로 남기지 않는 장치(2026-12-26)**
+- 원문 저장소(NAS)가 끊기면 데몬은 대조를 시작하지 않고 연결될 때까지 기다린다(`vq.py source-check`, 알림 1회). 대조 중에 끊기면 그 필링에 아무것도 기록하지 않고 멈춘다. `no_source` 는 저장소가 연결돼 있는데 파일이 없을 때만 적는다. `batch reload` 도 이 경우 `failed` 가 아니라 `deferred`(다음 reload 때 재시도)로 둔다. 공통 코드: `fin2/verification/source_files.py`.
+- 코드 동기화(ff-only)가 실패하면 데몬은 종료하지 않고 그 주기만 건너뛴다. 주인 없는 `index.lock`(2분 이상, 연 프로세스 없음)은 스스로 지운다(`scripts/git_lock_lib.sh`).
+- 표본(audit)으로 뽑힌 필링은 모델이 볼 때까지 표본으로 남는다. 도구 버전이 오르거나 재적재돼도 다시 추첨하지 않는다(전에는 다시 뽑아 99% 가 검토 없이 통과했고, note 표본이 0건이 됐다).
+- 이슈를 닫는 재확인(`scope recheck`·`scope retriage`·`machine recheck`)은 발견 목록 전체로 비교하고, 원문을 못 읽었거나(`error`) 구조를 못 찾은(`no_structure`) 필링의 이슈는 닫지 않는다(`not_compared`).
+- 검증 러너가 꺼져 있으면 `no_fix` 반려 닫기(`withdraw-released`)를 데몬이 대신 한다.
 
 정지(진행 중인 배치는 끝까지 돌고 정지):
 
@@ -231,11 +240,16 @@ touch ~/.claude/notify/STOP_FIX
 touch ~/.claude/notify/STOP_RELOAD
 ```
 
-- **작업 지시서** `logs/fix_orders/{pending,running,done,blocked}/NNNN_이름.md`(git 밖, 절대경로 공유). 머리말: `title`, `model`(생략=sonnet, `opus` 는 규칙 설계·어려운 근본 원인만), `after_batch_done: <배치 id>`, `night_exempt: true`(데일리 장애 복구는 야간 1배치 한도에서 제외).
+- **일 고르기(2026-12-26)**: 새 배치는 세 영역을 모두 본다. 순서는 본문(report) → biz → note, 같은 영역에서는 이슈가 많은 유형부터다. 유형은 러너가 정해서 세션에 넘긴다.
+  다음에 무엇을 집을지는 모델 없이 `scripts/fix_runner.sh --dry-run` 으로 본다(정지 파일이 있어도 된다).
+- **막힌 일 기억(2026-12-26)**: 세션이 `FIX_RESULT: blocked` 로 끝낸 일은 `logs/fix_runner/state/blocked_jobs.tsv` 에 적고 72시간(`FIX_BLOCK_HOURS`) 동안 다시 집지 않는다. 먼저 다시 시키려면 그 줄을 지운다.
+  막힘은 실패로 세지 않는다. 서로 다른 일 4개가 연속으로 막히면 정지하고 알린다. 러너를 다시 켜면 연속 횟수는 0 부터 센다.
+- 재적재에 실패한 필링이 있는 배치는 자동으로 닫지 않고 세션이 사유를 확인한다(`vq.py batch status <id>`).
+- **작업 지시서** `logs/fix_orders/{pending,running,done,blocked}/NNNN_이름.md`(git 밖, 절대경로 공유). 머리말: `title`, `model`(생략=sonnet, `opus` 는 규칙 설계·어려운 근본 원인만), `after_batch_done: <배치 id>`(영역 무관, 상태를 확인하지 못하면 기다린다), `night_exempt: true`(데일리 장애 복구는 야간 1배치 한도에서 제외).
   러너만 읽고 옮긴다. 끝나면 `done/` 맨 끝에 결과 한 줄이 붙는다. 사용자 판단이 필요하면 `blocked/`.
 - **재적재 원문 경로**: `reload_worker` 는 `batch reload <id> --sd` 로 SD 카드 미러(`/Volumes/dart_data/raw_report`)에서 읽는다(파일마다 없으면 NAS 경로로 폴백). NAS 가 꺼진 2026-12-21 에 배치 421 의 36,598필링이 "XML 원문 없음"으로 실패한 일의 재발 방지다.
 - **재적재 사전 승인 범위**(`CLAUDE.local.md`): scope `note`/`biz` 의 현행 파서 재추출, 대상 ≤ 20,000필링(report 는 1,000 미만)이면 묻지 않고 `reload_worker` 가 돈다. 그 밖은 `vq.py ask --category irreversible` 이고 답 `A` 가 오면 그 배치도 돈다.
-- **러너 정지·알림**(텔레그램): 연속 3회 실패, 테스트 2회 연속 실패, ff-only 실패, 디스크 50GB 미만. 진행 보고는 보내지 않는다(08:00 다이제스트가 git log 로 만든다).
+- **러너 정지·알림**(텔레그램): 연속 3회 실패, 연속 4개 일 막힘, 테스트 2회 연속 실패, ff-only 실패, 디스크 50GB 미만. 진행 보고는 보내지 않는다(08:00 다이제스트가 git log 로 만든다).
 - **야간**(22–08시)은 하룻밤 fix 배치 1개만 한다. 사용량 5시간 ≥ 93%·주간 ≥ 90% 이면 `runner budget` 이 리셋까지 기다리게 한다.
 - 고치는 사람이 없는 동안에도 `reloading` 인데 대기 0·fixing 0 인 배치는 러너가 모델 없이 `done` 으로 닫는다(배치 349·384·395·397·405 같은 경우).
 
@@ -307,7 +321,7 @@ claude
 
 ## 7. 관리(main 에서)
 
-- `python scripts/vq.py status`: 진척·이슈·디스크
+- `python scripts/vq.py status`: 진척(본문·biz·note 나란히)·이슈·디스크
 - `python scripts/vq.py admin init --era 2015+`: 새 필링과 슬롯 반영(멱등). 08:00 다이제스트가 매일 실행한다.
 - `python scripts/vq.py admin audit-sample --pct 2`: passed 슬롯 표본 추출(검증자 오판 측정용)
 - 2015 이전으로 확장할 때: `python scripts/vq.py admin init --era 2011-14`

@@ -84,7 +84,10 @@ _PRIOR_NUMQ_SEG = re.compile(r"^(?:전[1-4]분기|전년동(?:기|분기|반기)
 # period ('전전기', '전전기말'). Measured on the loaded notes: ~70k rows of those were left. NOT prior:
 # '전기이월' (carried forward), '전기통신설비', '전기전자', '전기공사', '전기차', '전기요금',
 # '전기오류수정' (an adjustment line), '전기확정', '전기조정' - the word after 전기 decides.
-_PRIOR_EXTRA = r"반기|누계|중간기간|순손익|순이익|포괄손익|총포괄손익|요약재무|지분법평가|처분확정|처리확정|처분일|분양수익|손상차손누계액|순손실|계약수익|재작성|단기매매증권|지급액|이자비용|계속영업|미반영손익|투자금액|당기순이익|및전[기분반]|주식수"   # R411-j: 주식수 (전기주식수); R411-f: 처리확정(일); R411-g: 처분일, 분양수익, 손상차손누계액, 순손실
+# R411-l (2026-12-26): a guarantee table prints '당 기>보증금액 | 전 기보증금액' (only the prior column has the word glued).
+# '보증금액' only - '전기보증금' (an electricity deposit) stays unread.
+_R411L_GUARANTEE_AMOUNT = True
+_PRIOR_EXTRA = ("보증금액|" if _R411L_GUARANTEE_AMOUNT else "") + r"반기|누계|중간기간|순손익|순이익|포괄손익|총포괄손익|요약재무|지분법평가|처분확정|처리확정|처분일|분양수익|손상차손누계액|순손실|계약수익|재작성|단기매매증권|지급액|이자비용|계속영업|미반영손익|투자금액|당기순이익|및전[기분반]|주식수"   # R411-j: 주식수 (전기주식수); R411-f: 처리확정(일); R411-g: 처분일, 분양수익, 손상차손누계액, 순손실
 _PRIOR_EXTRA_Q = r"매출액|매출|인식액|계약수익|공사수익|주식수"   # R411-h: 계약수익; R411-j: 주식수 (전분기주식수, 전반기주식수)   # only the quarter / half-year words are unambiguous with these
 _SUFFIX = r"(?:(?:말|초)|(?![가-힣])|(?=" + _HEADER_WORD + "))"
 _PRIOR_SEG = re.compile(
@@ -231,10 +234,16 @@ PRIOR_ROW_MARKS = frozenset({"전기말", "전분기말", "전반기말", "전�
 CURRENT_ROW_MARKS = frozenset({"당기말", "당분기말", "당반기말", "당기", "당분기", "당반기"})
 
 
+# R411-l: the marker may be printed in brackets ('< 전기 >', '<전분기>>매출액', '(전기)'), as the machine reads it (mn55/mn61)
+_R411L_BRACKETED_ROW_MARK = True
+
+
 def row_marker(label: str | None) -> int | None:
     """1 = prior-period row marker, 0 = current-period row marker, None = neither."""
     # a hierarchical label carries its parents ('전기말>자산>현금및현금성자산'): the first segment is the marker
     word = re.sub(r"[\s:：]+$", "", re.sub(r"\s+", "", (label or "").split(">")[0]))
+    if _R411L_BRACKETED_ROW_MARK:
+        word = re.sub(r"[\s:：]+$", "", _SEG_BRACKETS.sub("", word))
     if word in PRIOR_ROW_MARKS:
         return 1
     if word in CURRENT_ROW_MARKS:

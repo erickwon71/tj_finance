@@ -2720,6 +2720,8 @@ def _emit_note_lines(
                     _mk = _note_scope.row_marker(row.account_name)       # R411-d
                     if _mk is not None:
                         emit_mark((basis, table_seq, row.row_order, _mk))
+                    elif _note_scope.closes_prior_block(row.account_name, row.raw_amounts):     # R452
+                        emit_mark((basis, table_seq, row.row_order, _note_scope.BANNER_CLOSE_MARK))
                 if _note_scope.body_period_banner(row.account_name, row.raw_amounts) is not None:
                     banner = row.account_name
                     continue                    # a banner prints no amount: no row to emit either way

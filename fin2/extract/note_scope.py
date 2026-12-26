@@ -251,6 +251,23 @@ def row_marker(label: str | None) -> int | None:
     return None
 
 
+# R452 (2026-12-26, 미스토홀딩스 20150331003731 separate table 30): a roll-forward table prints '전기말' (opens the prior block),
+# its rows, then the banner '당기 변동액' and the current movements. R417 reads that banner as the current period, but the exact-word
+# marker above does not, so the prior block ran on until '당기 말' and the current movements were not loaded. A CURRENT period banner
+# row closes the prior block. It only closes: it never opens a block and it is not counted by the R421 movement-table test.
+_R452_CURRENT_BANNER_CLOSES_BLOCK = True
+BANNER_CLOSE_MARK = 2
+# Only a bare period word ('당기초', '당1분기') or a period word + 변동/신규계상: '당기손익' and the like are item names, not periods.
+_CLOSING_BANNER = re.compile(r"^당(?:기|분기|반기|[1-4]분기)(?:변동|신규계상|(?:말|초)?$)")
+
+
+def closes_prior_block(label: str | None, amounts) -> bool:
+    """R452 - True for an amount-free banner row that opens the current period ('당기 변동액', '당분기 신규계상액', '당기초')."""
+    if not _R452_CURRENT_BANNER_CLOSES_BLOCK or body_period_banner(label, amounts) != 0:
+        return False
+    return bool(_CLOSING_BANNER.match(re.sub(r"\s+", "", label or "").rstrip(":：")))
+
+
 def prior_row_block_keys(lines, marks=None) -> set:
     """{(basis, table_seq, row_order)} of the note rows inside a prior-period row block (R411-c/d).
 
@@ -282,7 +299,7 @@ def prior_row_block_keys(lines, marks=None) -> set:
         for key in ordered:
             by_tab.setdefault((key[0], key[1]), []).append(key)
         for tab, keys in by_tab.items():
-            marked = [k for k in keys if marker[k] is not None]
+            marked = [k for k in keys if marker[k] is not None and marker[k] != BANNER_CLOSE_MARK]
             if (len(marked) == 2 and marker[marked[0]] == 1 and marker[marked[1]] == 0
                     and marked[0] == keys[0] and marked[1] == keys[-1] and len(keys) > 2):
                 movement[tab] = marked[0]
@@ -290,7 +307,7 @@ def prior_row_block_keys(lines, marks=None) -> set:
         tab = (key[0], key[1])
         m = marker[key]
         if m is not None:
-            state[tab] = bool(m)
+            state[tab] = m == 1
         if tab in movement:
             if key == movement[tab]:
                 out.add(key)

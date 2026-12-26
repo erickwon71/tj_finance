@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -116,6 +117,13 @@ def main() -> int:
             res = s.execute(text(f"DELETE FROM {t} WHERE {_where(kind)}"), prm)
             gone += res.rowcount
             logger.info(f"  {t:31s} {res.rowcount:>12,} 삭제")
+        # The delete sends the verification slots of these filings back to pending; block them in the same transaction,
+        # or the machine/model review compares the source with nothing and registers every row as missing.
+        for vt in ("verification.progress", "verification.scope_progress"):
+            res = s.execute(text(f"UPDATE {vt} SET status = 'blocked', note = :n WHERE {_where('corp')} "
+                                 f"AND status = 'pending'"),
+                            {**prm, "n": f"inactive corp: derived data purged {date.today()}"})
+            logger.info(f"  {vt:31s} {res.rowcount:>12,} 슬롯 blocked")
         if args.expect is not None and gone != args.expect:
             s.rollback()
             print(f"\n중단(되돌림): 삭제 {gone:,} ≠ 예상 {args.expect:,}")

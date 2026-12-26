@@ -239,7 +239,7 @@ def test_reload_worker_reads_sd_mirror():
 
 def test_fix_runner_denies_dangerous_tools():
     text = (ROOT / "scripts" / "fix_runner.sh").read_text(encoding="utf-8")
-    for needle in ["git push --force", "git push -f", "psql", "dropdb", "rm -rf", "telegram.sh", "raw_report"]:
+    for needle in ["git push --force", "git push -f", "psql", "dropdb", "rm -rf", "telegram.sh", "raw_report", "vq.py batch reload"]:
         assert needle in text.split("DISALLOWED_TOOLS=(")[1].split(")\n")[0], needle
     assert "--permission-mode dontAsk" in text
 

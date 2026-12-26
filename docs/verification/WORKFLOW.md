@@ -254,7 +254,7 @@ touch ~/.claude/notify/STOP_RELOAD
 - **재적재 원문 경로**: `reload_worker` 는 `batch reload <id> --sd` 로 SD 카드 미러(`/Volumes/dart_data/raw_report`)에서 읽는다(파일마다 없으면 NAS 경로로 폴백). NAS 가 꺼진 2026-12-21 에 배치 421 의 36,598필링이 "XML 원문 없음"으로 실패한 일의 재발 방지다.
 - **재적재 사전 승인 범위**(`CLAUDE.local.md`): scope `note`/`biz` 의 현행 파서 재추출, 대상 ≤ 20,000필링(report 는 1,000 미만)이면 묻지 않고 `reload_worker` 가 돈다. 그 밖은 `vq.py ask --category irreversible` 이고 답 `A` 가 오면 그 배치도 돈다.
 - **러너 정지·알림**(텔레그램): 연속 3회 실패, 연속 4개 일 막힘, 테스트 2회 연속 실패, ff-only 실패, 디스크 50GB 미만. 진행 보고는 보내지 않는다(08:00 다이제스트가 git log 로 만든다).
-- **야간**(22–08시)은 하룻밤 fix 배치 1개만 한다. 사용량 5시간 ≥ 93%·주간 ≥ 90% 이면 `runner budget` 이 리셋까지 기다리게 한다.
+- **야간**(22–08시)은 하룻밤 fix 배치 1개만 한다. 사용량 5시간 ≥ 93%·주간 ≥ 90% (리셋 24시간 전부터 95%) 이면 `runner budget` 이 리셋까지 기다리게 한다. 야간에 스스로 진행하는 것은 이 러너뿐이다(대화 세션은 결정이 필요하면 기다린다, 사용자 결정 2026-12-27).
 - 고치는 사람이 없는 동안에도 `reloading` 인데 대기 0·fixing 0 인 배치는 러너가 모델 없이 `done` 으로 닫는다(배치 349·384·395·397·405 같은 경우).
 
 ### 5-0b. 관제 세션과 Claude Duet (2026-12-26~)
@@ -312,8 +312,8 @@ claude
    4. 파서 수정
    5. `pytest tests/ fin2/tests/`
    6. commit, `git push origin HEAD:main`
-   7. `batch reload <id>`
-   8. `batch mark-fixed <id>`
+   7. `batch set <id> --status reloading` — 재적재는 건수와 상관없이 재적재 러너(`fix_reload`)가 돌린다(사용자 결정 2026-12-27)
+   8. 재적재가 끝나면 `batch mark-fixed <id>`
       - 코드로 고치지 않은 이슈는 `--exclude 1,2 --verdict no_fix|defer --note "사유"` 로 빼야 한다. 트리거는 "필링이 재적재됐는가"만 보므로, 빼지 않으면 값이 그대로여도 fixed 가 된다(batch #25 사고).
         - `no_fix`(DB 가 정답): verify 러너가 자동으로 withdraw 한다. 검증 쪽에 따로 전달할 필요 없다. 같은 셀은 다시 등록되지 않는다.
         - `defer`(DB 가 틀렸거나 판단 보류: 정합화 대기·동결·찾지 못함·사용자 판단 대기): open 으로 남지만 fix-queue·batch new 기본 수집에서 빠진다('보류' 건수, `issues --held`).

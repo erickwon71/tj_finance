@@ -34,9 +34,9 @@
 - 커밋 메시지는 08:00 다이제스트가 되므로 **배치 id · R번호 · 재적재 건수 · 결과(fixed n / no_fix m / defer k)** 를 적고 끝에
   `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>` 를 붙인다. push 는 `git push origin HEAD:main` 만 한다.
 
-## 3. 재적재 (이 세션에서 오래 돌리지 않는다)
-- 대상이 **100필링 미만**이면 `batch reload <id>` 를 직접 돌려도 된다.
-- **100필링 이상**이면 직접 돌리지 않는다. `batch add-targets <id> --rcept-file <파일>` 로 대상을 넣고, 사전 승인 범위(`CLAUDE.local.md`: note/biz, 현행 파서 재추출, ≤ 20,000필링)면
+## 3. 재적재 (건수와 상관없이 재적재 러너가 돌린다, 사용자 결정 2026-12-27)
+- 이 세션에서 `batch reload` 를 직접 돌리지 않는다. 커밋·push 를 마친 뒤 러너에 넘긴다.
+- `batch add-targets <id> --rcept-file <파일>` 로 대상을 넣고, 사전 승인 범위(`CLAUDE.local.md`: note/biz 는 현행 파서 재추출 ≤ 20,000필링, report 는 1,000필링 미만)면
   `batch set <id> --status reloading` 으로 두고 끝낸다 → `fix_reload`(reload_worker.sh)가 집는다. 범위 밖이면 `vq.py ask --category irreversible ...` 로 묻고 배치를 주차한다(답 전에는 실행하지 않는다).
 - 재적재 대상을 넣을 때 `batch new` 는 그 유형의 미배정 이슈를 **전부** `fixing` 으로 쓸어 담는다. 의도하지 않은 이슈가 섞이지 않게 `--issues` 를 쓴다.
 - **옛 적재분**(현행 파서로 다시 읽기만 해도 없어지는 이슈, 코드 변경 없음)은 회사 하나씩 자르지 않는다. 같은 원인의 이슈가 있는 필링을 임시 스크립트로 모두 골라 한 배치로 처리한다.
@@ -56,7 +56,7 @@
 - 자기 세션이 시작하지 않은 프로그램을 멈추는 일(예: 실행 중인 `batch reload`, 검증 데몬).
 - 한 세션에 두 번째 배치를 시작하는 일. 일 하나가 끝나면 끝낸다.
 
-## 6. 야간(22–08시)
+## 6. 야간(22–08시) — 무인 수정 러너의 예외(사용자 승인 2026-12-20, 2026-12-27 재확인)
 판정표대로 스스로 결정하고 끝까지 진행한다. `defer` 는 야간에도 `defer`. `irreversible` 만 판단을 만들고 그 배치를 주차한다.
 
 ## 7. 마지막 줄 (러너가 읽는다)

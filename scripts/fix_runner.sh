@@ -64,6 +64,7 @@ DISALLOWED_TOOLS=(
   "NotebookEdit"
   "Bash(git push --force:*)" "Bash(git push -f:*)" "Bash(git push --force-with-lease:*)" "Bash(git stash:*)" "Bash(git reset --hard:*)"
   "Bash(psql:*)" "Bash(dropdb:*)" "Bash(rm -rf:*)" "Bash(rm -r:*)"
+  "Bash($PY scripts/vq.py batch reload:*)"   # user decision 2026-12-27: reload_worker.sh runs every reload, any size
   "Bash(*telegram.sh*)" "Write(/$ROOT/raw_report/**)" "Edit(/$ROOT/raw_report/**)"
 )
 

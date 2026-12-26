@@ -187,7 +187,7 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn66"
+TOOL_VERSION = "mn67"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN50_MOVEMENT_TABLE = True
 _MN53_QUALIFIED_MARKER = True          # mn53: a marker row may carry a parenthesised qualifier ('전기말(재작성된 금액):') when it prints no amount
@@ -224,6 +224,11 @@ _WON_PER_SHARE_CELL = re.compile(r"\d\)?\s*원\s*/\s*주\)?\s*$")   # mn57 (R433
 # amounts is no label. The source side read it as the innermost text cell, so the 주당 test saw '39번' instead of '기본주당손익',
 # the EPS row was not skipped like the DB side skips it, and its amounts were reported as missing cells.
 _MN58_NOTE_REF_CELL = True
+# mn67 (2026-12-26, R411-l, 20200330002767 table 57): a block marker in angle brackets followed by the item name
+# ('<전기말> 확정급여 지급액'). The loader reads the bracketed word as the row mark; the exact-word test saw the whole
+# label and reported the prior row's amounts as missing cells.
+_MN67_ANGLE_PREFIX_MARKER = True
+_ANGLE_PREFIX_MARKER = re.compile(r"<([^<>]+)>")
 _MN59_HEADER_ROW_NOT_MARKER = True   # mn59: a row led by a period word whose other cells are header words is no block marker
 _NOTE_REF_CELL = re.compile(r"(?:주석\s*)?\d{1,3}\s*번?(?:\s*,\s*\d{1,3}\s*번?)*")
 
@@ -310,6 +315,10 @@ def _prior_block_rows(grid) -> set:
                 p = re.fullmatch(r"[(（]([^()（）]+)[)）]", lead)
                 if p:
                     lead = p.group(1)
+        if _MN67_ANGLE_PREFIX_MARKER:
+            a = _ANGLE_PREFIX_MARKER.match(lead)
+            if a and (a.group(1) in _PRIOR_MARKS or a.group(1) in _CURRENT_MARKS):
+                lead = a.group(1)
         # mn53 (20200330004464 table 18): the loader reads a short amount-free row as a period banner, so '전기말(재작성된 금액):'
         # opens the prior block there too; the exact-word test missed it and the block's amounts were reported as missing cells
         if (_MN53_QUALIFIED_MARKER and lead not in _PRIOR_MARKS and lead not in _CURRENT_MARKS

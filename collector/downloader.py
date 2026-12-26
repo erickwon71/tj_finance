@@ -340,7 +340,9 @@ def _build_file_path(
         / str(filing.fiscal_year or "unknown")
     )
     dest_dir.mkdir(parents=True, exist_ok=True)
-    return dest_dir
+    # Resolve again: for a company's very first file the folder did not exist above, so its name was still NFC while the
+    # NAS stores NFD. That one path stopped opening minutes later and the filing was never loaded (2026-12-26, two corps).
+    return on_disk(dest_dir)
 
 
 def _try_xbrl_instance_fallback(

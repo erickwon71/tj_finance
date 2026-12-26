@@ -187,7 +187,7 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn68"
+TOOL_VERSION = "mn69"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN50_MOVEMENT_TABLE = True
 _MN53_QUALIFIED_MARKER = True          # mn53: a marker row may carry a parenthesised qualifier ('전기말(재작성된 금액):') when it prints no amount
@@ -235,6 +235,11 @@ _ANGLE_PREFIX_MARKER = re.compile(r"<([^<>]+)>")
 _MN68_SKIPPED_CELL_PRINTS_IT = True
 _MN68_LONE_AMOUNT = 100_000             # from this size the amount alone identifies the cell; below it the row label must agree too
 _RAW_AMOUNT = re.compile(r"(?<![\d,.])\d{1,3}(?:,\d{3})+(?![\d,])|(?<![\d,.])\d{4,}(?![\d,])")
+# mn69 (2026-12-26, R449 rows): (a) an amount printed with a space before its comma ('160 ,130 (EUR 122,800)') counts as printed in a
+# left-out cell; (b) a small amount whose row label differs is accepted when exactly one left-out cell of the table STARTS with it and
+# goes on with other text ('1,093원(USD당 누적이익100원 도달시 해지)').
+_MN69_LEADING_AMOUNT = True
+_SPACED_COMMA = re.compile(r"(?<=\d)\s+(?=,\d{3}(?!\d))")
 _MN59_HEADER_ROW_NOT_MARKER = True   # mn59: a row led by a period word whose other cells are header words is no block marker
 _NOTE_REF_CELL = re.compile(r"(?:주석\s*)?\d{1,3}\s*번?(?:\s*,\s*\d{1,3}\s*번?)*")
 
@@ -806,7 +811,7 @@ class DbTable:
     values: tuple = ()
     valueset: Counter = field(default_factory=Counter)
     labels: frozenset = frozenset()
-    skipped: list = field(default_factory=list)    # mn68: [(label levels, {printed amounts})] of the cells left out
+    skipped: list = field(default_factory=list)    # mn68: [(label levels, {printed amounts}, leading amount)] of the cells left out
 
 
 def _label_parts(label: str) -> tuple:
@@ -821,6 +826,8 @@ def _skipped_amounts(r) -> set:
     if r.value_won is not None:
         return {int(r.value_won)} if not r.adecimal and r.value_won == int(r.value_won) else set()
     raw = r.value_raw or ""
+    if _MN69_LEADING_AMOUNT:
+        raw = _SPACED_COMMA.sub("", raw)
     out = {int(m.group(0).replace(",", "")) for m in _RAW_AMOUNT.finditer(raw)}
     v = _read_db_raw(raw) if raw else None
     if v is not None:
@@ -831,11 +838,23 @@ def _skipped_amounts(r) -> set:
 def _take_skipped(skipped: list, src: int, label: str) -> bool:
     """mn68 - True (and the amount is used up) when a left-out DB cell of the table prints `src`."""
     inner = _inner_label(label)
-    for parts, amounts in skipped:
+    for parts, amounts, _ in skipped:
         if src in amounts and (abs(src) >= _MN68_LONE_AMOUNT or any(_label_like(inner, p) for p in parts)):
             amounts -= {src, -src}
             return True
+    if _MN69_LEADING_AMOUNT:
+        led = [amounts for _, amounts, lead in skipped if lead == abs(src) and src in amounts]
+        if len(led) == 1:
+            led[0].difference_update({src, -src})
+            return True
     return False
+
+
+def _leading_amount(r) -> int | None:
+    """mn69 - the grouped amount a left-out DB cell starts with, when other text follows it."""
+    raw = _SPACED_COMMA.sub("", (r.value_raw or "").strip()) if r.value_won is None else ""
+    m = re.match(r"\(?-?(\d{1,3}(?:,\d{3})+)(?![\d,.])(?=.*[^\s\d,.()\-])", raw, re.S)
+    return int(m.group(1).replace(",", "")) if m else None
 
 
 def load_db_tables(conn, rcept: str) -> list[DbTable]:
@@ -867,13 +886,13 @@ def tables_from_rows(rows) -> list[DbTable]:
         # reported as a missing cell (EPS denominator rows of many companies)
         if _PER_SHARE.search(_inner) and not (_MN56_SHARE_COUNT_LABEL and _is_share_count_label(_inner)):      # mn21: innermost label only
             t.n_skipped += 1
-            t.skipped.append((_label_parts(r.label_raw), _skipped_amounts(r)))
+            t.skipped.append((_label_parts(r.label_raw), _skipped_amounts(r), _leading_amount(r)))
             continue
         if r.value_won is None:
             v = _read_db_raw(r.value_raw) if r.value_raw else None
             if v is None or abs(v) < MIN_AMOUNT:
                 t.n_skipped += 1
-                t.skipped.append((_label_parts(r.label_raw), _skipped_amounts(r)))
+                t.skipped.append((_label_parts(r.label_raw), _skipped_amounts(r), _leading_amount(r)))
                 continue
             t.amounts.append((v, r.label_raw or "", r.col_label or "", r.row_order, r.col_index))
             continue
@@ -891,7 +910,7 @@ def tables_from_rows(rows) -> list[DbTable]:
         if abs(printed) < MIN_AMOUNT or _is_year(int(printed)):
             t.n_skipped += 1
             if abs(printed) >= MIN_AMOUNT:                    # '2,058' looks like a year here, the source side read its comma
-                t.skipped.append((_label_parts(r.label_raw), {int(printed)}))
+                t.skipped.append((_label_parts(r.label_raw), {int(printed)}, None))
             continue
         t.amounts.append((int(printed), r.label_raw or "", r.col_label or "", r.row_order, r.col_index))
     out = []
@@ -1008,7 +1027,7 @@ def compare(db_tables: list[DbTable], src_tables: list[SrcTable],
         a = _align(t, best.values, best.amounts)
         b = _align(t, best.alt_values, best.alt_amounts) if best.alt_values != best.values else a
         label_text = "\n".join(f"{x[1]}\n{x[2]}" for x in t.amounts)
-        skipped = [(lab, set(v)) for lab, v in t.skipped if v] if _MN68_SKIPPED_CELL_PRINTS_IT else []
+        skipped = [(lab, set(v), lead) for lab, v, lead in t.skipped if v] if _MN68_SKIPPED_CELL_PRINTS_IT else []
         for f in (a if len(a) <= len(b) else b):
             # mn20: a 'value' difference whose two numbers both exist on the other side of the
             # filing (the DB amount in some source table, the source amount in some DB table) is a

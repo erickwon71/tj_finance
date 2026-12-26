@@ -25,6 +25,7 @@ canonical dict 를 돌려준다.
 """
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from typing import Optional
 
@@ -120,6 +121,18 @@ def _note_da_canonicals_from_rows(rows, period: str = "FY", with_source: bool = 
     return (out, source) if with_source else out
 
 
+def _is_complete(got: dict) -> bool:
+    return bool(got.get(DA_COMBINED) or got.get(DEPRECIATION))
+
+
+def _unit_contradicted(cash_flow: dict, others: list) -> bool:
+    """R454-c: the cash-flow note prints won under a '천원' heading (대양금속 20220422000724 separate table 130: 2,455 trillion against 2.4B in
+    the expense-by-nature note of the same filing). 500 times another complete note of the filing is a unit error, not a definition."""
+    total = sum(cash_flow.values())
+    other = [sum(o.values()) for o in others if _is_complete(o)]
+    return bool(other) and total >= 500 * max(other)
+
+
 def _pick(rows, period: str):
     # interim 은 누적 열을 골라야 한다(모듈 docstring 참조).
     prefer_cum = period != "FY"
@@ -130,7 +143,7 @@ def _pick(rows, period: str):
         if topic in DA_SOURCE_PRIORITY:
             by_topic[topic][r.section_path].append(_Row(r))
 
-    def _from_topic(topic: str) -> dict[str, int]:
+    def _from_topic(topic: str, total_column: bool = True, mixed_rou: bool = True) -> dict[str, int]:
         """한 주제에서 당기 D&A 버킷을 뽑는다(표 하나만 채택)."""
         for _section, srows in by_topic.get(topic, {}).items():
             # ★한 주석 안에 형제표가 아닌 표가 여러 개일 수 있다(판관비를 부문별로 쪼갠 표,
@@ -138,10 +151,10 @@ def _pick(rows, period: str):
             #   그냥 합치면 **같은 비용을 여러 번 더한다**(실측: v2 대비 2.87배).
             #   → table_seq 단위로 모은 뒤 **표 하나만** 채택한다.
             per_table: dict[int, dict[str, int]] = {}
-            for cell in resolve_periods(srows, prefer_cumulative=prefer_cum):
+            for cell in resolve_periods(srows, prefer_cumulative=prefer_cum, total_column=total_column):
                 if cell.period_rank != 0:          # 당기만
                     continue
-                bucket = classify_da_label(cell.label_raw)
+                bucket = classify_da_label(cell.label_raw, mixed_rou=mixed_rou and topic == CASH_FLOW)  # R454-b
                 if bucket is None:
                     continue
                 acc = per_table.setdefault(cell.table_seq, {})
@@ -184,9 +197,14 @@ def _pick(rows, period: str):
         got = _from_topic(topic)
         if not got:
             continue
+        # only for a result that R454-b made complete: against an SG&A share or a wrong unit in the OTHER note the ratio alone proves
+        # nothing, so the choices made before R454 stay as they are
+        if (topic == CASH_FLOW and not _is_complete(_from_topic(topic, mixed_rou=False))
+                and _unit_contradicted(got, [_from_topic(t) for t in _BROAD_ORDER[1:]])):
+            continue
         # R231: right-of-use depreciation alone is not complete — the main depreciation line
         # may be printed in a form the label classifier missed (애경산업 2025H1 '유형자산상각비')
-        complete = bool(got.get(DA_COMBINED) or got.get(DEPRECIATION))
+        complete = _is_complete(got)
         if complete:
             return got, DA_SOURCE_NAME[topic]
         if partial is None:
@@ -194,10 +212,20 @@ def _pick(rows, period: str):
 
     # ② 완결형이 없으면 구성요소형을 **전부 합산**한다. 자산군별 주석이라 하나만 고르면
     #    나머지가 통째로 빠진다(실측 01274329: 투자부동산 879만만 잡고 리스 14.9억 누락).
-    merged: dict[str, int] = {}
-    for topic in DA_SOURCE_COMPONENT:
-        for k, v in _from_topic(topic).items():
-            merged[k] = merged.get(k, 0) + v
+    def _components(total_column: bool) -> dict[str, int]:
+        merged: dict[str, int] = {}
+        for topic in DA_SOURCE_COMPONENT:
+            for k, v in _from_topic(topic, total_column).items():
+                merged[k] = merged.get(k, 0) + v
+        return merged
+
+    merged = _components(True)
+    # R454: a value that exists only through the total column needs a PP&E section with a depreciation row behind it ('유형자산', also inside '유형자산 및 투자부동산').
+    # KT 2015 consolidated has the investment property note alone: 48.5B is not the D&A of a company that prints trillions.
+    if merged and not _components(False) and not any(
+            "유형자산" in re.sub(r"\s+", "", sec or "") and any(classify_da_label(r.label_raw) == DEPRECIATION for r in srows)
+            for t in DA_SOURCE_COMPONENT for sec, srows in by_topic.get(t, {}).items()):
+        merged = {}
     if merged:
         return merged, "component_note"
 

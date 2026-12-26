@@ -58,10 +58,34 @@ def _norm(label: str) -> str:
     return re.sub(r"\s+", "", s)
 
 
-def classify_da_label(label: str) -> Optional[str]:
+# R454-b (2026-12-27): one line that holds the plain depreciation AND the right-of-use part ('감가상각비 및 사용권자산 상각비',
+# '감가상각비(사용권자산상각비 포함)', '유무형자산, 사용권자산 상각비') is not a right-of-use line. Read as one, the result counted as
+# incomplete (R231) and lost to a sum of asset notes. Cash-flow note only: in the SG&A note the same words are only the SG&A share, and
+# calling that complete would beat the asset notes that hold the whole amount (00125521 2022 Q1: 1.2B instead of 30.2B).
+_R454_MIXED_ROU = True
+_ROU_WORD = r"(?:사용권|리스자산)"
+_BOTH_ASSETS = re.compile(r"유[,./]?무형(?!리스)")
+_DEP_AND_ROU = re.compile(rf"^(?:감가상각비?|유형자산)(?:및|와|,|/)[^>()]*{_ROU_WORD}[^>()]*상각")
+_DEP_INCL_ROU = re.compile(rf"^(?:[^>()]*감가상각비?[^>()]*|상각,유형자산)\((?:[^()]*{_ROU_WORD}[^()]*포함|유형자산[^()]*{_ROU_WORD}[^()]*)\)")
+
+
+def _rou_bucket(s: str) -> str:
+    seg = s.split(">")[-1]
+    if not _R454_MIXED_ROU:
+        return DEPRECIATION_ROU
+    if _BOTH_ASSETS.search(seg):
+        return DA_COMBINED
+    m = _DEP_INCL_ROU.match(seg)
+    if (m and not re.search(_ROU_WORD, seg.split("(")[0])) or _DEP_AND_ROU.match(seg):
+        return DA_COMBINED if "무형자산" in seg else DEPRECIATION
+    return DEPRECIATION_ROU
+
+
+def classify_da_label(label: str, mixed_rou: bool = False) -> Optional[str]:
     """행 라벨 → D&A canonical 버킷. D&A 가 아니면 None.
 
     순서가 중요하다: 결합 표기 → 사용권 → 무형 → 유형.
+    mixed_rou=True (cash-flow note only, R454-b): a line holding plain and right-of-use depreciation is not a right-of-use line.
     """
     s = _norm(label)
     if not s or any(x in s for x in _EXCLUDE):
@@ -82,7 +106,7 @@ def classify_da_label(label: str) -> Optional[str]:
     # ③ 사용권자산/리스자산 — '감가상각비,사용권자산' · '사용권자산상각비' · '리스자산상각비'.
     #    리스자산은 사용권자산의 다른 표기다(실측). 합산 대상.
     if has_amortize and ("사용권" in s or "리스자산" in s):
-        return DEPRECIATION_ROU
+        return _rou_bucket(s) if mixed_rou else DEPRECIATION_ROU
     # ④ 투자부동산 상각 — 유형자산 성격의 감가상각.
     #   R231(2026-10-11): '유형자산상각비' 도 감가상각이다(실측 애경산업 2025H1 20250813000751
     #   현금흐름 주석 '유형자산상각비' 6,537,320,000 — 놓치면 사용권자산 행만으로 D&A 가 된다).

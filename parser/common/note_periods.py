@@ -185,7 +185,21 @@ def cumulative_col(trows: list) -> Optional[int]:
     return cols[0] if cols else None
 
 
-def _ranks_from_col_labels(trows: list) -> Optional[dict[int, int]]:
+# R454 (2026-12-27): asset / function columns without any period word ('건물 | 비품 | … | 합계'). Position is no period there: column 0
+# is the first asset (or 매출원가), and the row disappeared when that cell was blank. Layer 2 loads the current period only (R411),
+# so the table is the current one and its single printed total column is the amount. No total, or two of them: as before.
+_R454_TOTAL_COLUMN = True
+
+
+def _total_col_rank(labels: dict[int, str]) -> Optional[dict[int, int]]:
+    if not _R454_TOTAL_COLUMN or len(labels) < 2:
+        return None
+    # any segment: '합 계>취득원가:' is the total too when every asset has one column; '합계>취득원가' + '합계>장부금액' are two -> no choice
+    totals = [ci for ci, l in labels.items() if any(_TOTAL_SEG_RE.match(sg) for sg in _segments(l))]
+    return {totals[0]: 0} if len(totals) == 1 else None
+
+
+def _ranks_from_col_labels(trows: list, total_column: bool = False) -> Optional[dict[int, int]]:
     """한 표의 {col_index: period_rank}. 헤더로 판정 불가하면 None.
 
     제N기 표기는 표 안에서 **상대 비교**해야 하므로(기수가 큰 쪽이 당기) 따로 처리한다.
@@ -213,7 +227,7 @@ def _ranks_from_col_labels(trows: list) -> Optional[dict[int, int]]:
     if len(set(nos.values())) >= 2:
         order = sorted(nos.items(), key=lambda kv: -kv[1])
         return {ci: rank for rank, (ci, _n) in enumerate(order)}
-    return None
+    return _total_col_rank(labels) if total_column else None
 
 
 @dataclass
@@ -276,7 +290,7 @@ def group_sibling_tables(rows: Iterable) -> list[TableGroup]:
     return groups
 
 
-def resolve_periods(rows: list, prefer_cumulative: bool = False) -> list[PeriodCell]:
+def resolve_periods(rows: list, prefer_cumulative: bool = False, total_column: bool = False) -> list[PeriodCell]:
     """주석 하나(section_path 단위)의 행들에 period_rank 를 매긴다.
 
     우선순위:
@@ -287,6 +301,7 @@ def resolve_periods(rows: list, prefer_cumulative: bool = False) -> list[PeriodC
 
     prefer_cumulative: interim(H1/Q1/Q3) 용. 한 기간 표 안에서 '3개월' 대신 '누적' 열을
       고른다(std_financials interim 행은 누적 기준). FY 에는 누적/분기 구분이 없어 무시된다.
+    total_column: R454 — D&A 용. 기간 낱말이 없는 자산·기능별 열 표에서 하나뿐인 합계 열을 당기로 쓴다.
     """
     out: list[PeriodCell] = []
     by_table: dict[int, list] = defaultdict(list)
@@ -338,7 +353,7 @@ def resolve_periods(rows: list, prefer_cumulative: bool = False) -> list[PeriodC
                         ))
                     continue
 
-            col_ranks = _ranks_from_col_labels(trows)
+            col_ranks = _ranks_from_col_labels(trows, total_column)
             if col_ranks:
                 for r in trows:
                     ci = r.col_index or 0

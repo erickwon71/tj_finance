@@ -329,6 +329,87 @@ def row_label_is_eps(label: str | None) -> bool:
     return bool(_EPS_ROW_RE.fullmatch(re.sub(r"\s+", "", label.split(">")[-1])))
 
 
+# R447 (2026-12-26, 20250321001588 table 51): a row or column that prints its own unit behind its name - '1주당 발행금액(원)',
+# '전환가액 (원/주)', '행사가격(단위:원)(*2)', column '전환가액 (단위:원)' - is read in THAT unit. R302 knew only a row label ending
+# in exactly '(단위: 원)', so 17,800 won was stored as 17,800,000 under a 천원 table (14,502 cells, 4,442 filings). A bare '(원)' can
+# also mean "in KRW" ('산업은행등(원)' beside '(USD)'), so without '단위' or '/주' the name has to be a price or an issue amount.
+_R447_OWN_UNIT_MARK = True
+_R447_TAIL = r"(?:\((?:\*+\d*|주\d*|주석\d*)(?:,(?:\*+\d*|주\d*))*\)|\*+\d*)*:?"
+_R447_OWN_RE = re.compile(
+    r"(?P<name>.+?)[(\[](?P<decl>단위[:;]?)?(?P<unit>원|천원|백만원)(?P<per>/1?주)?[)\]]" + _R447_TAIL)
+_R447_NAME_RE = re.compile(
+    r"주당|1주|행사|전환|교환|액면|권면|발행|자본금|자본잉여금|종가|주가|공정가치|내재가치|상환권가치|단가")
+_R447_MULT = {"원": 1, "천원": 1_000, "백만원": 1_000_000}
+
+
+def own_unit_multiplier(segment: str | None) -> int | None:
+    """R447 - the multiplier a label segment declares for itself behind its name, None when it declares none.
+    A segment that starts with '(단위' is the table's declaration and a long one is a sentence folded into the header."""
+    if not _R447_OWN_UNIT_MARK or not segment:
+        return None
+    s = re.sub(r"\s+", "", segment)
+    if len(s) > 40 or re.match(r"[(\[]?단위", s):
+        return None
+    m = _R447_OWN_RE.fullmatch(s)
+    if not m or not re.search(r"[가-힣A-Za-z]{2}", m["name"]) or not (m["decl"] or m["per"] or _R447_NAME_RE.search(m["name"])):
+        return None
+    return _R447_MULT[m["unit"]]
+
+
+# R448 (2026-12-26): a price of ONE share printed without any unit mark ('행사가격 | 5,313', '주당 액면가액 | 500') under a 천원/백만원
+# table is in won when the table unit would make it absurd: over 1,000,000 won a share, a par value of 100~500 thousand won, a
+# dividend of 10 thousand won or more a share. Unlike R447 this rests on the size, so it is narrow and has its own switch: totals
+# that carry a price-like name (an exercise price in brackets '액면가액', an option on a whole stake, 전환가액 = the amount
+# converted) and price-sensitivity rows ('주가>10% 상승') keep the table unit.
+_R448_UNMARKED_SHARE_PRICE = True
+_R448_NOTE = r"(?:\([^()]*\)|\*+\d*)*:?"
+_R448_PRICE_RE = re.compile(
+    r"(?:1?주당|1주의?)(?!이익|순이익|손익|손실|당?기|분기|반기|순손|계속|중단|경상).{0,14}?"
+    r"(?:금액|가액|가격|가치|배당금|배당액|배당|시가|종가|원가|발행가|행사가|전환가|액면가|단가)" + _R448_NOTE
+    + r"|(?:[가-힣()/·,\d]{0,12})?(?:행사|전환|교환)(?:가격|가액|가)" + _R448_NOTE
+    + r"|(?:기준|기초자산|평가기준일|부여일|현재|보통주|가중평균|부여기준)?주가" + _R448_NOTE)
+_R448_NOT_PRICE_RE = re.compile(
+    r"주주당|우선주당기|보통주당기|외주가|이익|손익|순손실|주식수|위험|총액|합계|자산가액|비율|율$|변동성|차이|조정$|누적"
+    r"|옵션|\(액면가액\)")
+_R448_TOTAL_ROW_RE = re.compile(r"합계|소계|총계|^계$|청구|상환|장부금액")
+_R448_SENSITIVITY_RE = re.compile(r"상승|하락|증가|감소|변동|[+±]|\d%")
+_R448_PAR_RE = re.compile(r"액면|1주의?금액|주당금액")
+_R448_PAR_VALUES = (100, 200, 250, 500)
+
+
+def _is_share_price_name(segment: str) -> bool:
+    return bool(_R448_PRICE_RE.fullmatch(segment)) and not _R448_NOT_PRICE_RE.search(segment)
+
+
+def unmarked_share_price(row_label: str | None, col_label: str | None, printed, mult: int | None,
+                         table_col_labels=()) -> bool:
+    """R448 - True when the cell is the price of one share printed in won although the table declares `mult`."""
+    if not _R448_UNMARKED_SHARE_PRICE or not mult or mult <= 1 or printed is None:
+        return False
+    row = re.sub(r"\s+", "", (row_label or "").split(">")[-1])
+    col = re.sub(r"\s+", "", (col_label or "").split(">")[-1])
+    name = row if _is_share_price_name(row) else col if _is_share_price_name(col) else None
+    if name is None:
+        return False
+    if name is col and _R448_TOTAL_ROW_RE.search(re.sub(r"\s+", "", row_label or "")):
+        return False
+    if "주가" in name and (_R448_SENSITIVITY_RE.search(row) or _R448_SENSITIVITY_RE.search(col)):
+        return False
+    if name is row and name.startswith("주가") and mult >= 1_000_000:
+        return False                       # securities / insurance market-risk tables: '주가 | 267,906' is an amount in 백만원
+    p = abs(printed)
+    if "가액" in name and "주당" not in name:                      # 전환가액 / 행사가액 also name the amount converted
+        if p >= 100_000 or any(re.search(r"(?:전환|행사|교환)가격", re.sub(r"\s+", "", l or "")) for l in table_col_labels):
+            return False
+    if p >= 1_000_000:
+        return False
+    if p * mult > 1_000_000 and not (mult == 1_000 and p < 1_000):
+        return True
+    if mult != 1_000:
+        return False
+    return (bool(_R448_PAR_RE.search(name)) and p in _R448_PAR_VALUES) or ("배당" in name and p >= 10)
+
+
 def row_label_own_unit(label: str | None) -> str | None:
     """'non_money' | 'won' | None, from the last '>' segment of the row label."""
     if not _R302_ROW_OWN_UNIT or not label:
@@ -336,7 +417,7 @@ def row_label_own_unit(label: str | None) -> str | None:
     seg = label.split(">")[-1].strip()
     if _ROW_UNIT_NON_MONEY_RE.search(seg):
         return "non_money"
-    if _ROW_UNIT_WON_RE.search(seg):
+    if _ROW_UNIT_WON_RE.search(seg) or own_unit_multiplier(seg) == 1:       # R447
         return "won"
     return None
 
@@ -400,9 +481,26 @@ class ColumnUnits:
         if self.kind == FX_ONLY:
             return self.fx_mult
         if self.kind == MONEY_ONLY:
-            return self.money_mult
+            return self._column_multiplier(label)
         # 혼합 — 양의 근거(열 헤더가 금액)를 요구한다. 헤더가 침묵하면 확정 불가.
-        return self.money_mult if column_is_money(label) else None
+        return self._column_multiplier(label) if column_is_money(label) else None
+
+    @staticmethod
+    def _own_multiplier(label: str | None) -> int | None:
+        """R447 - the unit printed behind a column name, the innermost header level first."""
+        for seg in reversed((label or "").split(">")):
+            own = own_unit_multiplier(seg)
+            if own:
+                return own
+        return None
+
+    def _column_multiplier(self, label: str | None) -> int | None:
+        """R447 - the column's own unit beats the table's, except a LARGER unit under a 천원 declaration: the two prints contradict
+        each other there and the table can be the right one (20170330000283: '(단위: 천원)' over '공정가치(단위: 백만원)' 4,969,146)."""
+        own = self._own_multiplier(label)
+        if own and self.money_mult and own > self.money_mult > 1:
+            own = None
+        return own or self.money_mult
 
     def source(self, col_idx: int) -> str:
         label = self.col_labels.get(col_idx)

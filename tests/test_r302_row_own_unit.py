@@ -10,11 +10,11 @@ def test_non_money_marker(label):
     assert u.row_label_own_unit(label) == "non_money"
 
 
-@pytest.mark.parametrize("label", ["기본주당이익(손실) (단위: 원)", "배당금 (단위:원)"])
+@pytest.mark.parametrize("label", ["기본주당이익(손실) (단위: 원)", "배당금 (단위:원)", "자본금(원)"])
 def test_won_marker(label):
     assert u.row_label_own_unit(label) == "won"
 
 
-@pytest.mark.parametrize("label", ["(주)에스엠지아시아", "자본금(원)", "매출액", "", None])
+@pytest.mark.parametrize("label", ["(주)에스엠지아시아", "산업은행 등(원)", "매출액", "", None])
 def test_other_labels_untouched(label):
     assert u.row_label_own_unit(label) is None

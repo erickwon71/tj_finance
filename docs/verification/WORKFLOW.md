@@ -257,6 +257,18 @@ touch ~/.claude/notify/STOP_RELOAD
 - **야간**(22–08시)은 하룻밤 fix 배치 1개만 한다. 사용량 5시간 ≥ 93%·주간 ≥ 90% 이면 `runner budget` 이 리셋까지 기다리게 한다.
 - 고치는 사람이 없는 동안에도 `reloading` 인데 대기 0·fixing 0 인 배치는 러너가 모델 없이 `done` 으로 닫는다(배치 349·384·395·397·405 같은 경우).
 
+### 5-0b. 관제 세션과 Claude Duet (2026-12-26~)
+
+Duet 은 러너에 직접 붙지 못하고 Remote Control 이 켜진 상시 세션에 메시지를 보낸다. 그 세션이 `tj-runner-ops` 이고, 쓸 수 있는 명령은 `scripts/ops_ctl.sh` 하나다(상태·켜기·끄기·로그·지시서).
+
+```bash
+cd /Users/taejin/Project/tj_ops && caffeinate -i claude --remote-control tj-runner-ops --model sonnet --permission-mode dontAsk
+```
+
+- **반드시 `/Users/taejin/Project/tj_ops` 에서 띄운다.** main 폴더의 설정은 `psql`·`python` 을 확인 없이 허용하고 DB 도 관리자 계정이다. 폴더를 다시 만들 때는 `docs/verification/ops_duet/` 의 두 파일을 `CLAUDE.md` 와 `.claude/settings.json` 으로 복사한다.
+- `ops_ctl.sh start` 는 정지 파일을 지우고 켜며, 이미 돌고 있으면 새로 띄우지 않는다. `stop` 은 하던 일을 끝낸 뒤 멈춘다. 프로세스를 죽이거나 다른 tmux 창에 입력하지 않는다.
+- 러너 tmux 세션: `fix_runner`, `fix_reload`, `verify`, `verify_machine`.
+
 ### 5-1. 대화형으로 직접 할 때 (러너를 멈춘 상태)
 
 1. 터미널 준비

@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "defaultMode": "dontAsk",
+    "allow": ["Bash(/Users/taejin/Project/tj_finance/scripts/ops_ctl.sh:*)"],
+    "deny": ["Edit", "Write", "NotebookEdit", "Agent", "WebFetch", "WebSearch", "Bash(psql:*)", "Bash(tmux:*)", "Bash(git:*)", "Bash(rm:*)", "Bash(python:*)"]
+  }
+}

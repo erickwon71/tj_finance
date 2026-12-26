@@ -604,7 +604,8 @@ def cmd_scope(a):
         print(_j(si.recheck(a.scope, dry_run=not a.apply, shard=shard)))
     elif a.action == "retriage":
         shard = tuple(int(x) for x in a.shard.split("/")) if a.shard else None
-        print(_j(si.retriage(a.scope, dry_run=not a.apply, shard=shard,
+        print(_j(si.retriage(a.scope, statuses=(a.status,) if a.status else ("reopened", "open"),
+                              dry_run=not a.apply, shard=shard,
                               exclude_held=a.exclude_held)))
     elif a.action == "register-all":
         with engine.connect() as conn:
@@ -768,6 +769,7 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--shard", help="i/n — 접수번호 % n == i 인 것만")
     x.add_argument("--select", help="register: show 의 발견 번호(쉼표)")
     x.add_argument("--apply", action="store_true", help="register*/recheck: 실제 반영(기본은 미리보기)")
+    x.add_argument("--status", choices=["open", "reopened"], help="retriage: 이 상태의 이슈만(기본 둘 다)")
     x.add_argument("--exclude-held", action="store_true", help="retriage: 보류(defer·동결) 이슈는 닫지 않는다")
     x.set_defaults(fn=cmd_scope)
 

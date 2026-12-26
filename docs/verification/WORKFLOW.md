@@ -85,7 +85,7 @@ report_lines 외에 주석(`note_lines`, scope `note`)과 사업의 내용(`biz_
   scope 슬롯은 항상 full-model 이라 `runner.full_model_hours` 가 설정돼 있으면 그 시간대 안에서만 돈다(2026-12-05 현재 값이 비어 있어 시간 제한 없음). 저장되지 않은 표는 대조 대상이 아니다(결정 2026-12-05).
   `runner_runs.scope` 열이 어느 scope 슬롯의 실행인지 기록한다.
 - 데몬 편입(2026-12-05): `machine_daemon.sh` 가 매 주기 `scope recheck --apply`(biz·note) → 미대조 필링이 있으면 scope 별 기계 패스(`scope run`, `VQ_SCOPE_WORKERS` 기본 3샤드) → `scope register-all --apply` 를 돌리고, 러너 자동기동 판정은 report + scope 대기 슬롯 합계를 쓴다. `scope recheck` 는 `--apply` 가 없으면 미리보기만 한다.
-- 데몬에 넣지 않은 것: `scope repass`(admin 전용, 도구 버전을 올린 뒤 손으로)·`scope retriage`(보류 이슈를 남기려면 `--exclude-held` — 현재 기계가 지적하지 않아도 실제 누락일 수 있다, 2026-12-26)·`scope audit-draw`(기계 패스가 새 필링에는 이미 1% 추첨을 한다).
+- 데몬에 넣지 않은 것: `scope repass`(admin 전용, 도구 버전을 올린 뒤 손으로)·`scope retriage`(보류 이슈를 남기려면 `--exclude-held` — 현재 기계가 지적하지 않아도 실제 누락일 수 있다, 2026-12-26; 다시 열린 이슈만 정리하려면 `--status reopened`)·`scope audit-draw`(기계 패스가 새 필링에는 이미 1% 추첨을 한다).
 
 ## 4. 검증 러너 운영
 
@@ -177,6 +177,7 @@ tmux new-session -d -s verify_machine -c /Users/taejin/Project/tj_finance/.claud
 - 코드 동기화(ff-only)가 실패하면 데몬은 종료하지 않고 그 주기만 건너뛴다. 주인 없는 `index.lock`(2분 이상, 연 프로세스 없음)은 스스로 지운다(`scripts/git_lock_lib.sh`).
 - 표본(audit)으로 뽑힌 필링은 모델이 볼 때까지 표본으로 남는다. 도구 버전이 오르거나 재적재돼도 다시 추첨하지 않는다(전에는 다시 뽑아 99% 가 검토 없이 통과했고, note 표본이 0건이 됐다).
 - 이슈를 닫는 재확인(`scope recheck`·`scope retriage`·`machine recheck`)은 발견 목록 전체로 비교하고, 원문을 못 읽었거나(`error`) 구조를 못 찾은(`no_structure`) 필링의 이슈는 닫지 않는다(`not_compared`).
+- note 비교기(mn68)는 스스로 한 금액으로 읽지 못해 비교에서 뺀 DB 칸(`value_raw` 묶음·단위 꼬리, 주당 행, 연도처럼 보이는 금액)도 "DB 에 있음"으로 친다. 같은 표의 그 칸이 원문 금액을 그대로 인쇄하고 있어야 하고, 10만 미만은 행 라벨도 비슷해야 한다. 주당 단가에 표 단위가 곱해진 값(26,273원 → 26,273,000)은 치지 않는다 — 틀린 값이므로 이슈로 남는다.
 - 검증 러너가 꺼져 있으면 `no_fix` 반려 닫기(`withdraw-released`)를 데몬이 대신 한다.
 
 정지(진행 중인 배치는 끝까지 돌고 정지):

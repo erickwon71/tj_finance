@@ -187,7 +187,7 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn67"
+TOOL_VERSION = "mn68"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN50_MOVEMENT_TABLE = True
 _MN53_QUALIFIED_MARKER = True          # mn53: a marker row may carry a parenthesised qualifier ('전기말(재작성된 금액):') when it prints no amount
@@ -229,6 +229,12 @@ _MN58_NOTE_REF_CELL = True
 # label and reported the prior row's amounts as missing cells.
 _MN67_ANGLE_PREFIX_MARKER = True
 _ANGLE_PREFIX_MARKER = re.compile(r"<([^<>]+)>")
+# mn68 (2026-12-26): a DB cell the machine leaves out of the comparison (a value_raw bundle or tail it cannot read as one amount:
+# '48,810,934주', '3,100,000 (제1공장)', '185,962,739 24,000,000 -'; a 주당 row) was reported as a missing cell when the source side
+# did read it, and recheck reopened issues that a reload had fixed (220 of 251). Such a cell now answers a missing amount it prints.
+_MN68_SKIPPED_CELL_PRINTS_IT = True
+_MN68_LONE_AMOUNT = 100_000             # from this size the amount alone identifies the cell; below it the row label must agree too
+_RAW_AMOUNT = re.compile(r"(?<![\d,.])\d{1,3}(?:,\d{3})+(?![\d,])|(?<![\d,.])\d{4,}(?![\d,])")
 _MN59_HEADER_ROW_NOT_MARKER = True   # mn59: a row led by a period word whose other cells are header words is no block marker
 _NOTE_REF_CELL = re.compile(r"(?:주석\s*)?\d{1,3}\s*번?(?:\s*,\s*\d{1,3}\s*번?)*")
 
@@ -800,6 +806,36 @@ class DbTable:
     values: tuple = ()
     valueset: Counter = field(default_factory=Counter)
     labels: frozenset = frozenset()
+    skipped: list = field(default_factory=list)    # mn68: [(label levels, {printed amounts})] of the cells left out
+
+
+def _label_parts(label: str) -> tuple:
+    """mn68 - every level of a DB row label ('파생상품부채>전환상환우선주'): the source side may name the row by the outer one."""
+    return tuple(p for p in (mb.norm(x)[:80] for x in (label or "").split(">")) if p)
+
+
+def _skipped_amounts(r) -> set:
+    """mn68 - the amounts a left-out DB cell prints. value_raw is the printed text, so its amounts count with either sign. A
+    value_won counts only when no unit was applied: a per-share price multiplied by the table unit (26,273원 stored as
+    26,273,000) is a wrong value, and its finding must stay."""
+    if r.value_won is not None:
+        return {int(r.value_won)} if not r.adecimal and r.value_won == int(r.value_won) else set()
+    raw = r.value_raw or ""
+    out = {int(m.group(0).replace(",", "")) for m in _RAW_AMOUNT.finditer(raw)}
+    v = _read_db_raw(raw) if raw else None
+    if v is not None:
+        out.add(abs(v))
+    return out | {-v for v in out}
+
+
+def _take_skipped(skipped: list, src: int, label: str) -> bool:
+    """mn68 - True (and the amount is used up) when a left-out DB cell of the table prints `src`."""
+    inner = _inner_label(label)
+    for parts, amounts in skipped:
+        if src in amounts and (abs(src) >= _MN68_LONE_AMOUNT or any(_label_like(inner, p) for p in parts)):
+            amounts -= {src, -src}
+            return True
+    return False
 
 
 def load_db_tables(conn, rcept: str) -> list[DbTable]:
@@ -831,11 +867,13 @@ def tables_from_rows(rows) -> list[DbTable]:
         # reported as a missing cell (EPS denominator rows of many companies)
         if _PER_SHARE.search(_inner) and not (_MN56_SHARE_COUNT_LABEL and _is_share_count_label(_inner)):      # mn21: innermost label only
             t.n_skipped += 1
+            t.skipped.append((_label_parts(r.label_raw), _skipped_amounts(r)))
             continue
         if r.value_won is None:
             v = _read_db_raw(r.value_raw) if r.value_raw else None
             if v is None or abs(v) < MIN_AMOUNT:
                 t.n_skipped += 1
+                t.skipped.append((_label_parts(r.label_raw), _skipped_amounts(r)))
                 continue
             t.amounts.append((v, r.label_raw or "", r.col_label or "", r.row_order, r.col_index))
             continue
@@ -852,6 +890,8 @@ def tables_from_rows(rows) -> list[DbTable]:
             printed = q if r.value_won > 0 else -q
         if abs(printed) < MIN_AMOUNT or _is_year(int(printed)):
             t.n_skipped += 1
+            if abs(printed) >= MIN_AMOUNT:                    # '2,058' looks like a year here, the source side read its comma
+                t.skipped.append((_label_parts(r.label_raw), {int(printed)}))
             continue
         t.amounts.append((int(printed), r.label_raw or "", r.col_label or "", r.row_order, r.col_index))
     out = []
@@ -968,6 +1008,7 @@ def compare(db_tables: list[DbTable], src_tables: list[SrcTable],
         a = _align(t, best.values, best.amounts)
         b = _align(t, best.alt_values, best.alt_amounts) if best.alt_values != best.values else a
         label_text = "\n".join(f"{x[1]}\n{x[2]}" for x in t.amounts)
+        skipped = [(lab, set(v)) for lab, v in t.skipped if v] if _MN68_SKIPPED_CELL_PRINTS_IT else []
         for f in (a if len(a) <= len(b) else b):
             # mn20: a 'value' difference whose two numbers both exist on the other side of the
             # filing (the DB amount in some source table, the source amount in some DB table) is a
@@ -982,6 +1023,10 @@ def compare(db_tables: list[DbTable], src_tables: list[SrcTable],
             if _MN25_AMOUNT_IN_LABEL and f.get("kind") == "missing_cell" and f.get("src") is not None \
                     and re.search(rf"(?<![\d,]){abs(f['src']):,}(?![\d,])", label_text):
                 counts["amount_in_label"] = counts.get("amount_in_label", 0) + 1
+                continue
+            if f.get("kind") == "missing_cell" and f.get("src") is not None \
+                    and _take_skipped(skipped, f["src"], f.get("label") or ""):
+                counts["in_skipped_cell"] = counts.get("in_skipped_cell", 0) + 1
                 continue
             # mn31 (b): the amount and its row label are both printed in another table of this basis
             # mn31 (b) with mn34 (b): the innermost label on both sides, normalised the same way

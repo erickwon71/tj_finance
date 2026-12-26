@@ -72,13 +72,14 @@ REPORT_TYPE_MAP = {
 
 # ── 기업 목록 필터 ──────────────────────────────────────
 # 이름에 아래 키워드가 포함된 종목은 수집 제외 (is_active=False 처리)
+# Matched as a substring anywhere in the name.
 CORP_EXCLUDE_KEYWORDS = [
     # 기업인수목적 (SPAC)
-    "스팩", "SPAC", "기업인수목적",
+    "기업인수목적",
     # 선박투자회사 — 선박 1척 보유 페이퍼컴퍼니 (SPC)
     "선박투자",
-    # 리츠(REITs) / 부동산투자회사 — 별도 수집 예정
-    "리츠", "부동산투자회사",
+    # 부동산투자회사(REITs) — 별도 수집 예정. 이름이 "…리츠"인 것은 아래 CORP_EXCLUDE_SUFFIXES
+    "부동산투자회사",
     # 인프라펀드
     "인프라투자",
     # 집합투자기구 (펀드형 상장법인) — 가장 넓은 범주
@@ -86,6 +87,11 @@ CORP_EXCLUDE_KEYWORDS = [
     # (유전개발, 주식혼합형, 해외자원개발 등 모든 SPC 펀드 포괄)
     "투자회사",
 ]
+
+# Matched only at the END of the name, optionally followed by a serial number ("키움제10호스팩", "하나34호스팩",
+# "신영스팩11호", "롯데리츠"). As plain substrings these also dropped ordinary listed companies (2026-12-26):
+# 메리츠금융지주(138040), 블리츠웨이엔터테인먼트(369370), 아인스팩씨엔에스(206400).
+CORP_EXCLUDE_SUFFIXES = ["스팩", "SPAC", "리츠"]
 
 # Phase 2에서 별도 수집할 특수 카테고리 (현재는 제외, 추후 확장)
 # REIT_KEYWORDS   = ["리츠", "부동산투자회사"]

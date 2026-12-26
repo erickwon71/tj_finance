@@ -19,6 +19,7 @@
   - 상장폐지: KRX 목록에 없으면 자연 제외
 """
 import io
+import re
 import zipfile
 import xml.etree.ElementTree as ET
 from datetime import datetime
@@ -28,7 +29,7 @@ from loguru import logger
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from collector.config import CORP_EXCLUDE_KEYWORDS
+from collector.config import CORP_EXCLUDE_KEYWORDS, CORP_EXCLUDE_SUFFIXES
 from collector.dart_client import DartClient
 from collector.db import get_session
 from collector.models import Corporation, CollectionRun
@@ -36,9 +37,14 @@ from collector.models import Corporation, CollectionRun
 
 # ── SPC/펀드 이름 필터 ────────────────────────────────────────────────
 
+_EXCLUDE_SUFFIX_RE = re.compile(
+    r"(?:" + "|".join(re.escape(k.upper()) for k in CORP_EXCLUDE_SUFFIXES) + r")\s*(?:제?\s*\d+\s*호)?\s*$")
+
+
 def _should_exclude(corp_name: str) -> bool:
     name_upper = corp_name.upper()
-    return any(kw.upper() in name_upper for kw in CORP_EXCLUDE_KEYWORDS)
+    return (any(kw.upper() in name_upper for kw in CORP_EXCLUDE_KEYWORDS)
+            or _EXCLUDE_SUFFIX_RE.search(name_upper) is not None)
 
 
 def _is_foreign_stock(stock_code: Optional[str]) -> bool:

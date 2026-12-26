@@ -244,7 +244,8 @@ def retriage(scope: str, statuses=("reopened", "open"), dry_run: bool = False,
     """Close every issue of the given statuses whose finding the CURRENT machine version no longer
     produces (a machine false positive found later: header years, nested tables, ...). Same key as
     recheck(). Unlike recheck it works on issues nobody has fixed, so it needs no reload; the
-    evidence names the machine version. Admin / verify role (reopened/open -> closed).
+    evidence names the machine version. open -> closed: admin or verify; reopened -> closed: admin
+    only (DB trigger), so run it from main.
 
     exclude_held leaves held (deferred / frozen) issues untouched: the current machine not
     reporting them does not prove the DB is right (2026-12-26: confirmed missing cells among

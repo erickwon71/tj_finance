@@ -85,7 +85,7 @@ report_lines 외에 주석(`note_lines`, scope `note`)과 사업의 내용(`biz_
   scope 슬롯은 항상 full-model 이라 `runner.full_model_hours` 가 설정돼 있으면 그 시간대 안에서만 돈다(2026-12-05 현재 값이 비어 있어 시간 제한 없음). 저장되지 않은 표는 대조 대상이 아니다(결정 2026-12-05).
   `runner_runs.scope` 열이 어느 scope 슬롯의 실행인지 기록한다.
 - 데몬 편입(2026-12-05): `machine_daemon.sh` 가 매 주기 `scope recheck --apply`(biz·note) → 미대조 필링이 있으면 scope 별 기계 패스(`scope run`, `VQ_SCOPE_WORKERS` 기본 3샤드) → `scope register-all --apply` 를 돌리고, 러너 자동기동 판정은 report + scope 대기 슬롯 합계를 쓴다. `scope recheck` 는 `--apply` 가 없으면 미리보기만 한다.
-- 데몬에 넣지 않은 것: `scope repass`(admin 전용, 도구 버전을 올린 뒤 손으로)·`scope retriage`(보류 이슈를 남기려면 `--exclude-held` — 현재 기계가 지적하지 않아도 실제 누락일 수 있다, 2026-12-26; 다시 열린 이슈만 정리하려면 `--status reopened`)·`scope audit-draw`(기계 패스가 새 필링에는 이미 1% 추첨을 한다).
+- 데몬에 넣지 않은 것: `scope repass`(admin 전용, 도구 버전을 올린 뒤 손으로)·`scope retriage`(보류 이슈를 남기려면 `--exclude-held` — 현재 기계가 지적하지 않아도 실제 누락일 수 있다, 2026-12-26; 다시 열린 이슈만 정리하려면 `--status reopened`, 이 상태는 admin 만 닫을 수 있어 main 에서 실행)·`scope audit-draw`(기계 패스가 새 필링에는 이미 1% 추첨을 한다).
 
 ## 4. 검증 러너 운영
 

@@ -713,6 +713,18 @@ def _sync_xbrl_instance_lines(corps: list[str]) -> None:
         logger.warning(f"[collect] ④-4 XBRL 원문 계층2 전사 실패(비치명적): {exc}")
 
 
+def _sync_missing_industry() -> None:
+    """Industry code (KSIC) of newly listed corps, before layer 3 (R450). Called inside `_sync_std_v3`, which both call
+    sites (main, `--standardize-only`) go through. Non-fatal."""
+    try:
+        from scripts.collect_industry import sync_missing
+        res = sync_missing()
+        if any(res.values()):
+            logger.info(f"[collect] 업종 코드 — 채움 {res['filled']} · 없음 {res['empty']} · 오류 {res['err']}")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"[collect] 업종 코드 수집 실패(비치명적): {exc}")
+
+
 def _sync_std_v3(corps: list[str]) -> dict:
     """④-6 계층3 std_v3 신규 배선 — `report_lines`(+`note_lines`)로부터 `std_financials_v3`
     를 corp 단위로 재빌드한다(`fin2.layer3.build.build_corp`, 기간·basis 단위
@@ -738,6 +750,7 @@ def _sync_std_v3(corps: list[str]) -> dict:
         from collector.db import get_session
         from fin2.layer3.build import build_corp
 
+        _sync_missing_industry()
         for corp in corps:
             try:
                 with get_session() as session:

@@ -62,7 +62,7 @@ for name, years in SAMPLES:
         col, _, prov = combine_full(s, corp, y, "FY", basis, merged=merged)
         rev = col.get("revenue")
         il = prov.get("industry_lines")
-        applied = apply_revenue_profile(is_lines, induty, corp)
+        applied = apply_revenue_profile(is_lines, induty, corp, basis)
         rcepts = sorted({r["source_rcept"] for r in is_lines if r.get("source_rcept")})
         rev_s = f"{rev/1e12:.4f}조" if rev is not None else "NULL"
         bt = "별도" if basis == "separate" else "연결"

@@ -51,5 +51,5 @@ def test_real_miss_stays():
 
 
 def test_one_cell_answers_once():
-    s = [(("라",), {5000000, -5000000})]
+    s = [(("라",), {5000000, -5000000}, None)]
     assert mn._take_skipped(s, 5000000, "라") and not mn._take_skipped(s, 5000000, "라")

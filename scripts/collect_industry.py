@@ -39,6 +39,40 @@ def _pick(session, args) -> list[str]:
     return corps
 
 
+def sync_missing(client=None) -> dict:
+    """Fill induty_code for active corps that have none (new listings). Called by the daily run before layer 3, because the
+    industry revenue profiles are chosen by this code (R450: a NULL code gave 메리츠금융지주 its fee income as revenue)."""
+    out = {"filled": 0, "empty": 0, "err": 0}
+    with get_session() as s:
+        corps = [r[0] for r in s.execute(text(
+            "SELECT corp_code FROM corporations WHERE is_active AND stock_code IS NOT NULL "
+            "AND induty_code IS NULL ORDER BY corp_code")).fetchall()]
+    if not corps:
+        return out
+    own = client is None
+    client = client or DartClient()
+    try:
+        for corp in corps:
+            try:
+                code = (client.get_company(corp).get("induty_code") or "").strip()[:6]
+            except Exception as e:  # noqa: BLE001 - one corp must not stop the rest; retried next run
+                out["err"] += 1
+                logger.warning(f"[industry] {corp}: {type(e).__name__}: {e}")
+                continue
+            if not code:
+                out["empty"] += 1
+                continue
+            with get_session() as s:
+                s.execute(text("UPDATE corporations SET induty_code=:i WHERE corp_code=:c AND induty_code IS NULL"),
+                          {"i": code, "c": corp})
+                s.commit()
+            out["filled"] += 1
+    finally:
+        if own:
+            client.close()
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--corps")

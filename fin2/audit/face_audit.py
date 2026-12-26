@@ -1669,6 +1669,7 @@ _PROFILE_COMPONENT_CANONICALS: dict[str, tuple[str, ...]] = {
 _PROFILE_VALUE_FALLBACK_KEYS: frozenset[str] = frozenset({
     "fee_revenue", "interest_revenue", "insurance_revenue",
     "other_op_revenue", "investment_revenue",
+    "dividend_revenue",    # R450: separate statements of bank holdings
 })
 
 

@@ -46,7 +46,7 @@ from fin2.layer3.note_oneoff import oneoff_canonicals
 from fin2.layer3.unit_overrides import apply_unit_overrides
 from parser.common.note_labels import classify_da_label
 from fin2.layer3.industry_profiles import (
-    apply_revenue_profile, norm as _norm_label, NO_REVENUE_CORPS,
+    apply_revenue_profile, norm as _norm_label, revenue_is_unknown,
 )
 
 # grand-total revenue labels (normalized) that outrank component labels in is.revenue
@@ -4491,7 +4491,9 @@ def combine_full(session, corp: str, fy: int, period: str, basis: str,
         # its basis handling, including the basis_fallback edge case).
         is_lines = [r for r in is_lines
                     if r.get("table_seq") not in stale_reprint_seqs["is"]]
-        applied = apply_revenue_profile(is_lines, _get_induty(session, corp), corp)
+        # R450: the basis the lines were printed under (a basis fallback reads the other statement set)
+        line_basis = is_lines[0]["basis"] if is_lines else basis
+        applied = apply_revenue_profile(is_lines, _get_induty(session, corp), corp, line_basis)
         if applied:
             pname, revenue, components = applied
             col["revenue"] = revenue
@@ -4499,7 +4501,7 @@ def combine_full(session, corp: str, fy: int, period: str, basis: str,
     # 증권성 금융지주: 매출액 개념이 없으므로 revenue 는 NULL(사실). DIRECT_MAP 이 수수료수익 등
     # 성분을 revenue 로 오선택했거나 bank 프로파일이 gross 를 억지로 채운 것을 제거. op_income
     # 이하는 그대로 유지(정확 적재됨).
-    if corp in NO_REVENUE_CORPS:
+    if revenue_is_unknown(corp, basis):
         col.pop("revenue", None)
         if prov.get("industry_lines"):
             prov["industry_lines"] = None

@@ -68,6 +68,16 @@ _SGA_LABELS = frozenset({
 })
 
 
+# R450 (2026-12-26, user approved): bank-holding revenue.
+_R450_HOLDING_REVENUE = True
+# The same net-interest marker under another name: JB / BNK 2015-2016 '순이자수익', a holding's own statements
+# '순이자손실' (iM 2015-2017, 우리 2019 H1).
+_R450_SIGNATURE_VARIANTS = frozenset({"순이자수익", "순이자손실"})
+# (corp, basis) whose filed '영업수익' total is NOT used: 메리츠금융지주 consolidated. Until 2025 Q3 the total holds gross trading
+# gains (29.9 of 46.6 trillion won in 2024 FY) and from 2025 FY no total is printed, so using it leaves a false cliff.
+COMPOSE_OVER_TOTAL: frozenset = frozenset({("00860332", "consolidated")})
+
+
 @dataclass(frozen=True)
 class RevenueProfile:
     """An industry whose standardized revenue = Σ named subtotal lines.
@@ -102,10 +112,17 @@ class RevenueProfile:
     #   순영업수익 = 영업수익 − 직접원가 = 영업이익 + 판관비 (gross/net 표기 무관 성립).
     net_op_formula: bool = False
 
+    # R450: extra components used only for the SEPARATE statements of the KSIC prefixes in `separate_prefixes`.
+    # A holding's own business income is the dividend from its subsidiaries; consolidated statements leave it out because
+    # half of the bank holdings print it only inside another line there.
+    separate_components: tuple = ()
+    separate_prefixes: tuple = ()
+
     def applies_to(self, induty: str | None) -> bool:
         return bool(induty) and induty.startswith(self.induty_prefixes)
 
-    def compose(self, is_lines: list[dict]) -> tuple[int, dict] | None:
+    def compose(self, is_lines: list[dict], basis: str | None = None, induty: str | None = None,
+                corp: str | None = None) -> tuple[int, dict] | None:
         """is_lines = merged col0 IS cells of ONE basis. Returns (revenue, components)
         or None (not this industry / defer to the filed total)."""
         # 순영업수익 공식(증권): 영업이익 + 판매관리비. gross '영업수익' 총계·트레이딩 총액에
@@ -127,20 +144,26 @@ class RevenueProfile:
         # filed grand total: with claim_total, the total IS the revenue (as-filed gross);
         # otherwise defer (insurers/banks — the general mapper already uses it). A 0-valued
         # total is an IFRS17 empty header → not authoritative, keep going.
+        over_total = _R450_HOLDING_REVENUE and (corp, basis) in COMPOSE_OVER_TOTAL
         totals = [c["value_won"] for c in is_lines
                   if norm(c["label_raw"]) in self.total_labels and c["value_won"]]
-        if totals:
+        if totals and not over_total:
             if self.claim_total:
                 t = max(totals, key=abs)
                 return t, {"op_revenue_total": t}
             return None
         # no filed total (net-basis presentation) → compose from named subtotals.
         # signature gate: within a shared induty, require the industry's marker line.
-        if self.signature_labels and not any(
-                norm(c["label_raw"]) in self.signature_labels for c in is_lines):
+        signature = self.signature_labels | (_R450_SIGNATURE_VARIANTS if _R450_HOLDING_REVENUE else frozenset())
+        if self.signature_labels and not over_total and not any(
+                norm(c["label_raw"]) in signature for c in is_lines):
             return None
         found: dict[str, int] = {}
-        for key, labels in self.components:
+        components = self.components
+        if (_R450_HOLDING_REVENUE and basis == "separate" and self.separate_prefixes
+                and (induty or "").startswith(self.separate_prefixes)):
+            components = components + self.separate_components
+        for key, labels in components:
             vals = [c["value_won"] for c in is_lines
                     if norm(c["label_raw"]) in labels and c["value_won"] is not None]
             if vals:
@@ -174,6 +197,8 @@ BANK = RevenueProfile(
     # ★signature: 순이자손익/순이자이익 = 은행 IS 구조 표지. 일반지주(롯데지주 등)엔 없어 배제.
     signature_labels=frozenset({"순이자손익", "순이자이익"}),
     total_labels=frozenset({"영업수익"}),  # 영업수익 총계 있으면 그것 우선(Tier-1과 동)
+    separate_components=(("dividend_revenue", frozenset({"배당수익", "배당금수익"})),),   # R450
+    separate_prefixes=("64992",),          # holdings only; a bank's own dividend income is a side item
 )
 
 # 증권(KSIC 66121). 표준 = 순영업수익(NET) = 영업이익 + 판매관리비 (사용자 결정 2026-07-24).
@@ -222,9 +247,22 @@ NO_REVENUE_CORPS: frozenset = frozenset({
 })
 
 
+# R450: separate revenue unknown. KB prints the subsidiary dividend only inside the NET line '기타영업손익', so interest +
+# fee income (2025 FY 34B won against an operating income of 3,659B) is not its revenue (user decision 2026-12-26).
+NO_SEPARATE_REVENUE_CORPS: frozenset = frozenset({
+    "00688996",   # KB금융
+})
+
+
+def revenue_is_unknown(corp: str | None, basis: str | None) -> bool:
+    return corp in NO_REVENUE_CORPS or (
+        _R450_HOLDING_REVENUE and basis == "separate" and corp in NO_SEPARATE_REVENUE_CORPS)
+
+
 def apply_revenue_profile(is_lines: list[dict],
                           induty: str | None,
-                          corp: str | None = None) -> tuple[str, int, dict] | None:
+                          corp: str | None = None,
+                          basis: str | None = None) -> tuple[str, int, dict] | None:
     """Try each industry profile (scoped by induty_code) on one basis's merged IS lines.
     Returns (profile_name, revenue, {component_key: value}) or None (general company).
     A curated CORP_INDUTY_OVERRIDE remaps mis-coded corps (e.g. 다올투자증권 661→66121)."""
@@ -233,7 +271,7 @@ def apply_revenue_profile(is_lines: list[dict],
     for prof in REVENUE_PROFILES:
         if not prof.applies_to(induty):
             continue
-        r = prof.compose(is_lines)
+        r = prof.compose(is_lines, basis, induty, corp)
         if r is not None:
             revenue, components = r
             return prof.name, revenue, components

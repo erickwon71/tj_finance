@@ -75,6 +75,8 @@ _R450_HOLDING_REVENUE = True
 _R450_SIGNATURE_VARIANTS = frozenset({"순이자수익", "순이자손실"})
 # (corp, basis) whose filed '영업수익' total is NOT used: 메리츠금융지주 consolidated. Until 2025 Q3 the total holds gross trading
 # gains (29.9 of 46.6 trillion won in 2024 FY) and from 2025 FY no total is printed, so using it leaves a false cliff.
+# '기타영업수익' is left out for the same reason: it is printed gross until 2025 Q3 (3.1 trillion) and only inside a net line from
+# 2025 FY, which would leave 0.5 trillion for the fourth quarter of 2025.
 COMPOSE_OVER_TOTAL: frozenset = frozenset({("00860332", "consolidated")})
 
 
@@ -163,6 +165,8 @@ class RevenueProfile:
         if (_R450_HOLDING_REVENUE and basis == "separate" and self.separate_prefixes
                 and (induty or "").startswith(self.separate_prefixes)):
             components = components + self.separate_components
+        if over_total:      # see COMPOSE_OVER_TOTAL: the gross line is printed only until 2025 Q3
+            components = tuple(c for c in components if c[0] != "other_op_revenue")
         for key, labels in components:
             vals = [c["value_won"] for c in is_lines
                     if norm(c["label_raw"]) in labels and c["value_won"] is not None]

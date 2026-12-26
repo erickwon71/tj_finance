@@ -64,6 +64,9 @@ _ROWS_SQL = text(
       --   행이 기간축인 표에서만 실데이터인데, 그 판단은 이 쿼리가 아니라 note_periods 가
       --   '기간라벨' hint 를 신호로 쓰는 쪽에서 한다. 기본은 제외.
       AND n.header_hint IS NULL
+    -- R451: the first section of a topic wins, so the order must be the printed one. Without it a filing that also carries
+    -- the prior year's notes answered with whichever set the database returned first (JB금융지주 2025 H1: 96.2B, not 50.7B).
+    ORDER BY n.table_seq, n.row_order, n.col_index, n.id
     """
 )
 

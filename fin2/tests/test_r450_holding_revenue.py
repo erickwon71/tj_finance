@@ -50,7 +50,7 @@ def test_general_holding_is_untouched():
 
 def test_meritz_consolidated_total_is_not_used():
     lines = _l(영업수익=465745, 보험영업수익=87316, 이자수익=40217, 수수료수익=5981, 기타영업수익=24411)
-    assert ip.apply_revenue_profile(lines, HOLD, MERITZ, "consolidated")[1] == 157925
+    assert ip.apply_revenue_profile(lines, HOLD, MERITZ, "consolidated")[1] == 133514   # without 기타영업수익
     assert ip.apply_revenue_profile(lines, HOLD, MERITZ, "separate") is None       # the filed total stays
     assert ip.apply_revenue_profile(lines, HOLD, "00382199", "consolidated") is None
 

@@ -14,6 +14,8 @@
   - `--basis` 를 주면 연결/별도를 고른다.
 - 현행 기계 대조 재확인(읽기 전용, 결과만 출력): `/Users/taejin/Project/tj_finance/.venv/bin/python scripts/machine_note_one_filing_2026-12-18.py <접수번호> [<접수번호> ...]`. 이 스크립트로 DB 에 쓰지 않는다. 기록은 `vq.py` 로만 한다.
 - 사용량 확인(CLAUDE.local 규칙, 큐 작업 시작 전): `node /Users/taejin/.claude/plugins/cache/claude-dashboard/claude-dashboard/1.27.0/dist/check-usage.js --json`.
+- **임시 스크립트**(켬/끔 재추출 비교, 이슈 집계 등): "이번 회차의 일" 끝에 적힌 임시 폴더에 Write 로 만들고 `/Users/taejin/Project/tj_finance/.venv/bin/python -I <파일 절대 경로>` 로 실행한다(`-I` 없이는 거부된다). 폴더는 이미 있으니 `mkdir` 하지 않는다.
+  스크립트 첫머리에 `import sys; sys.path.insert(0, "/Users/taejin/Project/tj_finance/.claude/worktrees/camp_err_review")` 를 넣는다. DB 는 **읽기만** 한다: 연결 직후 `SET TRANSACTION READ ONLY` 를 실행한다. DB 를 바꾸는 일은 `vq.py` 로만 한다.
 - 위 목록에 없는 `scripts/` 스크립트(예: `scripts/` 아래 다른 파일, `layer2_forward_cells.py`)는 쓰지 않는다. 필요하면 `blocked` 로 끝내고 이유를 적는다.
 - **Bash 호출 한 번에 명령 하나만** 쓴다. `;`, `&&`, `||`, `|`(파이프), 여러 줄 체이닝을 쓰지 않는다. 결과가 길면 명령을 나눠서 부른다.
 - 위 형식 밖의 명령(예: `scripts/` 밖의 임의 스크립트, `psql`, `rm`, `git stash`)은 허용되지 않는다. 필요하면 §7 의 `blocked` 로 막힌 이유를 적고 끝낸다.
@@ -36,6 +38,8 @@
 - **100필링 이상**이면 직접 돌리지 않는다. `batch add-targets <id> --rcept-file <파일>` 로 대상을 넣고, 사전 승인 범위(`CLAUDE.local.md`: note/biz, 현행 파서 재추출, ≤ 20,000필링)면
   `batch set <id> --status reloading` 으로 두고 끝낸다 → `fix_reload`(reload_worker.sh)가 집는다. 범위 밖이면 `vq.py ask --category irreversible ...` 로 묻고 배치를 주차한다(답 전에는 실행하지 않는다).
 - 재적재 대상을 넣을 때 `batch new` 는 그 유형의 미배정 이슈를 **전부** `fixing` 으로 쓸어 담는다. 의도하지 않은 이슈가 섞이지 않게 `--issues` 를 쓴다.
+- **옛 적재분**(현행 파서로 다시 읽기만 해도 없어지는 이슈, 코드 변경 없음)은 회사 하나씩 자르지 않는다. 같은 원인의 이슈가 있는 필링을 임시 스크립트로 모두 골라 한 배치로 처리한다.
+  넣기 전에 재적재로 **사라질 행이 원문에서 정말 전기 행인지** 표본(최소 10필링)으로 확인하고, 당기 행이 하나라도 사라지면 그 필링들은 빼고 원인을 노트에 적는다.
 - 재적재 결과의 마무리(`mark-fixed`·`batch set done`)는 재적재가 끝난 뒤 러너가 다음 회차에 이 프롬프트로 다시 부른다.
 
 ## 4. gone 처리 원칙 (재대조 결과를 다룰 때)

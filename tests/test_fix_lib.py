@@ -271,3 +271,10 @@ def test_reload_running_sees_a_process(tmp_path):
     finally:
         p.kill()
         p.wait()
+
+
+def test_runner_opens_the_scratch_folder_only():
+    """A write to SCRATCH needs --add-dir AND an Edit rule (probe 2026-12-26); scripts run as `python -I`."""
+    src = (Path(__file__).resolve().parents[1] / "scripts" / "fix_runner.sh").read_text()
+    assert '--add-dir "$SCRATCH"' in src and '"Edit(/$SCRATCH/**)"' in src and '"Bash($PY -I:*)"' in src
+    assert "/fix_runner}" in next(ln for ln in src.splitlines() if ln.startswith("SCRATCH="))

@@ -35,7 +35,7 @@ MIN_FREE_GB="${VQ_MIN_FREE_GB:-50}"
 MAX_FAILS="${VQ_FIX_MAX_FAILS:-3}"
 MAX_BLOCKED="${VQ_FIX_MAX_BLOCKED:-4}"
 MAX_TEST_FAILS="${VQ_FIX_MAX_TEST_FAILS:-2}"
-SCRATCH="${VQ_FIX_SCRATCH:-/private/tmp/claude-501/s}"
+SCRATCH="${VQ_FIX_SCRATCH:-/private/tmp/claude-501/s/fix_runner}"   # a folder of its own: other sessions keep files next to it
 
 # shellcheck source=scripts/fix_lib.sh
 . "$ROOT/scripts/fix_lib.sh"
@@ -45,13 +45,15 @@ SCRATCH="${VQ_FIX_SCRATCH:-/private/tmp/claude-501/s}"
 # Enforced with --permission-mode dontAsk: anything not listed is denied outright (absolute paths need a leading "//").
 # A "*" in the middle of a Bash rule is not a wildcard in claude 2.1.353: "Bash($PY scripts/*:*)" denied every vq.py call
 # (probe 2026-12-23: "scripts/vq.py:*" passes, the mid-string star form denies). So each script the prompt runs is named exactly.
+# A Write rule alone does not open a folder outside the worktree: every write to SCRATCH was denied until --add-dir named it and an
+# Edit rule covered it (file writes are matched by Edit rules; probe 2026-12-26), so no session could build an on/off comparison. Its scripts run as `$PY -I <file>`.
 ALLOWED_TOOLS=(
   "Read" "Grep" "Glob"
-  "Edit(/$ROOT/**)" "Write(/$ROOT/**)" "Write(/$SCRATCH/**)"
+  "Edit(/$ROOT/**)" "Write(/$ROOT/**)" "Edit(/$SCRATCH/**)" "Write(/$SCRATCH/**)"
   "Bash($PY scripts/vq.py:*)" "Bash($PY scripts/recheck_note_issues_2026-12-18.py:*)"
   "Bash($PY scripts/show_note_source.py:*)" "Bash($PY scripts/machine_note_one_filing_2026-12-18.py:*)"
   "Bash(node /Users/taejin/.claude/plugins/cache/claude-dashboard/claude-dashboard/1.27.0/dist/check-usage.js:*)"
-  "Bash($PY -m pytest:*)" "Bash($PY -I:*)" "Bash($PY $SCRATCH/*:*)" "Bash($PY fin2/*:*)"
+  "Bash($PY -m pytest:*)" "Bash($PY -I:*)"
   "Bash(git status:*)" "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(git add:*)" "Bash(git commit:*)"
   "Bash(git fetch:*)" "Bash(git merge --ff-only:*)" "Bash(git rev-parse:*)" "Bash(git push origin HEAD:main)"
   "Bash(command grep:*)" "Bash(ls:*)" "Bash(wc:*)" "Bash(sort:*)" "Bash(head:*)" "Bash(tail:*)" "Bash(cat:*)" "Bash(awk:*)" "Bash(cut:*)" "Bash(date:*)"
@@ -90,7 +92,7 @@ sync_code() {
 run_claude() {  # $1 = prompt, $2 = model, $3 = log file; returns claude's exit code (124 on timeout)
   perl -e 'alarm shift; exec @ARGV' "$RUN_TIMEOUT" \
     claude -p "$1" --output-format json --max-turns "$MAX_TURNS" --model "$2" \
-    --permission-mode dontAsk \
+    --permission-mode dontAsk --add-dir "$SCRATCH" \
     --allowedTools "${ALLOWED_TOOLS[@]}" --disallowedTools "${DISALLOWED_TOOLS[@]}" \
     > "$3" 2>"$3.err"
   local rc=$?

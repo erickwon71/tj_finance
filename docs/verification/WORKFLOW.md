@@ -262,10 +262,10 @@ touch ~/.claude/notify/STOP_RELOAD
 Duet 은 러너에 직접 붙지 못하고 Remote Control 이 켜진 상시 세션에 메시지를 보낸다. 그 세션이 `tj-runner-ops` 이고, 쓸 수 있는 명령은 `scripts/ops_ctl.sh` 하나다(상태·켜기·끄기·로그·지시서).
 
 ```bash
-cd /Users/taejin/Project/tj_ops && caffeinate -i claude --remote-control tj-runner-ops --model sonnet --permission-mode dontAsk
+/Users/taejin/Project/tj_finance/scripts/ops_session.sh
 ```
 
-- **반드시 `/Users/taejin/Project/tj_ops` 에서 띄운다.** main 폴더의 설정은 `psql`·`python` 을 확인 없이 허용하고 DB 도 관리자 계정이다. 폴더를 다시 만들 때는 `docs/verification/ops_duet/` 의 두 파일을 `CLAUDE.md` 와 `.claude/settings.json` 으로 복사한다.
+- **이 스크립트로만 띄운다**(전용 폴더 `/Users/taejin/Project/tj_ops` 와 허용 명령을 맞춰 준다). main 폴더의 설정은 `psql`·`python` 을 확인 없이 허용하고 DB 도 관리자 계정이다. 지침과 거부 목록의 원본은 `docs/verification/ops_duet/` 이고 띄울 때마다 복사된다.
 - `ops_ctl.sh start` 는 정지 파일을 지우고 켜며, 이미 돌고 있으면 새로 띄우지 않는다. `stop` 은 하던 일을 끝낸 뒤 멈춘다. 프로세스를 죽이거나 다른 tmux 창에 입력하지 않는다.
 - 러너 tmux 세션: `fix_runner`, `fix_reload`, `verify`, `verify_machine`.
 

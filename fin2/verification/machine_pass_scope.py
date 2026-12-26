@@ -68,6 +68,8 @@ def pending_filings(conn, scope: str, limit: int | None, shard: tuple[int, int] 
                ON mc.rcept_no = pf.rcept_no AND mc.scope = pf.scope
         WHERE pf.scope = :sc AND pf.status = 'pending'
           AND p.status IN ('pending', 'has_issues')
+          -- inactive (delisted) corps have no rows on purpose: comparing them would register every source row as missing
+          AND NOT EXISTS (SELECT 1 FROM corporations c WHERE c.corp_code = pf.corp_code AND c.is_active = FALSE)
           AND NOT EXISTS (SELECT 1 FROM verification.issues i
                            WHERE i.rcept_no = pf.rcept_no AND i.scope = pf.scope
                              AND i.status <> 'closed')

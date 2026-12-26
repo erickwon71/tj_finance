@@ -16,6 +16,7 @@
 사용:
     python scripts/purge_delisted_data.py              # dry-run(집계만)
     python scripts/purge_delisted_data.py --apply      # 실제 삭제
+        # 검증 슬롯도 바꾸므로 --apply 는 main 체크아웃(admin 역할)에서만 된다. fix worktree 에서는 권한 오류로 전부 되돌아간다
     python scripts/purge_delisted_data.py --corps 00480048,00163716 --expect 12345 --apply
         # 지정 기업만. 전부 is_active=FALSE · delisting_status='confirmed' 여야 하고, 집계와 실제 삭제 행 수가
         # --expect 와 다르면 커밋하지 않는다(2026-12-26: 베노티앤알처럼 폐지 근거가 없는 비활성 기업이 섞여 있었다)

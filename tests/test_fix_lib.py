@@ -432,9 +432,12 @@ def test_daily_limit_holds_automatic_orders_only(tmp_path):
     order(tmp_path, "0009_user.md", "title: from the user\nmodel: opus")
     pick = f'STATE_DIR="{tmp_path}/state"; basename "$(pick_order)"'
     assert sh(pick, tmp_path) == "0001_auto_blocked.md"
-    sh(f'auto_order_mark "{tmp_path}/state" a; auto_order_mark "{tmp_path}/state" b', tmp_path)
-    assert sh(f'auto_order_count "{tmp_path}/state"', tmp_path) == "2"
-    assert sh(pick, tmp_path) == "0009_user.md"
+    sh(f'for j in a b c d; do auto_order_mark "{tmp_path}/state" $j; done', tmp_path)
+    assert sh(f'auto_order_count "{tmp_path}/state"', tmp_path) == "4"
+    assert sh(pick, tmp_path) == "0001_auto_blocked.md"                       # the 5th may still run
+    sh(f'auto_order_mark "{tmp_path}/state" e', tmp_path)
+    assert sh(f'auto_order_count "{tmp_path}/state"', tmp_path) == "5"
+    assert sh(pick, tmp_path) == "0009_user.md"                               # the 6th waits until tomorrow
 
 
 @pytest.mark.parametrize("line,waits", [("FIX_RESULT: blocked 범위 밖 · 판단 #12", True), ("FIX_RESULT: blocked x · 만든 판단 id 31", True),

@@ -29,7 +29,8 @@ def box(tmp_path):
 
     def run(*args):
         env = {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "TJ_MAIN_REPO": str(tmp_path), "OPS_STOP_DIR": str(tmp_path / "stop"),
-               "FIX_ORDERS_DIR": str(tmp_path / "orders"), "OPS_START_WAIT": "0"}
+               "FIX_ORDERS_DIR": str(tmp_path / "orders"), "OPS_START_WAIT": "0",
+               "OPS_STATE_CMD": """echo '{"work":{},"stale_batches":[]}'"""}     # health must not reach the DB here
         r = subprocess.run(["bash", str(CTL), *args], capture_output=True, text=True, env=env)
         return r.returncode, r.stdout
     run.dir = tmp_path

@@ -239,7 +239,12 @@ first_free() {
 # A real reload process: its argv starts with a python interpreter and then `scripts/vq.py batch reload`.
 # Anchored on purpose: a plain substring match also hit the fix session (`claude -p ...`), whose prompt lists
 # "scripts/vq.py batch reload:*" in its allow list, so the reload worker waited forever behind a fix session.
-RELOAD_PROC_PATTERN='^[^ ]*python[0-9.]* ([^ ]*/)?scripts/vq\.py batch reload( |$)'
+# "[Pp]ython": the macOS framework build re-execs as ".../Python.app/Contents/MacOS/Python", which a lower-case pattern
+# missed, so a running reload was invisible to the guard (2026-12-27). Interpreter options (-u, -I) may come before the script.
+RELOAD_PROC_PATTERN='^[^ ]*[Pp]ython[0-9.]*( -[A-Za-z]+)* ([^ ]*/)?scripts/vq\.py batch reload( |$)'
+
+# The verify runner: `bash [path/]scripts/verify_runner.sh`. Anchored for the same reason as FIX_RUNNER_PROC_PATTERN below.
+VERIFY_RUNNER_PROC_PATTERN='^(/bin/)?bash (.*/)?scripts/verify_runner\.sh'
 
 # The fix runner itself: `bash [path/]scripts/fix_runner.sh`. Anchored: the fix session's `claude -p` prompt also names
 # scripts/fix_runner.sh, and a substring match reported the runner as running while it was stopped.

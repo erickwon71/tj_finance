@@ -43,6 +43,8 @@ FOLLOWUP_FILE="$SCRATCH/followup.md"           # the draft a session leaves (fix
 . "$ROOT/scripts/fix_lib.sh"
 # shellcheck source=scripts/git_lock_lib.sh
 . "$ROOT/scripts/git_lock_lib.sh"
+# shellcheck source=scripts/ops_lib.sh
+. "$ROOT/scripts/ops_lib.sh"
 
 # Enforced with --permission-mode dontAsk: anything not listed is denied outright (absolute paths need a leading "//").
 # A "*" in the middle of a Bash rule is not a wildcard in claude 2.1.353: "Bash($PY scripts/*:*)" denied every vq.py call
@@ -107,7 +109,7 @@ run_claude() {  # $1 = prompt, $2 = model, $3 = log file; returns claude's exit 
 result_line() { jq -r '.result // empty' "$1" 2>/dev/null | command grep -a '^FIX_RESULT:' | tail -1; }
 
 SELF="$ROOT/scripts/fix_runner.sh"
-code_sum() { cat "$SELF" "$ROOT/scripts/git_lock_lib.sh" "$ROOT/scripts/fix_lib.sh" | shasum | cut -d' ' -f1; }   # libraries included: a sourced file is read once at start
+code_sum() { cat "$SELF" "$ROOT/scripts/git_lock_lib.sh" "$ROOT/scripts/fix_lib.sh" "$ROOT/scripts/ops_lib.sh" | shasum | cut -d' ' -f1; }   # libraries included: a sourced file is read once at start
 SELF_SUM="$(code_sum)"
 
 # One job per loop. Sets JOB_KIND (order|answered|close|finish|new), JOB_ARG, JOB_NOTE and JOB_KEY (what a blocked job is
@@ -153,6 +155,11 @@ main() {
   # a restart is a person saying "try again": old counters made the first failure after it stop the runner (4 in a row, 12-23)
   [ "${1:-}" = "--dry-run" ] || rm -f "$STATE_DIR"/consecutive_*
   fix_log "fix 러너 시작 (model=$MODEL_DEFAULT, timeout=${RUN_TIMEOUT}s, max-turns=$MAX_TURNS)"
+  if [ "${1:-}" != "--dry-run" ]; then
+    ops_runner_begin fix
+    trap 'exit 130' INT
+    trap 'ops_runner_exit fix $?' EXIT
+  fi
 
   while :; do
     if [ -e "$STOP_FILE" ] && [ "${1:-}" != "--dry-run" ]; then fix_log "STOP 파일 발견 - 정지 (재개하려면 파일 삭제 후 다시 실행)"; exit 0; fi
@@ -178,6 +185,7 @@ main() {
       exec "$SELF" "$@"
     fi
     prune_logs
+    [ "${1:-}" = "--dry-run" ] || ops_supervise
 
     pick_job; picked=$?
     if [ "$picked" -eq 2 ]; then

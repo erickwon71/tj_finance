@@ -9,6 +9,7 @@
 | 명령 | 뜻 |
 |---|---|
 | `health` | 러너별 상태와 문제 한눈에(가볍다. 정기 점검은 이것만) |
+| `selftest` | 정지·재기동·자동 전환·점검의 모의 시험(DB·텔레그램 안 건드림) |
 | `status` | 전체 현황(큐·재적재·대기 판단·사용량) |
 | `start fix\|reload\|verify\|machine` | 기동(정지 파일을 지운다) |
 | `stop fix\|reload\|verify\|machine` | 하던 일을 끝내고 정지 |

@@ -55,6 +55,8 @@ DISALLOWED_TOOLS=("Edit" "NotebookEdit" "Bash(git:*)" "Bash(python3:*)" "Bash(ps
 
 # shellcheck source=scripts/git_lock_lib.sh
 . "$ROOT/scripts/git_lock_lib.sh"
+# shellcheck source=scripts/ops_lib.sh
+. "$ROOT/scripts/ops_lib.sh"
 
 log() { printf '%s  %s\n' "$(date '+%m-%d %H:%M:%S')" "$*"; }
 
@@ -296,7 +298,7 @@ run_claude() {  # $1 = prompt, $2 = log file; returns claude's exit code (124 on
 # so the `git merge --ff-only` below can safely replace this very file mid-loop (a plain
 # top-level script is read incrementally and would execute the new bytes at an old offset).
 SELF="$ROOT/scripts/verify_runner.sh"
-code_sum() { cat "$SELF" "$ROOT/scripts/git_lock_lib.sh" | shasum | cut -d' ' -f1; }   # libraries included: a sourced file is read once at start
+code_sum() { cat "$SELF" "$ROOT/scripts/git_lock_lib.sh" "$ROOT/scripts/fix_lib.sh" "$ROOT/scripts/ops_lib.sh" | shasum | cut -d' ' -f1; }   # libraries included: a sourced file is read once at start
 SELF_SUM="$(code_sum)"
 
 main() {
@@ -306,6 +308,9 @@ main() {
     log "이 워크트리의 DB 역할이 verify 가 아니다 - .env 의 DATABASE_URL 확인"; exit 1; }
 
   mkdir -p "$LOG_ROOT"
+  ops_runner_begin verify
+  trap 'exit 130' INT
+  trap 'ops_runner_exit verify $?' EXIT
   log "verify 러너 시작 (model=$MODEL: 발견확인 $FINDING_MODEL / 전체대조·재확인 $FULL_MODEL, timeout=${RUN_TIMEOUT}s, max-turns=$MAX_TURNS)"
 
   # Full-model slots claimed outside kv runner.full_model_hours are handed back and skipped

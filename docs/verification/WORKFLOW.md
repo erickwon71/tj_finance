@@ -257,6 +257,15 @@ touch ~/.claude/notify/STOP_RELOAD
 - **야간**(22–08시)은 하룻밤 fix 배치 1개만 한다. 사용량 5시간 ≥ 93%·주간 ≥ 90% (리셋 24시간 전부터 95%) 이면 `runner budget` 이 리셋까지 기다리게 한다. 야간에 스스로 진행하는 것은 이 러너뿐이다(대화 세션은 결정이 필요하면 기다린다, 사용자 결정 2026-12-27).
 - 고치는 사람이 없는 동안에도 `reloading` 인데 대기 0·fixing 0 인 배치는 러너가 모델 없이 `done` 으로 닫는다(배치 349·384·395·397·405 같은 경우).
 
+### 5-0c. 연속성: 정지 구분·재기동·verify 전환·점검·8시 보고 (2026-12-27~, 지시서 0006)
+
+- **정지 종류**(`scripts/ops_lib.sh`, 기록 `~/.claude/notify/ops_state/`): `user` = `auto` 로 시작하지 않는 정지 파일(`touch`, `ops_ctl.sh stop`) 또는 Ctrl-C. `auto` = 러너의 안전 정지(종료코드 1~7, 정지 파일의 `auto:`). `crash` = 실행 표시(`run_<러너>`)는 있는데 프로세스가 없음.
+- **재기동**은 `crash` 만 한다. 러너 루프(fix·reload·machine)가 서로를 살피고, 러너당 1시간 3회를 넘으면 멈추고 알린다. 셋이 모두 죽었거나 재부팅했으면 아무도 살리지 않는다(5-0 의 명령으로 켠다).
+- **verify 자동 전환(1회)**: 주석의 수정 대기 묶음 0, fixing 0, 재적재 중 배치 0 이면 machine 데몬이 verify 를 켜고 알린다. 보류(defer) 이슈는 따로 센다(`vq.py ops-state`). 전환 당시 있던 `STOP_VERIFY` 만 지우고, 새로 만든 것은 그대로 둔다. 다시 하려면 `ops_state/verify_switched`·`verify_armed` 를 지운다.
+- verify 가 등록한 새 이슈는 따로 옮길 것 없이 `fix-queue` 에 잡혀 fix 러너가 집는다.
+- **`ops_ctl.sh health`**: 정지 예약, 일이 남은 채 꺼진 러너, 2시간 넘게 마무리 안 된 배치를 `문제:` 로 적는다. **`ops_ctl.sh selftest`**: 위 동작의 모의 시험.
+- **8시 보고**: 다이제스트가 부르는 `vq.py admin send-unsent` 가 하루 1회(08~12시) 따로 보낸다. 미리보기는 `vq.py ops-report`. main 폴더(`tj_finance`)의 코드로 돌므로 그 폴더가 origin/main 을 받아야 반영된다.
+
 ### 5-0b. 관제 세션과 Claude Duet (2026-12-26~)
 
 Duet 은 러너에 직접 붙지 못하고 Remote Control 이 켜진 상시 세션에 메시지를 보낸다. 그 세션이 `tj-runner-ops` 이고, 쓸 수 있는 명령은 `scripts/ops_ctl.sh` 하나다(상태·켜기·끄기·로그·지시서).

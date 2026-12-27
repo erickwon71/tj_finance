@@ -1,6 +1,7 @@
 #!/bin/bash
 # The only command of the operations session (tmux `ops_duet`, Remote Control name "tj-runner-ops") that Claude Duet talks to.
-#   scripts/ops_ctl.sh health                         one line per runner + problems (no DB, cheap: for a periodic check)
+#   scripts/ops_ctl.sh health                         one line per runner + problems (one read-only DB query)
+#   scripts/ops_ctl.sh selftest                       simulated checks of stop/restart/switch/health (no DB, no message)
 #   scripts/ops_ctl.sh status                         the full screen of ops_status.sh
 #   scripts/ops_ctl.sh start  fix|reload|verify|machine
 #   scripts/ops_ctl.sh stop   fix|reload|verify|machine   graceful: the running job finishes first
@@ -18,6 +19,8 @@ STOP_DIR="${OPS_STOP_DIR:-$HOME/.claude/notify}"
 MIN_FREE_GB="${VQ_MIN_FREE_GB:-50}"
 # shellcheck source=scripts/fix_lib.sh
 . "$(cd "$(dirname "$0")" && pwd)/fix_lib.sh"
+# shellcheck source=scripts/ops_lib.sh
+. "$(cd "$(dirname "$0")" && pwd)/ops_lib.sh"
 
 die() { echo "오류: $*"; exit 2; }
 
@@ -31,7 +34,7 @@ runner() {
     *) die "러너 이름은 fix, reload, verify, machine 중 하나" ;;
   esac
 }
-alive() { pgrep -f "^(/bin/)?bash (.*/)?scripts/$SCRIPT" >/dev/null 2>&1; }
+alive() { pgrep -af "^(/bin/)?bash (.*/)?scripts/$SCRIPT" >/dev/null 2>&1; }   # -a: ancestors count too (ops_lib.sh)
 state() {
   if alive; then [ -e "$STOP_DIR/$STOP" ] && echo "정지 예약(진행 중인 일 끝나면 멈춤)" || echo "실행 중"
   else [ -e "$STOP_DIR/$STOP" ] && echo "정지(정지 파일 있음)" || echo "꺼짐(정지 파일 없음)"; fi
@@ -60,7 +63,7 @@ cmd_start() {
   if [ -f "$DIR/$LOG" ]; then tail -2 "$DIR/$LOG" | cut -c1-200; fi
 }
 
-cmd_stop() { runner "$1"; touch "$STOP_DIR/$STOP"; echo "$1: $(state)"; }
+cmd_stop() { runner "$1"; printf 'user %s\n' "$(date '+%F %T')" > "$STOP_DIR/$STOP"; echo "$1: $(state)"; }
 
 cmd_log() {
   runner "$1"; local n="${2:-20}"
@@ -100,10 +103,20 @@ cmd_order() {
 }
 
 cmd_health() {
-  local r p=() free n waiting
+  local r p=() free n waiting st work line
+  if ! st="$(ops_state_json)" || ! jq -e . >/dev/null 2>&1 <<<"$st"; then st=""; p+=("DB 상태 조회 실패: 남은 일·배치 점검 못 함"); fi
   for r in fix reload verify machine; do runner "$r"; echo "$r: $(state)"
-    if ! alive && [ ! -e "$STOP_DIR/$STOP" ] && [ "$r" != verify ]; then p+=("$r 러너가 정지 파일 없이 꺼져 있다(오류로 멈췄거나 재부팅됨): log $r 확인"); fi
+    if alive; then
+      [ -e "$STOP_DIR/$STOP" ] && p+=("$r 러너 정지 예약($(ops_stopfile_kind "$r") 정지)")
+      continue
+    fi
+    if [ ! -e "$STOP_DIR/$STOP" ] && [ "$r" != verify ]; then p+=("$r 러너가 정지 파일 없이 꺼져 있다(오류로 멈췄거나 재부팅됨): log $r 확인"); fi
+    work="$(jq -r --arg r "$r" '.work[$r] // 0' <<<"${st:-null}" 2>/dev/null)"
+    [ "${work:-0}" -gt 0 ] && p+=("$r 러너가 일이 남은 채 꺼져 있다(남은 ${work}건, 정지 종류 $(ops_down_kind "$r"))")
   done
+  if [ -n "$st" ]; then
+    while IFS= read -r line; do [ -n "$line" ] && p+=("$line"); done <<<"$(jq -r '.stale_batches[]? | "배치 \(.batch_id)[\(.scope)] \(.status) 상태로 2시간 넘게 마무리 안 됨(\(.since) 부터)"' <<<"$st")"
+  fi
   n="$(ls "$FIX_ORDERS_DIR"/blocked/*.md 2>/dev/null | wc -l | tr -d ' ')"; [ "$n" -gt 0 ] && p+=("막힌 지시서 ${n}건: orders 로 확인")
   free="$(df -g /opt/homebrew/var 2>/dev/null | awk 'NR==2 {print $4}')"
   if [ -n "$free" ] && [ "$free" -lt "$MIN_FREE_GB" ]; then p+=("디스크 여유 ${free}GB (<${MIN_FREE_GB}GB)"); fi
@@ -112,13 +125,19 @@ cmd_health() {
   if [ "${#p[@]}" -eq 0 ]; then echo "문제: 없음"; else printf '문제: %s\n' "${p[@]}"; fi
 }
 
+cmd_selftest() {
+  cd "$(cd "$(dirname "$0")/.." && pwd)" || exit 1
+  exec "$OPS_PY" -m pytest -q -p no:cacheprovider tests/test_ops_continuity.py tests/test_ops_ctl.py
+}
+
 case "${1:-}" in
   health) cmd_health ;;
+  selftest) cmd_selftest ;;
   status) exec "$MAIN_REPO/scripts/ops_status.sh" ;;
   start|stop) [ -n "${2:-}" ] || die "러너 이름이 필요하다"; "cmd_$1" "$2" ;;
   log)    [ -n "${2:-}" ] || die "러너 이름이 필요하다"; cmd_log "$2" "${3:-}" ;;
   last)   cmd_last ;;
   orders) cmd_orders "${2:-}" ;;
   order)  cmd_order "${2:-}" "${3:-}" "${4:-}" ;;
-  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

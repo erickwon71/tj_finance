@@ -52,6 +52,8 @@ RUNNER_AUTOSTART_HOURS="${VQ_RUNNER_AUTOSTART_HOURS-}"        # local START-END,
 
 # shellcheck source=scripts/git_lock_lib.sh
 . "$ROOT/scripts/git_lock_lib.sh"
+# shellcheck source=scripts/ops_lib.sh
+. "$ROOT/scripts/ops_lib.sh"
 
 log() { printf '%s  %s\n' "$(date '+%m-%d %H:%M:%S')" "$*"; }
 
@@ -91,7 +93,7 @@ runner_autostart() {
   [ "$RUNNER_AUTOSTART" = "1" ] || return 0
   [ "${1:-0}" -gt 0 ] || return 0
   [ -e "$RUNNER_STOP_FILE" ] && return 0
-  pgrep -f "scripts/verify_runner.sh" >/dev/null && return 0
+  pgrep -f "$VERIFY_RUNNER_PROC_PATTERN" >/dev/null && return 0
   in_hours "$RUNNER_AUTOSTART_HOURS" || return 0
   command -v tmux >/dev/null || { log "tmux 없음 - 러너 자동 기동 불가"; return 0; }
 
@@ -137,7 +139,7 @@ prune_logs() { find "$LOG_ROOT" -type f -mtime +30 -delete 2>/dev/null; }
 # Everything runs inside main(): bash parses a function body completely before running it,
 # so `git merge --ff-only` above can safely replace this very file mid-loop.
 SELF="$ROOT/scripts/machine_daemon.sh"
-code_sum() { cat "$SELF" "$ROOT/scripts/git_lock_lib.sh" | shasum | cut -d' ' -f1; }   # libraries included: a sourced file is read once at start
+code_sum() { cat "$SELF" "$ROOT/scripts/git_lock_lib.sh" "$ROOT/scripts/fix_lib.sh" "$ROOT/scripts/ops_lib.sh" | shasum | cut -d' ' -f1; }   # libraries included: a sourced file is read once at start
 SELF_SUM="$(code_sum)"
 
 main() {
@@ -146,6 +148,9 @@ main() {
 
   mkdir -p "$LOG_ROOT"
   log "기계 대조 데몬 시작 (workers=$WORKERS, poll=${POLL_S}s)"
+  ops_runner_begin machine
+  trap 'exit 130' INT
+  trap 'ops_runner_exit machine $?' EXIT
 
   while :; do
     if [ -e "$STOP_FILE" ]; then
@@ -160,6 +165,9 @@ main() {
       exec "$SELF" "$@"
     fi
     prune_logs
+    # before runner_autostart below: the one-time switch-on releases STOP_VERIFY (ops_lib.sh)
+    ops_supervise
+    ops_maybe_start_verify
 
     day_dir="$LOG_ROOT/$(date '+%Y-%m-%d')"
     mkdir -p "$day_dir"
@@ -167,7 +175,7 @@ main() {
 
     # no_fix conclusions of the fix side need no model: close them here too, or they pile up whenever the
     # verify runner is off (1,816 waited on 2026-12-26). A live runner does it itself between runs.
-    if ! pgrep -f "scripts/verify_runner.sh" >/dev/null; then
+    if ! pgrep -f "$VERIFY_RUNNER_PROC_PATTERN" >/dev/null; then
       wr_out=$("${VQ[@]}" withdraw-released --json 2>>"$day_dir/withdraw_${stamp}.log" \
         | jq -c '{withdrawn: (.withdrawn | length), passed: (.passed_filings | length)}' 2>/dev/null)
       log "no_fix withdraw: ${wr_out:-실패(로그 확인)}"

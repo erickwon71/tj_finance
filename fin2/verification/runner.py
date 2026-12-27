@@ -91,7 +91,8 @@ def _write_stop_file(reason: str) -> None:
         return
     try:
         STOP_FILE.parent.mkdir(parents=True, exist_ok=True)
-        STOP_FILE.write_text(reason + "\n", encoding="utf-8")
+        # "auto:" tells an automatic stop apart from the user's (scripts/ops_lib.sh)
+        STOP_FILE.write_text("auto: " + reason + "\n", encoding="utf-8")
     except OSError:
         pass
 

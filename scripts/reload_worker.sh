@@ -28,6 +28,12 @@ MAX_FAILS="${RELOAD_MAX_FAILS:-3}"
 . "$ROOT/scripts/fix_lib.sh"
 # shellcheck source=scripts/git_lock_lib.sh
 . "$ROOT/scripts/git_lock_lib.sh"
+# shellcheck source=scripts/ops_lib.sh
+. "$ROOT/scripts/ops_lib.sh"
+
+SELF="$ROOT/scripts/reload_worker.sh"
+code_sum() { cat "$SELF" "$ROOT/scripts/git_lock_lib.sh" "$ROOT/scripts/fix_lib.sh" "$ROOT/scripts/ops_lib.sh" | shasum | cut -d' ' -f1; }
+SELF_SUM="$(code_sum)"
 
 notify() {
   [ -x "$NOTIFY" ] || return 0
@@ -43,8 +49,13 @@ main() {
   mkdir -p "$LOG_ROOT"
   fix_log "reload 워커 시작 (poll=${POLL}s, 사전 승인 범위: note/biz ≤ ${FIX_APPROVED_RELOAD_MAX}필링 또는 답이 온 A 판단)"
 
+  ops_runner_begin reload
+  trap 'exit 130' INT
+  trap 'ops_runner_exit reload $?' EXIT
+
   while :; do
     if [ -e "$STOP_FILE" ]; then fix_log "STOP 파일 발견 - 정지"; exit 0; fi
+    ops_supervise
 
     free=$(free_gb)
     if [ -n "$free" ] && [ "$free" -lt "$MIN_FREE_GB" ]; then
@@ -71,6 +82,8 @@ main() {
       notify "[fix_reload 정지] camp_reload 코드 동기화(ff-only) 실패 - 로컬 변경 확인 필요"
       exit 3
     fi
+    # The worker used to keep its first code until a person restarted it.
+    if [ "$(code_sum)" != "$SELF_SUM" ]; then fix_log "워커 스크립트가 갱신됨 - 새 버전으로 재시작"; exec "$SELF"; fi
 
     day_dir="$LOG_ROOT/$(date '+%Y-%m-%d')"; mkdir -p "$day_dir"
     logf="$day_dir/batch_${id}_$(date '+%H%M%S').log"

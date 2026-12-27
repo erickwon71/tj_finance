@@ -52,6 +52,17 @@ def cmd_whoami(a):
     print(_j(ops.whoami()))
 
 
+def cmd_ops_state(a):
+    from fin2.verification import ops_report
+    print(_j(ops_report.state()))
+
+
+def cmd_ops_report(a):
+    """Preview of the 08:00 operation report (nothing is sent)."""
+    from fin2.verification import ops_report
+    print(ops_report.build_report(None)[0])
+
+
 def cmd_status(a):
     st = ops.status()
     if a.json:
@@ -556,6 +567,13 @@ def cmd_admin(a):
     elif a.action == "send-unsent":
         from fin2.verification import decisions as dz
         print(dz.send_unsent())
+        # The 08:00 digest (~/.claude/notify/morning_digest.sh, outside the repo) calls this command last:
+        # the operation report goes out from here, once a day, and must not fail the command.
+        from fin2.verification import ops_report
+        try:
+            print(ops_report.send_morning())
+        except Exception as exc:  # noqa: BLE001
+            print(f"운영 보고 실패: {type(exc).__name__}: {exc}")
     elif a.action == "audit-sample":
         from collector.db import engine
         with engine.connect() as conn:
@@ -654,6 +672,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp.add_parser("whoami").set_defaults(fn=cmd_whoami)
     x = sp.add_parser("status"); x.add_argument("--json", action="store_true"); x.set_defaults(fn=cmd_status)
+    x = sp.add_parser("ops-state", help="운영 상태(읽기 전용): 주석 완료 기준, 러너별 남은 일, 마무리 안 된 배치")
+    x.add_argument("--json", action="store_true"); x.set_defaults(fn=cmd_ops_state)
+    sp.add_parser("ops-report", help="8시 운영 보고 미리보기(발송 안 함)").set_defaults(fn=cmd_ops_report)
 
     x = sp.add_parser("next", help="검증: 점유 중 슬롯 재개 또는 다음 슬롯 점유 + 상세/CSV")
     x.add_argument("--no-csv", action="store_true"); x.add_argument("--json", action="store_true")

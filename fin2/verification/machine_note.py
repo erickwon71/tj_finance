@@ -187,7 +187,7 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn71"
+TOOL_VERSION = "mn72"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN50_MOVEMENT_TABLE = True
 _MN53_QUALIFIED_MARKER = True          # mn53: a marker row may carry a parenthesised qualifier ('전기말(재작성된 금액):') when it prints no amount
@@ -299,12 +299,24 @@ def _read_pair(cell: str):
     return _read_amount(m.group(1))
 
 
+_MN72_BREAK_ONLY_CELL_IS_BLANK = True
+
+
+def _blank_break_only_cells(grid) -> list:
+    """mn72 (b, 20170515004025 consolidated table 145) - a cell that holds only '&cr;' prints nothing. The loader reads it as blank; here it
+    counted as text beside '<전기>', so that row was taken for a header row and the prior block for current rows."""
+    if not _MN72_BREAK_ONLY_CELL_IS_BLANK:
+        return grid
+    return [["" if c and not c.replace("&cr;", "").strip() else c for c in row] for row in grid]
+
+
 def _prior_block_rows(grid) -> set:
     """mn34 (a) - indices of the rows that belong to a prior-period row block: from a row whose leading cell is a
     prior-period marker (exact word, so '전기말 잔액' is no marker) until the next current-period marker. The
     marker row itself counts. Header rows (leading cell '구분' etc.) do not start a block."""
     if not _MN34_PRIOR_ROW_BLOCKS or not grid:
         return set()
+    grid = _blank_break_only_cells(grid)
     out = set()
     state = False
     marks = []                                                  # (row index, 1 prior / 0 current) of every marker row
@@ -393,6 +405,29 @@ def _prior_block_rows(grid) -> set:
         return {marks[0][0]}
     if _MN70_BALANCE_ROWS:
         out = _apply_balance_rows(grid, marks, out)
+    return out | _bracketed_prior_spans(grid)
+
+
+# mn72 (c, 20221110000069 consolidated table 162): the last row of the '<전기>' block is printed '당기말' (with amounts). The loader's banner runs
+# on until '<당기>'; here that row closed the block and the prior end balance was expected in the DB.
+_MN72_BRACKETED_SPAN = True
+
+
+def _bracketed_prior_spans(grid) -> set:
+    """Rows from an amount-free bracketed prior row ('<전기>') down to the next amount-free bracketed current row ('<당기>')."""
+    out: set = set()
+    if not _MN72_BRACKETED_SPAN:
+        return out
+    start = None
+    for i, row in enumerate(grid):
+        if not row or not re.match(r"\s*[<〈\[(（「『]", row[0] or "") or any(c and c.strip() and c != row[0] for c in row[1:]):
+            continue
+        word = _bare_marker(row[0])
+        if word in _PRIOR_MARKS and start is None:
+            start = i
+        elif word in _CURRENT_MARKS and start is not None:
+            out.update(range(start, i))
+            start = None
     return out
 
 
@@ -655,6 +690,27 @@ def _is_data_amount(cell: str) -> bool:
     return v is not None and abs(v) >= MIN_AMOUNT and not _is_year(abs(v))
 
 
+# mn72 (2026-12-27, R455, 20240321000993 consolidated table 57): one '<전기>' cell over the full table width, right under the column
+# header, opens the prior ROW block that a later '<당기>' row closes. Copied into every column of the filled grid it read as a header level,
+# so every column was prior and the loaded current rows had no source table (extra_table).
+_MN72_FULL_WIDTH_PRIOR_BANNER = True
+
+
+def _bare_marker(cell: str) -> str:
+    from fin2.extract.note_scope import _SEG_BRACKETS
+    text = re.sub(r"[:：]+$", "", re.sub(r"\s+|&cr;", "", cell or "")).rstrip(">〉")      # '>' is a path separator, not in _SEG_BRACKETS
+    return re.sub(r"[:：]+$", "", _SEG_BRACKETS.sub("", text))
+
+
+def _is_full_width_prior_banner(row) -> bool:
+    return len(row) > 1 and len(set(row)) == 1 and _bare_marker(row[0]) in _PRIOR_MARKS
+
+
+def _is_current_marker_row(row) -> bool:
+    """The first cell is a current-period marker and the row prints nothing else (blank cells or copies of that cell)."""
+    return bool(row) and _bare_marker(row[0]) in _CURRENT_MARKS and not any(c and c.strip() and c != row[0] for c in row[1:])
+
+
 def _prior_columns(grid) -> set:
     """Column positions whose header path names the prior period (mn32 / R411). Header rows = the rows
     before the first row that prints an amount; with no such row nothing is dropped (errs toward
@@ -663,9 +719,11 @@ def _prior_columns(grid) -> set:
         return set()
     from fin2.extract.note_scope import period_rank
     head = []
-    for row in grid[:_MN32_MAX_HEADER_ROWS]:
+    for i, row in enumerate(grid[:_MN32_MAX_HEADER_ROWS]):
         if any(_is_data_amount(c) for c in row[1:]):
             break
+        if _MN72_FULL_WIDTH_PRIOR_BANNER and _is_full_width_prior_banner(row) and any(_is_current_marker_row(r) for r in grid[i + 1:]):
+            continue
         # mn50: a row led by an exact row marker ('전기말') is a data row, not a header row (its text must not name a column)
         # mn63: a banner row whose lead cell is repeated by the next cell ('당기말 | 당기말 | 당기말 | 당기말 | 전기말 | ...',
         # a colspan copied across the grid) is a header row, not a marker row (a marker row is followed by its own cells)

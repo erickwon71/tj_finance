@@ -261,8 +261,40 @@ BANNER_CLOSE_MARK = 2
 _CLOSING_BANNER = re.compile(r"^당(?:기|분기|반기|[1-4]분기)(?:변동|신규계상|(?:말|초)?$)")
 
 
+# R455 (2026-12-27, 알루코 20220318000527 consolidated table 121): a table prints '<전기>' / rows / '<당기>' / rows. '<전기>' is read as a
+# period banner (R417 + R437), but `period_rank` skips a bracketed CURRENT word on purpose (a '<당기>' caption can head a table of both
+# periods), so '<당기>' was no banner: '<전기>' stayed the banner to the end of the table and the current rows were dropped as prior.
+_R455_BRACKETED_CURRENT_BANNER = True
+
+
+def bracketed_current_banner(label: str | None, amounts) -> str | None:
+    """R455 - the bare period word ('당기') of an amount-free row led by a bracketed current-period word ('<당기>', '[당기말]',
+    '(당기)', '<당기> 자본금'), else None. The caller uses it only to end a prior banner; it opens nothing by itself."""
+    if not _R455_BRACKETED_CURRENT_BANNER or any((a or "").strip() for a in (amounts or ())):
+        return None
+    first = re.sub(r"\s+", "", label or "").split(">")[0].rstrip(":：")
+    word = _SEG_BRACKETS.sub("", first)
+    if word == first or len(word) > _BANNER_MAX_LEN:
+        return None
+    word = word.rstrip(":：")
+    return word if _CLOSING_BANNER.match(word) else None
+
+
+def banner_after_bracketed_current(word: str, banner: str | None, header_labels) -> str | None:
+    """R455 - the banner in force below a '<당기>' row. It changes only when a prior period is in force: a prior banner, or a header
+    whose every value column reads as prior (a '<전기>' row over the full width that the header split swallowed). With real prior
+    columns next to current ones the header alone decides again (None)."""
+    ranks = [period_rank(l) for l in header_labels]
+    all_prior = bool(ranks) and all(r == 1 for r in ranks)
+    if not all_prior and (banner is None or period_rank(banner) != 1):
+        return banner
+    return None if (1 in ranks and not all_prior) else word
+
+
 def closes_prior_block(label: str | None, amounts) -> bool:
     """R452 - True for an amount-free banner row that opens the current period ('당기 변동액', '당분기 신규계상액', '당기초')."""
+    if _R452_CURRENT_BANNER_CLOSES_BLOCK and bracketed_current_banner(label, amounts):
+        return True                                    # R455: '<당기초>', '[당기 변동액]'
     if not _R452_CURRENT_BANNER_CLOSES_BLOCK or body_period_banner(label, amounts) != 0:
         return False
     return bool(_CLOSING_BANNER.match(re.sub(r"\s+", "", label or "").rstrip(":：")))

@@ -2734,6 +2734,10 @@ def _emit_note_lines(
                     # a current banner ('당분기') stays: it corrects a header that swallowed '전기' (신일전자 20241113000110)
                     if banner is not None and _note_scope.period_rank(banner) == 1:
                         banner = None
+                elif (_cur := _note_scope.bracketed_current_banner(row.account_name, row.raw_amounts)) is not None:
+                    # R455: '<당기>' ends the '<전기>' banner above it
+                    banner = _note_scope.banner_after_bracketed_current(_cur, banner, note_col_labels.values())
+                    continue                    # no amount in the row: nothing to emit either way
                 elif _note_scope.body_period_banner(row.account_name, row.raw_amounts) is not None:
                     banner = row.account_name
                     continue                    # a banner prints no amount: no row to emit either way

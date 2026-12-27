@@ -187,7 +187,7 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn70"
+TOOL_VERSION = "mn71"
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN50_MOVEMENT_TABLE = True
 _MN53_QUALIFIED_MARKER = True          # mn53: a marker row may carry a parenthesised qualifier ('전기말(재작성된 금액):') when it prints no amount
@@ -435,17 +435,18 @@ def _apply_balance_rows(grid, marks, out: set) -> set:
     if not events:
         return out
     exact = dict(marks)
-    res, state = set(), False
-    for i in range(len(grid)):
+    res, state, after_only = set(), False, False
+    for i, row in enumerate(grid):
         if i in exact:
-            state = exact[i] == 1
+            state, after_only = exact[i] == 1, False
         event = events.get(i)
         if event is not None:
-            state = event == ns.BLOCK_OPEN
+            state, after_only = event == ns.BLOCK_OPEN, event == ns.BLOCK_ONLY_ROW
             if event == ns.BLOCK_ONLY_ROW:
                 res.add(i)
                 continue
-        if state:
+        # mn71 (R453-b): '전기말 현재 보유중인 …' right under the prior end balance is the prior table's last row
+        if state or (after_only and ns.held_at_prior_end(next((c for c in row if c and c.strip()), "").replace("&cr;", ""))):
             res.add(i)
     return res
 

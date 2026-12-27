@@ -333,6 +333,20 @@ def balance_block_events(seq) -> dict:
     return out
 
 
+# R453-b (2026-12-27, 삼성증권 20200330003936 consolidated table 238): the level-3 movement table of the prior period prints one more
+# row under its end balance ('전기말 장부금액(수준 3)'): '전기말 현재 보유중인 자산ㆍ부채의 미실현손익의 변동액으로서 당기손익으로 인식한
+# 금액'. The end balance is no exact marker, so it is BLOCK_ONLY_ROW and the block closed above that row. Only this row is read as
+# prior: other rows below an only-row can be current ('2018.0.31(당분기말)', 20180515000888 consolidated table 50).
+_R453B_HELD_AT_PRIOR_END = True
+_HELD_AT_PRIOR_END = re.compile(r"^전(?:기|[1-4]?분기|반기)말현재보유")
+
+
+def held_at_prior_end(label: str | None) -> bool:
+    """R453-b - True for the row '전기말 현재 보유중인 …' (gain or loss on what was held at the prior period's end). It is prior only
+    below a BLOCK_ONLY_ROW of the same table; the callers check that. Shared with `machine_note._apply_balance_rows`."""
+    return _R453B_HELD_AT_PRIOR_END and bool(_HELD_AT_PRIOR_END.match(re.sub(r"\s+", "", label or "")))
+
+
 def balance_mark(label: str | None, raw_amounts):
     """R453 - the mark the extractor hands over for a balance row, None for any other row."""
     kind = balance_row_kind(label)
@@ -351,12 +365,15 @@ def prior_row_block_keys(lines, marks=None) -> set:
     if marks is None:
         marks = getattr(lines, "note_row_marks", None) if _R411D_MARKER_ROWS else None
     marker: dict = {}
+    held: set = set()                                  # R453-b
     for l in lines:
         if getattr(l, "statement", None) != "note" or getattr(l, "row_order", None) is None:
             continue
         key = (l.basis, l.table_seq, l.row_order)
         if key not in marker:
             marker[key] = row_marker(getattr(l, "label_raw", None))
+            if held_at_prior_end(getattr(l, "label_raw", None)):
+                held.add(key)
     balance: dict = {}
     for b, t, r, m in (marks or ()):
         if isinstance(m, tuple):                       # R453: a balance row (kind, has_amount, is_exact_marker)
@@ -386,14 +403,17 @@ def prior_row_block_keys(lines, marks=None) -> set:
             events.update(balance_block_events(sorted(seq, key=lambda s: s[0][2])))
     if events:                                         # a balance row of dashes has no line, its event still counts
         ordered = sorted(set(ordered) | set(events), key=lambda k: (str(k[0]), k[1] if k[1] is not None else -1, k[2]))
+    after_only: dict = {}                              # R453-b: the last period row above was a BLOCK_ONLY_ROW
     for key in ordered:
         tab = (key[0], key[1])
         m = marker.get(key)
         if m is not None:
             state[tab] = m == 1
+            after_only[tab] = False
         event = events.get(key)                        # R453
         if event is not None:
             state[tab] = event == BLOCK_OPEN
+            after_only[tab] = event == BLOCK_ONLY_ROW
             if event == BLOCK_ONLY_ROW:
                 out.add(key)
                 continue
@@ -401,7 +421,7 @@ def prior_row_block_keys(lines, marks=None) -> set:
             if key == movement[tab]:
                 out.add(key)
             continue
-        if state.get(tab):
+        if state.get(tab) or (after_only.get(tab) and key in held):
             out.add(key)
     return out
 

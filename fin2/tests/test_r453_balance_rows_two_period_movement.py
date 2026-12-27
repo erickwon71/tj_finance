@@ -40,7 +40,12 @@ BLANK_PRIOR_OPENING = [("전기초", ""), ("취득", "1,200"), ("전기말", "1,
 BANNERS_AND_BALANCES = [("전기", ""), ("전기초순장부금액", "1,100"), ("취득", "1,200"), ("전기말순장부금액", "1,300"),    # 20241113000110 table 32
                         ("당분기", ""), ("당기초순장부금액", "2,100"), ("취득", "2,200"), ("당분기말순장부금액", "2,300")]
 PRIOR_ONLY = [("전기초", "1,100"), ("증가", "1,200"), ("전기말", "1,300")]
-ALL = [NO_CURRENT_OPENING, WITH_CURRENT_OPENING, BLANK_CURRENT_OPENING, SUFFIXED, DATED, TWO_CYCLES, CURRENT_FIRST,
+# R453-b: the row under the prior end balance names what was held at the prior end (20200330003936 consolidated table 238)
+HELD_AT_PRIOR_END = [("전기초 장부금액(수준 3)", "1,100"), ("매입", "1,200"), ("전기말 장부금액(수준 3)", "1,300"),
+                     ("전기말 현재 보유중인 자산ㆍ부채의 미실현손익의 변동액으로서 당기손익으로 인식한 금액", "1,400")]
+HELD_THEN_CURRENT = HELD_AT_PRIOR_END + [("매입", "2,200"), ("당기말 장부금액(수준 3)", "2,300"),
+                                         ("당기말 현재 보유중인 자산ㆍ부채와 관련하여 당기손익으로 인식한 금액", "2,400")]
+ALL = [HELD_AT_PRIOR_END, HELD_THEN_CURRENT, NO_CURRENT_OPENING, WITH_CURRENT_OPENING, BLANK_CURRENT_OPENING, SUFFIXED, DATED, TWO_CYCLES, CURRENT_FIRST,
        ZERO_OPENING, RESTATED, BLANK_PRIOR_END, BLANK_PRIOR_END_NO_OPENING, BLANK_PRIOR_OPENING, BANNERS_AND_BALANCES,
        PRIOR_ONLY]
 
@@ -97,7 +102,20 @@ def test_switch_off_is_the_old_behaviour(tmp_path, monkeypatch):
     assert _loaded(tmp_path, NO_CURRENT_OPENING) == {1100000, 1200000, 2300000}
 
 
+def test_r453b_switch_off_leaves_the_held_row(tmp_path, monkeypatch):
+    monkeypatch.setattr(ns, "_R453B_HELD_AT_PRIOR_END", False)
+    assert _loaded(tmp_path, HELD_AT_PRIOR_END) == {1400000}
+
+
+def test_r453b_other_rows_below_the_prior_end_stay(tmp_path):
+    # 20180515000888 consolidated table 50: the last row is the current balance with a misprinted date
+    rows = [("2017.01.01(전기초)", "1,100"), ("2017.12.31(전기말)", "1,300"), ("2018.0.31(당분기말)3", "2,300")]
+    assert _loaded(tmp_path, rows) == {2300000}
+
+
 @pytest.mark.parametrize("rows", [
+    # R453-b: without a prior end balance above it the held row proves nothing (it may be a misprint in a current table)
+    [("기초 장부금액", "2,100"), ("매입", "2,200"), ("전기말 현재 보유중인 자산과 관련하여 당기손익으로 인식한 금액", "2,300")],
     [("전기초", "2,100"), ("증가", "2,200"), ("당기말", "2,300")],         # no prior end, no current opening: not two periods
     [("전기초", "2,100"), ("증가", "2,200")],
     [("파주전기초자(주)", "2,100"), ("전기초미행사수량", "2,200"), ("당기초", "2,300")],

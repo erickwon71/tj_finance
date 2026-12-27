@@ -22,7 +22,7 @@ def test_labels_are_not_amount_cells(cell):
 
 
 def test_tool_version():
-    assert mn.TOOL_VERSION == "mn76"
+    assert mn.TOOL_VERSION == "mn77"
 
 
 @pytest.mark.parametrize("label,skipped", [

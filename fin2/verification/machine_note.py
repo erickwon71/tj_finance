@@ -187,7 +187,13 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn76"
+TOOL_VERSION = "mn77"
+# mn77 (2026-12-27, 대주산업 20220516000978, 일양약품 20230316000222): a current-period cell that prints several amounts and that the
+# source side reads as no amount ('626,760  500,000') is stored by the loader as that print (value_raw, no value_won). The DB side
+# reads its first amount (mn42), so the stored print was reported as an extra DB cell. The finding is dropped only when the SAME
+# print is in a current-period cell of the paired source table; prior columns and prior blocks are not remembered.
+_MN77_SAME_MULTI_PRINT = True
+_MN77_GROUPED = re.compile(r"\d{1,3}(?:,\d{3})+")
 # mn76 (2026-12-27, POSCO홀딩스 20150331003151 table 108, S-Oil 20150331002919 table 119, 케이피엠테크 20190814002026 table 19):
 # a valueless DB cell keeps the printed text in value_raw, but three prints of it were not read back, so the source side reported
 # a missing cell for text the DB holds: digits broken by line breaks inside brackets ('(10,170,07\n4\n)'), dot-grouped thousands
@@ -294,6 +300,7 @@ class SrcTable:
     prior_valueset: Counter = field(default_factory=Counter)   # mn38: amounts of the cells dropped as prior period
     prior_only: bool = False                                    # mn38: every cell was dropped as prior period
     pershare_valueset: Counter = field(default_factory=Counter)  # mn43: amounts skipped on the source side as per-share cells
+    multi_prints: set = field(default_factory=set)              # mn77: current-period multi-amount prints read as no amount
 
 
 @dataclass
@@ -621,6 +628,21 @@ def _read_source_cell(cell: str):
 
 
 _RAW_CAP = 64                                   # note_lines.value_raw is stored cut at 64 characters
+
+
+def _multi_print(text: str) -> str:
+    """mn77 - the print without white space when it holds two or more grouped amounts, else ''."""
+    text = (text or "").replace(_CR, " ")
+    return re.sub(r"\s+", "", text) if len(_MN77_GROUPED.findall(text)) >= 2 else ""
+
+
+def _same_multi_print(raw: str, prints: set) -> bool:
+    """mn77 - the stored value_raw is one of the source prints (a print cut at _RAW_CAP matches by its start)."""
+    key = _multi_print(raw)
+    if not key:
+        return False
+    cut = len(raw) >= _RAW_CAP - 1              # the cut may leave a trailing blank that was stripped
+    return any(p == key or (cut and p.startswith(key)) for p in prints)
 _TRAILING_ITEM = re.compile(r"\(?(?:[A-Z]{2,4}|(?:US|U)?[$＄￥¥€£])?\s*[\d,.\-]*\)?$")
 
 
@@ -960,6 +982,8 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
                             if abs(v) >= MIN_AMOUNT:
                                 target.append((v, mb.norm(label)[:80], col, blank_row))
                             continue
+                    if v is None and _MN77_SAME_MULTI_PRINT and _multi_print(cell):
+                        st.multi_prints.add(_multi_print(cell))
                     if v is None or abs(v) < MIN_AMOUNT or _per_share_label_skipped(ps_label):
                         if v is not None and abs(v) >= MIN_AMOUNT and not copies:
                             st.pershare_valueset[v] += 1      # mn43
@@ -988,6 +1012,7 @@ class DbTable:
     valueset: Counter = field(default_factory=Counter)
     labels: frozenset = frozenset()
     skipped: list = field(default_factory=list)    # mn68: [(label levels, {printed amounts}, leading amount)] of the cells left out
+    multi_raw: dict = field(default_factory=dict)  # mn77: (row_order, col_index) -> value_raw of a valueless multi-amount cell
 
 
 def _label_parts(label: str) -> tuple:
@@ -1079,6 +1104,8 @@ def tables_from_rows(rows) -> list[DbTable]:
                 t.skipped.append((_label_parts(r.label_raw), _skipped_amounts(r), _leading_amount(r)))
                 continue
             t.amounts.append((v, r.label_raw or "", r.col_label or "", r.row_order, r.col_index))
+            if _multi_print(r.value_raw):
+                t.multi_raw[(r.row_order, r.col_index)] = r.value_raw
             if _MN76_PRINTED_RAW_CELL:
                 # mn76: the other amounts printed in the same cell are stored too ('281,457\n9,595')
                 rest = _skipped_amounts(r) - {v, -v}
@@ -1255,6 +1282,10 @@ def compare(db_tables: list[DbTable], src_tables: list[SrcTable],
             if _MN43_PERSHARE_TWIN and f.get("kind") == "extra_cell" and pershare_left.get(best.idx, Counter()).get(f.get("db"), 0) > 0:
                 pershare_left[best.idx][f["db"]] -= 1
                 counts["pershare_twin"] = counts.get("pershare_twin", 0) + 1
+                continue
+            if _MN77_SAME_MULTI_PRINT and f.get("kind") == "extra_cell" \
+                    and _same_multi_print(t.multi_raw.get((f.get("row_order"), f.get("col_index")), ""), best.multi_prints):
+                counts["same_multi_print"] = counts.get("same_multi_print", 0) + 1
                 continue
             res.findings.append({**f, "basis": t.basis, "table_seq": t.seq, "src_table": best.idx})
     counts["source_numeric_tables"] = len(src_tables)

@@ -2707,7 +2707,8 @@ def _emit_note_lines(
                     below_banner_labels = {i: _own.get(i) for i in note_col_labels}
                 # R293: no '.'-restoration in columns whose header says non-monetary (rates)
                 nm_cols = frozenset(i for i, lbl in note_col_labels.items()
-                                    if _units.column_is_non_money(lbl))
+                                    if _units.column_is_non_money(lbl)
+                                    or _units.column_is_interest_rate_group(lbl))     # R458
                 note_rows = _grid_body_rows(table, grid_rows, n_header, offset, multiplier=1,
                                             no_dot_repair_cols=nm_cols,
                                             blank_first_label_fallback=True)
@@ -2716,6 +2717,8 @@ def _emit_note_lines(
             #   표 자신의 선언이 없으면 **앞선 '선언 전용 표'** 에서만 상속한다(D1) —
             #   상속 조건은 `inherited_declaration_text` docstring 참고(그 외엔 아무것도 안 줍는다).
             cu = note_column_units(table, note_col_labels)
+            rate_group_cols = frozenset(i for i, lbl in note_col_labels.items()                 # R458
+                                        if _units.column_is_interest_rate_group(lbl))
             node_roles = _classify_positions(note_rows)
             banner: str | None = None           # R417: the period banner row above the current row
             balance_events = _note_scope.balance_block_events(                                  # R453
@@ -2790,7 +2793,10 @@ def _emit_note_lines(
                         continue            # 원문에 숫자가 없는 칸 — 행을 만들지 않는다(종전과 동일)
                     own_unit = _units.row_label_own_unit(row.account_name)            # R302
                     share_row = (_units.row_label_is_share_count(row.account_name)    # R300
-                                 or own_unit == "non_money")
+                                 or own_unit == "non_money"
+                                 or (col_idx in rate_group_cols                       # R458: a rate in such a column
+                                     and not _CELL_OWN_WON_RE.search(raw.strip())
+                                     and _units.cell_stays_non_money(row.account_name, raw)))
                     mult = None if is_unreadable or share_row else cu.multiplier(col_idx)
                     if own_unit == "won" and mult is not None:
                         mult = 1

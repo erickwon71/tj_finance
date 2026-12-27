@@ -269,18 +269,71 @@ def _r441_clean(seg: str, non_leaf: bool) -> str:
     return _R441_AGING_GROUP_RE.sub("", seg) if non_leaf else seg
 
 
+# R458 (2026-12-27, POSCO홀딩스 20150331003151 table 108): '이자율' inside a segment that NAMES a group of amounts is no rate mark -
+# '고정이자율' / '변동이자율: ' (the interest-bearing assets and debts by rate type), '이자율 관련' / '이자율스왑' / '이자율위험'
+# (derivatives and exposures by risk), '이자율 1% 상승시' (sensitivity), '유효이자율법에 따른 이자수익' / '유효이자율 상각'.
+# About 130,000 comma-grouped amounts in 12,000 filings were stored value_won NULL. A bare '이자율', '이자율(%)', '고정이자율(%)' and
+# sentences (over 40 characters) keep the old reading. Cells of such a column that print a rate stay non-monetary
+# (`cell_stays_non_money`). Switch for the A/B.
+_R458_INTEREST_RATE_GROUP_NAMES = True
+_R458_MAX_SEGMENT = 40
+_R458_GROUP_NAME_RE = re.compile(
+    r"유효이자율(?=상각|조정|(?:법|적용)[^%]*(?:이자수익|이자비용|금융수익|금융비용|상각|조정))"
+    r"|(?:고정|변동)이자율(?=$|[\]>:;)*]|\((?:\*|주)|금융|조건|부?차입금)"
+    r"|이자율(?=(?:변동)?위험|관련|유형|(?:통화)?스왑|파생"
+    r"|\d+(?:\.\d+)?(?:%|bp)p?(?:상승|하락|변동|증가|감소)|(?:변동|상승|하락)(?:$|시|에|[(:]))", re.I)
+
+
+def _r458_clean(seg: str) -> str:
+    """R458 - the segment without the '이자율' of an amount-group name (see the switch above)."""
+    if "이자율" not in re.sub(r"\s+", "", seg):
+        return seg
+    s = re.sub(r"\s+", "", seg)
+    return seg if len(s) > _R458_MAX_SEGMENT else _R458_GROUP_NAME_RE.sub("", s)
+
+
+def _non_money(col_label: str | None, group_names: bool) -> bool:
+    segs = label_segments(col_label)
+    last = len(segs) - 1
+
+    def text_of(i: int, seg: str) -> str:
+        s = _r441_clean(_FX_AMOUNT_WORDS_RE.sub("", seg), i < last)
+        return _r458_clean(s) if group_names else s
+
+    return any((NON_MONEY_COL_RE.search(text_of(i, seg))
+                and not (_R428_BARE_PCT_SEGMENT and len(segs) > 1 and _BARE_PCT_SEG_RE.match(seg)))
+               or (_R298_AREA_COLUMNS and _AREA_COL_RE.search(seg))
+               for i, seg in enumerate(segs))
+
+
 def column_is_non_money(col_label: str | None) -> bool:
     """열 헤더 원문이 **비금액이라고 말하는가**. 헤더가 없으면 말해주는 것이 없다 → False.
 
     어느 단에서든 비금액 표지가 나오면 비금액으로 본다 — '전기말>지분율(%)' 처럼 상위 단이
     기간이고 하위 단이 비율인 경우를 잡아야 한다.
     """
-    segs = label_segments(col_label)
-    last = len(segs) - 1
-    return any((NON_MONEY_COL_RE.search(_r441_clean(_FX_AMOUNT_WORDS_RE.sub("", seg), i < last))
-                and not (_R428_BARE_PCT_SEGMENT and len(segs) > 1 and _BARE_PCT_SEG_RE.match(seg)))
-               or (_R298_AREA_COLUMNS and _AREA_COL_RE.search(seg))
-               for i, seg in enumerate(segs))
+    return _non_money(col_label, _R458_INTEREST_RATE_GROUP_NAMES)
+
+
+def column_is_interest_rate_group(col_label: str | None) -> bool:
+    """R458 - True when only R458 makes the column an amount column: such a column can hold rates too, so its cells
+    are checked one by one (`cell_stays_non_money`) and its '.' cells are never repaired (R293)."""
+    return (_R458_INTEREST_RATE_GROUP_NAMES and bool(col_label)
+            and _non_money(col_label, False) and not _non_money(col_label, True))
+
+
+_R458_RATE_ROW_RE = re.compile(r"(?:율|률|금리)(?:\([^()]*\)|\[[^\[\]]*\]|\*+\d*)*:?$")
+_R458_OTHER_UNIT_ROW_RE = re.compile(
+    r"(?<![A-Za-z])(?:" + "|".join(FX_CODES) + r")(?![A-Za-z])|주식수|주식의수|수량")
+
+
+def cell_stays_non_money(row_label: str | None, raw: str | None) -> bool:
+    """R458 - a cell of an interest-rate group column that is no won amount: printed with '.' or '%' ('0.0372', '3.5%'), or in a
+    row that names a rate ('차입금, 이자율'), a foreign currency ('계약금액 [USD, 천]') or a share count."""
+    if re.search(r"[.%％]", raw or ""):
+        return True
+    row = re.sub(r"\s+", "", (row_label or "").split(">")[-1])
+    return bool(_R458_RATE_ROW_RE.search(row) or _R458_OTHER_UNIT_ROW_RE.search(row))
 
 
 # R300 - a ROW whose label (last segment) names a share count ('발행주식수', '가중평균유통보통주식수(주)',

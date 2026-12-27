@@ -187,7 +187,12 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn72"
+TOOL_VERSION = "mn73"
+# mn73 (2026-12-27, 파크시스템스 20220321001339 separate table 48): a row that prints only a round-bracketed period word followed
+# by the item name ('(전기말) 매출채권', '(당기말) 매출채권및계약자산') is a block marker. The loader (R417 body_period_banner) reads it so
+# and keeps the current block only (R411); the exact-word tests missed it and reported the prior block's amounts as missing.
+_MN73_BRACKET_PREFIX_BANNER = True
+_BRACKET_PREFIX_BANNER = re.compile(r"^[(（](?:전|당)(?:기|분기|반기)(?:말|초)?[)）](?!잔[액고]|금액).+$")
 _MN34_PRIOR_ROW_BLOCKS = True
 _MN50_MOVEMENT_TABLE = True
 _MN53_QUALIFIED_MARKER = True          # mn53: a marker row may carry a parenthesised qualifier ('전기말(재작성된 금액):') when it prints no amount
@@ -369,6 +374,8 @@ def _prior_block_rows(grid) -> set:
                                                          # ('<전년동기>', '<전반기3개월>', '<전반기누적>', '(전분기누적)', '<당반기누적>')
                                                          or (_MN65_LOADER_BANNER_ROW and _MN65_BANNER_WORD.match(lead)
                                                              and sum(1 for c in row if c and c.strip()) == 1)) else None)
+        if banner is None and lead not in _PRIOR_MARKS and lead not in _CURRENT_MARKS:
+            banner = _bracket_prefix_banner(row)                # mn73
         # mn59 (2026-12-20, 노랑풍선 20250319000908 table 16): a header row whose label cell is rowspan-covered starts with
         # the period word ('전기 | 당기 | 해외사업환산차익 | 누 적'). Its other cells are header words, not amounts and not
         # blank, so it is no block marker; read as one it made every data row below a prior row and the table vanished
@@ -702,13 +709,29 @@ def _bare_marker(cell: str) -> str:
     return re.sub(r"[:：]+$", "", _SEG_BRACKETS.sub("", text))
 
 
+def _bracket_prefix_banner(row) -> int | None:
+    """mn73 - 0/1 for a row whose only printed text (copies count once) is '(전기말) <item>' / '(당기말) <item>', None for any other
+    row. A prior row is read the way the loader reads it (R417 body_period_banner, including its length limit). A current row is
+    current whatever the loader does (it reads no '(당기말) <item>' banner), so rows it drops below one are still reported."""
+    if not _MN73_BRACKET_PREFIX_BANNER:
+        return None
+    texts = [c for c in row if c and c.strip()]
+    if not texts or len(set(texts)) != 1:
+        return None
+    text = re.sub(r"\s+|&cr;", "", texts[0])
+    if not _BRACKET_PREFIX_BANNER.match(text):
+        return None
+    return 0 if text[1] == "당" else _body_period_banner(text, ())
+
+
 def _is_full_width_prior_banner(row) -> bool:
-    return len(row) > 1 and len(set(row)) == 1 and _bare_marker(row[0]) in _PRIOR_MARKS
+    return len(row) > 1 and len(set(row)) == 1 and (_bare_marker(row[0]) in _PRIOR_MARKS or _bracket_prefix_banner(row) == 1)
 
 
 def _is_current_marker_row(row) -> bool:
     """The first cell is a current-period marker and the row prints nothing else (blank cells or copies of that cell)."""
-    return bool(row) and _bare_marker(row[0]) in _CURRENT_MARKS and not any(c and c.strip() and c != row[0] for c in row[1:])
+    return (bool(row) and (_bare_marker(row[0]) in _CURRENT_MARKS or _bracket_prefix_banner(row) == 0)
+            and not any(c and c.strip() and c != row[0] for c in row[1:]))
 
 
 def _prior_columns(grid) -> set:

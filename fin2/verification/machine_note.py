@@ -187,7 +187,24 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn74"
+TOOL_VERSION = "mn75"
+# mn75 (2026-12-27, 라닉스 20210514001527 table 61): a DECIMAL amount printed with its own unit, '6,149.72원/주' (R433/R415) or
+# '1,607.56 원', is stored by the loader as the ROUND_HALF_UP integer. The source side read neither form, so the stored amount was
+# reported as an extra DB cell (note extra_row). '1,161.20원' without a space stays with mn46.
+_MN75_DECIMAL_WON_UNIT = True
+_DECIMAL_WON_UNIT_CELL = re.compile(
+    r"^(\(\s*-?|-)?\s*(\d{1,3}(?:,\d{3})*\.\d+|\d+\.\d+)\s*\)?(?:\s+원|\s*원\s*/\s*주)\s*\)?$")
+
+
+def _read_decimal_won_unit(cell: str) -> int | None:
+    """mn75 - the signed ROUND_HALF_UP integer of a decimal '원/주' or ' 원' cell, else None."""
+    m = _DECIMAL_WON_UNIT_CELL.match((cell or "").strip()) if _MN75_DECIMAL_WON_UNIT else None
+    if not m:
+        return None
+    v = int(Decimal(m.group(2).replace(",", "")).to_integral_value(rounding=ROUND_HALF_UP))
+    return -v if m.group(1) else v
+
+
 # mn74 (2026-12-27, 기업은행 20190401004404 consolidated table 32): a roll-forward table whose first data row is a balance row with a
 # colspan label and only a dash ('전기말 | 전기말 | 전기말 | 전기말 | -' in the filled grid) was taken for a spanned period banner (mn63),
 # so it joined the column header, every column read as prior and the current rows had no source cell (extra_cell, DB = original).
@@ -923,6 +940,8 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
                             v = dv
                     if v is None:
                         v = _read_dot_grouped(cell, row_digits)
+                    if v is None and not _PER_SHARE.search(ps_label):
+                        v = _read_decimal_won_unit(cell)    # mn75: both passes
                     if v is None and _MN46_RATE_TAIL and cell.rstrip().endswith("원") and not _PER_SHARE.search(ps_label):
                         m46 = _DECIMAL_CELL.match(_RATE_TAIL.sub("", cell))
                         if m46:                     # mn46: both passes - the loader stores the ROUND_HALF_UP integer of '1,161.20원/1USD'
@@ -981,6 +1000,8 @@ def _skipped_amounts(r) -> set:
         raw = _SPACED_COMMA.sub("", raw)
     out = {int(m.group(0).replace(",", "")) for m in _RAW_AMOUNT.finditer(raw)}
     v = _read_db_raw(raw) if raw else None
+    if v is None:
+        v = _read_decimal_won_unit(raw)          # mn75: a cell left without value_won still prints this amount
     if v is not None:
         out.add(abs(v))
     return out | {-v for v in out}

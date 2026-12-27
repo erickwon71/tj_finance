@@ -311,6 +311,10 @@ PRIOR_OPEN, PRIOR_END, CURRENT_OPEN, CURRENT_END = "prior_open", "prior_end", "c
 BLOCK_OPEN, BLOCK_CLOSE, BLOCK_ONLY_ROW = "open", "close", "only"
 _DATE_TEXT = re.compile(r"(?:19|20)\d\d[.\-/년]\d{1,2}[.\-/월]\d{1,2}[일.]?")
 _ROLLOVER_BALANCE = re.compile(r"^전(?:기|분기|반기)말[(/·,]당(?:기|분기|반기)초\)?$")
+# R456 (2026-12-27, 와이지엔터테인먼트 20210817001642 consolidated table 156): a period column next to the balance word joins the label
+# as '전기초>2020.01.01~2020.06.30'. Taking the two dates out leaves a segment of range punctuation only, which is no label part.
+_R456_DATE_RANGE_SEGMENT = True
+_RANGE_ONLY = re.compile(r"[()（）\[\]]*[~∼〜～\-–—][()（）\[\]]*")
 _BALANCE_WORD = re.compile(
     r"^(전전?|당)(?:기|[1-4]?분기|반기)의?기?(초|말)"
     r"(?:순부채|순자산|부채|자산)?(?:의?(?:잔액|잔고|금액|순?장부금액|순?장부가액|공정가치|현재))?$")
@@ -321,6 +325,8 @@ def balance_row_kind(label: str | None) -> str | None:
     '당기말(2015.12.31)'). '전기말>취득원가' (a period block with its own item rows) and '전기초자(주)' are none."""
     segs = [_DATE_TEXT.sub("", s) for s in re.sub(r"\s+", "", label or "").split(">")]
     segs = [s for s in (re.sub(r"\(\)|[:：;]+$", "", s) for s in segs) if s]
+    if _R456_DATE_RANGE_SEGMENT:
+        segs = [s for s in segs if not _RANGE_ONLY.fullmatch(s)]
     if len(segs) != 1:
         return None
     word = segs[0]

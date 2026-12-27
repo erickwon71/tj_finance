@@ -133,6 +133,32 @@ def test_a_block_with_its_own_item_rows_is_no_balance_row():
     assert mn._balance_seq([["전기초", "자본금", "합계"], ["전기말", "취득원가", "1,000"]]) == []
 
 
+def test_r456_a_date_range_column_is_no_label_part(monkeypatch):
+    # 20210817001642 table 156: 구분 | 기간 | 주식수
+    assert ns.balance_row_kind("전기초>2020.01.01~2020.06.30") == ns.PRIOR_OPEN
+    assert ns.balance_row_kind("당기초>2021.01.01 ∼ 2021.06.30") == ns.CURRENT_OPEN
+    assert ns.balance_row_kind("전기말>취득원가") is None
+    assert ns.balance_row_kind("전기초>2020.01.01~06.30") is None        # an end date without a year is not read
+    monkeypatch.setattr(ns, "_R456_DATE_RANGE_SEGMENT", False)
+    assert ns.balance_row_kind("전기초>2020.01.01~2020.06.30") is None
+
+
+def test_r456_only_the_current_block_of_a_share_count_table_is_loaded(tmp_path):
+    def tr(*c):
+        return "<TR>" + "".join(f"<TD>{x}</TD>" for x in c) + "</TR>"
+    body = ("<P>(2) 가중평균유통보통주식수</P><P>(단위: 주)</P><TABLE>" + tr("구분", "기간", "주식수")
+            + tr("전기초", "2020.01.01~2020.06.30", "1,100") + tr("주식선택권행사", "2020.02.03~2020.06.30", "1,200")
+            + tr("합계", "", "1,300") + tr("당기초", "2021.01.01~2021.06.30", "2,100")
+            + tr("주식선택권행사", "2021.03.02~2021.06.30", "2,200") + tr("합계", "", "2,300") + "</TABLE>\n")
+    p = tmp_path / "r.xml"
+    p.write_text(HEAD + body + TAIL, encoding="utf-8")
+    lines = extract_report_lines(p, rcept_no="29990101000007", corp_code="99000001",
+                                 report_fiscal_year=2021, report_fiscal_period="H1", include_notes=True)
+    got = {l.label_raw.split(">")[0] for l in lines if l.statement == "note"}
+    assert got == {"당기초", "주식선택권행사", "합계"}
+    assert {l.value_raw for l in lines if l.statement == "note"} == {"2,100", "2,200", "2,300"}
+
+
 def test_the_machine_reads_the_first_line_of_a_stacked_row():
     grid = [["구분", "매출채권"], ["전기초&cr;대손상각비", "1,100&cr;1,200"], ["전기말", "1,300"],     # 20160330001248
             ["당기초&cr;대손상각비", "2,100&cr;2,200"], ["당기말", "2,300"]]

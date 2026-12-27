@@ -115,9 +115,76 @@ _R437_BRACKETED_PERIOD = True
 _SEG_BRACKETS = re.compile(r"^[<\[（(「『]+|[\]）)」』]+$")
 
 
-def period_rank(col_label: str | None):
-    """0 = current, 1 = prior, None = no period word (first period word of the '>' path wins)."""
+# R462 (2026-12-28, 일양약품 20230316000222 separate table 127): the period is printed as a fiscal term with the word in brackets inside it
+# ('제 51(전) 기', '제 49(전) 기말', '제 21(전) 기 3분기', '제 14기(전)기', '(전) 1분기'). No segment started with a period word, so the prior
+# column was stored. The segment must START with the term, and must not name the current period as well ('제9(당)기 : … 제8(전)기 : …').
+_R462_TERM_PERIOD = True
+_TERM_HEAD = r"^(?:제?\d{1,3}기?\((?:%s)(?:기|분기|반기)?(?:말|초)?\)|\((?:%s)\)(?=\d분기|반기|분기|기))"
+_PRIOR_TERM_SEG = re.compile(_TERM_HEAD % ("전[전분반]?", "전전?") + r"(?!.*\(당)")          # '제 31(전분)기' too
+_CUR_TERM_SEG = re.compile(_TERM_HEAD % ("당[분반]?", "당") + r"(?!.*\(전)")
+
+
+def names_current_term(text: str | None) -> bool:
+    """R462 - True when a path segment starts with a current-period fiscal term ('제 52(당) 기')."""
+    return _R462_TERM_PERIOD and any(_CUR_TERM_SEG.match(_SEG_BRACKETS_OPEN.sub("", s)) for s in _segments(text))
+
+
+_SEG_BRACKETS_OPEN = re.compile(r"^[<\[「『]+")
+
+
+# A company prints its CURRENT column as '(전)' now and then ('제 41(전)분기 | 제 40(전)분기', 20140515000835 separate table 126). A prior term
+# whose number is not below the filing's own current number, in a table without a '(당)' column, is therefore not read: the column stays
+# loaded as before. With a '(당)' column beside it only the number is misprinted ('제 34(당) 분기 | 제 34(전) 기') and the word decides.
+_TERM_NO = re.compile(r"^\D{0,2}(\d{1,3})")
+
+
+def _term_no(seg: str) -> int | None:
+    m = _TERM_NO.match(seg) if not seg.startswith("(") else None
+    return int(m.group(1)) if m else None
+
+
+def current_term_no(tables) -> int | None:
+    """R462 - the filing's current term number: the one most tables print with '(당)'. `tables` = one iterable of texts per table."""
+    count: dict = {}
+    for labels in tables:
+        for no in {_term_no(_SEG_BRACKETS_OPEN.sub("", s)) for l in labels for s in _segments(l)
+                   if _CUR_TERM_SEG.match(_SEG_BRACKETS_OPEN.sub("", s))} - {None}:
+            count[no] = count.get(no, 0) + 1
+    return max(count, key=lambda k: (count[k], k)) if count else None
+
+
+def term_guard(labels, current_no: int | None) -> int | None:
+    """R462 - the `unread_from` of `period_rank` for one table: `current_no`, or None when a column names the current term."""
+    return None if current_no is None or any(names_current_term(l) for l in labels) else current_no
+
+
+def _prior_term_at(segs, unread_from: int | None = None) -> int | None:
+    """R462 - index of the segment that names the prior period by a fiscal term, None when there is none or a current term comes
+    first. A current term is not read as 0: the words after it decide as before ('제 52(당) 기>전기초' stays prior), so no
+    column that was left out comes back."""
+    if not _R462_TERM_PERIOD:
+        return None
+    for i, seg in enumerate(segs):
+        s = _SEG_BRACKETS_OPEN.sub("", seg)
+        if _CUR_TERM_SEG.match(s):
+            return None
+        if _PRIOR_TERM_SEG.match(s) and (unread_from is None or (_term_no(s) or 0) < unread_from):
+            return i
+    return None
+
+
+def period_rank(col_label: str | None, unread_from: int | None = None):
+    """0 = current, 1 = prior, None = no period word. The first period word or fiscal term (R462) of the '>' path wins:
+    '제5(전)기>당기손익 중 지분 해당액' is prior, '당기>제5(전)기' current."""
     segs = list(_segments(col_label))
+    at = _prior_term_at(segs, unread_from)
+    if at is None:
+        return _word_rank(segs)
+    rank = _word_rank(segs[:at])
+    return 1 if rank is None else rank
+
+
+def _word_rank(segs):
     if _R437_BRACKETED_PERIOD:
         # only a bracketed PRIOR word is read: a '<당기>' caption can head a table that prints both periods ('당기 | 전기'),
         # so it must not make the later '전기' column current (the first period word of the path decides)
@@ -238,8 +305,8 @@ def banner_col_label(banner: str | None, header_label: str | None) -> str | None
     return f"{text}>{header_label}" if header_label else text
 
 
-def is_prior_period_label(col_label: str | None) -> bool:
-    return period_rank(col_label) == 1
+def is_prior_period_label(col_label: str | None, unread_from: int | None = None) -> bool:
+    return period_rank(col_label, unread_from) == 1
 
 
 # R411-c (2026-12-08, user decision): a table that prints the prior period as ROWS ('당분기말' row block, then a
@@ -296,6 +363,15 @@ def bracketed_current_banner(label: str | None, amounts) -> str | None:
     return word if _CLOSING_BANNER.match(word) else None
 
 
+def prior_ending_banner(label: str | None, amounts) -> str | None:
+    """R455 / R462 - the current-period word of an amount-free row that ends a prior banner above it: '<당기>' or '제 52(당) 기'."""
+    if not any((a or "").strip() for a in (amounts or ())):
+        first = re.sub(r"\s+", "", label or "").split(">")[0].rstrip(":：")
+        if len(first) <= _BANNER_MAX_LEN and names_current_term(first):
+            return "당기"
+    return bracketed_current_banner(label, amounts)
+
+
 def banner_after_bracketed_current(word: str, banner: str | None, header_labels) -> str | None:
     """R455 - the banner in force below a '<당기>' row. It changes only when a prior period is in force: a prior banner, or a header
     whose every value column reads as prior (a '<전기>' row over the full width that the header split swallowed). With real prior
@@ -309,8 +385,8 @@ def banner_after_bracketed_current(word: str, banner: str | None, header_labels)
 
 def closes_prior_block(label: str | None, amounts) -> bool:
     """R452 - True for an amount-free banner row that opens the current period ('당기 변동액', '당분기 신규계상액', '당기초')."""
-    if _R452_CURRENT_BANNER_CLOSES_BLOCK and bracketed_current_banner(label, amounts):
-        return True                                    # R455: '<당기초>', '[당기 변동액]'
+    if _R452_CURRENT_BANNER_CLOSES_BLOCK and prior_ending_banner(label, amounts):
+        return True                                    # R455: '<당기초>', '[당기 변동액]'; R462: '제 52(당) 기'
     if not _R452_CURRENT_BANNER_CLOSES_BLOCK or body_period_banner(label, amounts) != 0:
         return False
     return bool(_CLOSING_BANNER.match(re.sub(r"\s+", "", label or "").rstrip(":：")))
@@ -480,11 +556,24 @@ def prior_row_block_keys(lines, marks=None) -> set:
     return out
 
 
-def note_line_excluded(line) -> bool:
-    """True when a note row (ReportLineRow-like: statement, col_label, section_path) is not loaded."""
+def _term_guards(lines) -> dict:
+    """R462 - {(basis, table_seq): unread_from} of the tables that print no '(당)' column, from the unfiltered note rows."""
+    labels: dict = {}
+    for l in lines:
+        if l.statement == "note":
+            labels.setdefault((l.basis, l.table_seq), set()).add(l.col_label)
+    no = current_term_no(labels.values())
+    guards = {key: term_guard(ls, no) for key, ls in labels.items()}
+    return {key: g for key, g in guards.items() if g is not None}
+
+
+def note_line_excluded(line, lines=None) -> bool:
+    """True when a note row (ReportLineRow-like: statement, col_label, section_path) is not loaded. `lines` = the list the row is in:
+    it carries the R462 guards found before the prior columns were cut."""
     if not _R411_NOTE_SCOPE or getattr(line, "statement", None) != "note":
         return False
-    if _R411_PRIOR_COLUMNS and is_prior_period_label(getattr(line, "col_label", None)):
+    guard = (getattr(lines, "note_term_guards", None) or {}).get((getattr(line, "basis", None), getattr(line, "table_seq", None)))
+    if _R411_PRIOR_COLUMNS and is_prior_period_label(getattr(line, "col_label", None), guard):
         return True
     if _R411_POLICY_NOTES and is_accounting_policy_title(getattr(line, "section_path", None)):
         return True
@@ -493,7 +582,7 @@ def note_line_excluded(line) -> bool:
 
 def filter_note_lines(lines):
     """`lines` without the excluded note rows. Body rows are never touched."""
-    return [l for l in lines if not note_line_excluded(l)]
+    return [l for l in lines if not note_line_excluded(l, lines)]
 
 
 def scope_extracted_lines(lines) -> int:
@@ -507,6 +596,9 @@ def scope_extracted_lines(lines) -> int:
     drop = 0
     kept = []
     prior_rows = prior_row_block_keys(lines)
+    guards = _term_guards(lines)                       # R462
+    if hasattr(lines, "note_term_guards"):
+        lines.note_term_guards = guards
     for l in lines:
         if l.statement != "note":
             kept.append(l)
@@ -518,7 +610,7 @@ def scope_extracted_lines(lines) -> int:
             policy_tables.add((l.basis, l.table_seq))
             drop += 1
             continue
-        if _R411_PRIOR_COLUMNS and is_prior_period_label(l.col_label):
+        if _R411_PRIOR_COLUMNS and is_prior_period_label(l.col_label, guards.get((l.basis, l.table_seq))):
             prior_cols.add((l.basis, l.table_seq, l.col_index))
             drop += 1
             continue

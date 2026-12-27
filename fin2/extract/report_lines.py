@@ -2303,6 +2303,9 @@ _CURRENT_PERIOD_WORD = re.compile(r"당기|당분기|당반기|당해|당년")
 
 def _header_blocks_prior_caption(labels) -> bool:
     """True when the column path says something about the period that the caption above must not override."""
+    labels = list(labels)
+    if any(_note_scope.names_current_term(l) for l in labels):      # R462: '제 52(당) 기 | 제 51(전) 기' names its periods itself
+        return True
     if _R459B_PRIOR_HEADER_AGREES:
         return any(_CURRENT_PERIOD_WORD.search(l or "") or _note_scope.period_rank(l) == 0 for l in labels)
     return any(_ANY_PERIOD_WORD.search(l or "") or _note_scope.period_rank(l) is not None for l in labels)
@@ -2796,8 +2799,8 @@ def _emit_note_lines(
                     # a current banner ('당분기') stays: it corrects a header that swallowed '전기' (신일전자 20241113000110)
                     if banner is not None and _note_scope.period_rank(banner) == 1:
                         banner = None
-                elif (_cur := _note_scope.bracketed_current_banner(row.account_name, row.raw_amounts)) is not None:
-                    # R455: '<당기>' ends the '<전기>' banner above it
+                elif (_cur := _note_scope.prior_ending_banner(row.account_name, row.raw_amounts)) is not None:
+                    # R455: '<당기>' ends the '<전기>' banner above it (R462: '제 52(당) 기' the '제 51(전) 기' one)
                     banner = _note_scope.banner_after_bracketed_current(_cur, banner, note_col_labels.values())
                     continue                    # no amount in the row: nothing to emit either way
                 elif _note_scope.body_period_banner(row.account_name, row.raw_amounts) is not None:
@@ -3526,7 +3529,7 @@ def store_report_tables(session, rcept_no: str, lines: list[ReportLineRow],
     session.execute(delete(ReportTable).where(*where))
     _prior_rows = prior_row_block_keys(lines)                                              # R411-c
     stored = [l for l in lines
-              if (scope != "body" and l.statement == "note" and not note_line_excluded(l)
+              if (scope != "body" and l.statement == "note" and not note_line_excluded(l, lines)
                   and (l.basis, l.table_seq, l.row_order) not in _prior_rows)   # R411
               or (scope != "note" and l.statement != "note" and _is_loadable(l))]
     if not stored:
@@ -3635,7 +3638,7 @@ def store_note_lines(session, rcept_no: str, lines: list[ReportLineRow], source_
     from sqlalchemy import text as _text
 
     _prior_rows = prior_row_block_keys(lines)                                           # R411-c
-    notes = [l for l in lines if l.statement == "note" and not note_line_excluded(l)
+    notes = [l for l in lines if l.statement == "note" and not note_line_excluded(l, lines)
              and (l.basis, l.table_seq, l.row_order) not in _prior_rows]   # R411
     if source_doc is not None:
         session.execute(_text("DELETE FROM note_lines WHERE rcept_no = :r AND source_doc = :d"),
@@ -3688,5 +3691,5 @@ def store_attachment_report_tables(session, rcept_no: str, lines: list[ReportLin
                                               ReportTable.table_seq >= lo, ReportTable.table_seq < hi))
     _prior_rows = prior_row_block_keys(lines)
     stored = [replace(l, table_seq=att_table_seq(source_doc, l.table_seq)) for l in lines
-              if l.statement == "note" and not note_line_excluded(l) and (l.basis, l.table_seq, l.row_order) not in _prior_rows]
+              if l.statement == "note" and not note_line_excluded(l, lines) and (l.basis, l.table_seq, l.row_order) not in _prior_rows]
     return _insert_report_tables(session, rcept_no, stored) if stored else 0

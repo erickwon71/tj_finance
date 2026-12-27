@@ -88,6 +88,8 @@ class ReportLineList(list):
         # R411-d: (basis, table_seq, row_order, 1 prior / 0 current) of every note row whose leading label is a
         # period marker, including rows that print no amount (their marker would otherwise be lost)
         self.note_row_marks: list[tuple] = []
+        # R462: {(basis, table_seq): term number} of the note tables whose '제 N(전) 기' column may be the misprinted current one
+        self.note_term_guards: dict[tuple, int] = {}
 
 
 def _norm(raw: str | None) -> str:

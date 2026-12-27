@@ -187,7 +187,22 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn78"
+TOOL_VERSION = "mn79"
+# mn79 (2026-12-28, R462, 일양약품 20230316000222): the loader reads '제 51(전) 기' as the prior period. Columns follow through the shared
+# `period_rank`; a row that prints only such a term ('제 51(전) 기' ... '제 52(당) 기') opens / closes the prior block here too.
+
+
+def _term_banner(text: str) -> int | None:
+    """mn79 - 1/0 for a row text the loader reads as a prior / current fiscal-term banner, None for any other text."""
+    from fin2.extract import note_scope as ns
+    if not ns._R462_TERM_PERIOD:
+        return None
+    text = re.sub(r"&cr;", "", text or "")
+    if ns._prior_term_at(ns._segments(text)) is not None:
+        return 1 if _body_period_banner(text, ()) == 1 else None
+    return 0 if ns.names_current_term(text) and ns.prior_ending_banner(text, ()) else None
+
+
 # mn77 (2026-12-27, 대주산업 20220516000978, 일양약품 20230316000222): a current-period cell that prints several amounts and that the
 # source side reads as no amount ('626,760  500,000') is stored by the loader as that print (value_raw, no value_won). The DB side
 # reads its first amount (mn42), so the stored print was reported as an extra DB cell. The finding is dropped only when the SAME
@@ -410,6 +425,8 @@ def _prior_block_rows(grid) -> set:
                                                              and sum(1 for c in row if c and c.strip()) == 1)) else None)
         if banner is None and lead not in _PRIOR_MARKS and lead not in _CURRENT_MARKS:
             banner = _bracket_prefix_banner(row)                # mn73
+            if banner is None and len({c for c in row if c and c.strip()}) == 1:
+                banner = _term_banner(lead)                     # mn79
         # mn59 (2026-12-20, 노랑풍선 20250319000908 table 16): a header row whose label cell is rowspan-covered starts with
         # the period word ('전기 | 당기 | 해외사업환산차익 | 누 적'). Its other cells are header words, not amounts and not
         # blank, so it is no block marker; read as one it made every data row below a prior row and the table vanished
@@ -798,7 +815,10 @@ def _is_full_width_prior_banner_row(row) -> bool:
 def _is_current_banner_row(row) -> bool:
     """mn78 - a row whose only printed text (copies count once) the loader reads as a current-period banner."""
     texts = {c for c in row if c and c.strip()}
-    return _MN78_BANNER_WORDS and len(texts) == 1 and _body_period_banner(next(iter(texts)), ()) == 0
+    if len(texts) != 1:
+        return False
+    text = next(iter(texts))
+    return (_MN78_BANNER_WORDS and _body_period_banner(text, ()) == 0) or _term_banner(text) == 0     # mn79
 
 
 def _is_spanned_dash_balance_row(row) -> bool:
@@ -809,13 +829,13 @@ def _is_spanned_dash_balance_row(row) -> bool:
     return bool(others) and all(_DASH_CELL.match(re.sub(r"\s+|&cr;", "", c)) for c in others)
 
 
-def _prior_columns(grid) -> set:
+def _prior_columns(grid, current_no: int | None = None) -> set:
     """Column positions whose header path names the prior period (mn32 / R411). Header rows = the rows
     before the first row that prints an amount; with no such row nothing is dropped (errs toward
     'missing', never toward hiding a cell)."""
     if not _MN32_DROP_PRIOR_COLUMNS or not grid:
         return set()
-    from fin2.extract.note_scope import period_rank
+    from fin2.extract.note_scope import period_rank, term_guard
     head = []
     for i, row in enumerate(grid[:_MN32_MAX_HEADER_ROWS]):
         if any(_is_data_amount(c) for c in row[1:]):
@@ -838,12 +858,9 @@ def _prior_columns(grid) -> set:
     if not head:
         return set()
     width = max(len(r) for r in head)
-    out = set()
-    for col in range(width):
-        path = ">".join(r[col] for r in head if col < len(r) and r[col])
-        if period_rank(path) == 1:
-            out.add(col)
-    return out
+    paths = [">".join(r[col] for r in head if col < len(r) and r[col]) for col in range(width)]
+    guard = term_guard(paths, current_no)                # mn79 / R462: a current column misprinted as '(전)'
+    return {col for col, path in enumerate(paths) if period_rank(path, guard) == 1}
 
 
 _R416_LEGACY_SOURCE = True          # mn33 / R416 switch (off = the section TITLE test alone, as before)
@@ -918,13 +935,15 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
     if not found and _R416_LEGACY_SOURCE:
         zone = _legacy_zone_tables(root)            # R416: old-layout document, note zones are printed marker lines
         found = bool(zone)
-    for basis, tb in zone:
+    from fin2.extract.note_scope import current_term_no
+    grids = [mb._own_grid(tb, clean=_clean, copies=True) for _, tb in zone]
+    current_no = current_term_no([c for row in g[:_MN32_MAX_HEADER_ROWS] for c in row if c] for g in grids)     # mn79
+    for (basis, tb), grid_filled in zip(zone, grids):
         st = SrcTable(idx=len(out), basis=basis)
         # mn31 / R375: a row is a blank-label row when its first cell is blank EVEN with the rowspan-inherited
         # cells filled in (an inherited label cell is a label: R166 loads the row). Row-aligned flags.
-        grid_filled = mb._own_grid(tb, clean=_clean, copies=True)
         blank_flags = _blank_label_flags(tb, grid_filled)
-        prior_cols = _prior_columns(grid_filled)         # mn32
+        prior_cols = _prior_columns(grid_filled, current_no)         # mn32
         # mn39: the block marker is read from the OWN grid (a rowspan-covered cell stays empty): in the filled grid a
         # '전기' row under a rowspan category ('판매보증충당부채' | '당분기' / '전기') leads with the copied category, so the
         # marker was never seen and the row (which the loader drops, R411-c) was expected as a missing_row

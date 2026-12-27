@@ -8089,7 +8089,7 @@ Q1 은 3개월 컨텍스트와 누적 컨텍스트의 기간이 같고 FY 는 3�
 
 ## R455. 괄호로 싼 당기 안내줄(`<당기>`·`[당기말]`·`(당분기)`)은 앞의 전기 안내줄을 끝낸다 (2026-12-27, 적용 계층: 2 — 읽기·적재 범위)
 
-> **상태** 유효(소급 재적재 요청 2026-12-27, 대상 1,829필링) · **적용 계층** 2 · `fin2/extract/note_scope.py::bracketed_current_banner`·`banner_after_bracketed_current`(스위치 `_R455_BRACKETED_CURRENT_BANNER`), 호출은 `report_lines._emit_note_lines`·`closes_prior_block`. 기계는 `machine_note._prior_columns`(mn72)
+> **상태** 유효(소급 재적재 요청 2026-12-27, 배치 504 대상 1,791필링. 바뀌는 1,829필링 중 비활성 기업 38필링은 재적재 차단으로 제외) · **적용 계층** 2 · `fin2/extract/note_scope.py::bracketed_current_banner`·`banner_after_bracketed_current`(스위치 `_R455_BRACKETED_CURRENT_BANNER`), 호출은 `report_lines._emit_note_lines`·`closes_prior_block`. 기계는 `machine_note._prior_columns`(mn72)
 >
 > **왜** 한 표에 `<전기>` 행 블록과 `<당기>` 행 블록을 차례로 찍는다(알루코 20220318000527 연결 표 121 자본금 변동). `<전기>` 는 R417·R437 로 기간 안내줄이 되지만, `period_rank` 는 괄호로 싼 **당기** 낱말을 일부러 건너뛴다(`<당기>` 가 두 기간 열을 가진 표의 제목일 수 있어서, R437). 그래서 `<당기>` 줄은 안내줄이 아니었고 `<전기>` 가 표 끝까지 이어져 **당기 행이 전부 빠졌다**. R419 와는 무관하다.
 >

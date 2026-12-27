@@ -314,6 +314,34 @@ def test_fix_runner_status_ignores_a_fix_session_that_names_the_runner(tmp_path)
         q.wait()
 
 
+def test_reload_worker_status_ignores_a_session_that_names_the_worker(tmp_path):
+    # A process that only names scripts/reload_worker.sh (e.g. a fix session's prompt) must not count as the worker.
+    p = subprocess.Popen(["bash", "-c", "exec -a 'claude -p prompt names scripts/reload_worker.sh in text' sleep 5"])
+    try:
+        for _ in range(20):
+            subprocess.run(["sleep", "0.1"])
+        assert _matches_pid("RELOAD_WORKER_PROC_PATTERN", p.pid, tmp_path) == "no"
+    finally:
+        p.kill()
+        p.wait()
+    q = subprocess.Popen(["bash", "-c", "exec -a '/bin/bash scripts/reload_worker.sh' sleep 5"])
+    try:
+        for _ in range(20):
+            if _matches_pid("RELOAD_WORKER_PROC_PATTERN", q.pid, tmp_path) == "yes":
+                break
+            subprocess.run(["sleep", "0.1"])
+        assert _matches_pid("RELOAD_WORKER_PROC_PATTERN", q.pid, tmp_path) == "yes"
+    finally:
+        q.kill()
+        q.wait()
+
+
+def test_ops_status_uses_the_reload_worker_pattern():
+    text = (ROOT / "scripts" / "ops_status.sh").read_text(encoding="utf-8")
+    assert "RELOAD_WORKER_PROC_PATTERN" in text
+    assert "pgrep -f 'scripts/reload_worker\\.sh'" not in text
+
+
 def test_ops_status_uses_the_fix_runner_pattern():
     text = (ROOT / "scripts" / "ops_status.sh").read_text(encoding="utf-8")
     assert "FIX_RUNNER_PROC_PATTERN" in text

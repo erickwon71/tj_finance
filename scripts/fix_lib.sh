@@ -245,6 +245,9 @@ RELOAD_PROC_PATTERN='^[^ ]*python[0-9.]* ([^ ]*/)?scripts/vq\.py batch reload( |
 # scripts/fix_runner.sh, and a substring match reported the runner as running while it was stopped.
 FIX_RUNNER_PROC_PATTERN='^(/bin/)?bash (.*/)?scripts/fix_runner\.sh'
 
+# The reload worker itself: `bash [path/]scripts/reload_worker.sh`. Anchored for the same reason as FIX_RUNNER_PROC_PATTERN.
+RELOAD_WORKER_PROC_PATTERN='^(/bin/)?bash (.*/)?scripts/reload_worker\.sh'
+
 # reload_running -> 0 when a `vq.py batch reload` runs in ANY worktree (two reloads must never overlap).
 reload_running() {
   pgrep -f "$RELOAD_PROC_PATTERN" >/dev/null 2>&1

@@ -35,7 +35,7 @@ for d in "$WT_ROOT"/camp_reload/logs/reload_worker "$WT_ROOT"/camp_err_review/lo
   latest="$(ls -t "$d"/*/batch_*.log 2>/dev/null | head -1)"
   [ -n "$latest" ] && printf '  최근 워커 로그: %s -> %s\n' "$latest" "$(command grep -aE '^\s+\[[0-9]+/' "$latest" | tail -1)"
 done
-pgrep -f 'scripts/reload_worker\.sh' >/dev/null 2>&1 && echo "reload 워커: 실행 중" || echo "reload 워커: 정지(tmux fix_reload 에서 scripts/reload_worker.sh 시작 필요)"
+pgrep -f "$RELOAD_WORKER_PROC_PATTERN" >/dev/null 2>&1 && echo "reload 워커: 실행 중" || echo "reload 워커: 정지(tmux fix_reload 에서 scripts/reload_worker.sh 시작 필요)"
 
 hr "검증 기계 데몬 (verify_machine)"
 if pgrep -f 'machine_daemon\.sh' >/dev/null 2>&1; then echo "실행 중"; else echo "정지"; fi

@@ -972,6 +972,23 @@ def test_identity_command_counts_terms_and_tolerance(capsys):
     assert out["terms"] == 4 and out["tolerance"] == 2 and out["closed"] is False
 
 
+def test_issue_id_lists_can_come_from_a_file(tmp_path):
+    import importlib.util
+    from pathlib import Path as _P
+    spec = importlib.util.spec_from_file_location("vq_cli_ids", _P(__file__).resolve().parents[2] / "scripts" / "vq.py")
+    vq_cli = importlib.util.module_from_spec(spec); spec.loader.exec_module(vq_cli)
+    f = tmp_path / "ids.txt"
+    f.write_text("1,2\n3 4\n", encoding="utf-8")
+    assert vq_cli._issue_ids(None, str(f), "issues") == [1, 2, 3, 4]
+    assert vq_cli._issue_ids("5,6", None, "issues") == [5, 6]
+    assert vq_cli._issue_ids(None, None, "issues") is None
+    f.write_text("\n", encoding="utf-8")
+    # an empty file must not turn into "every unassigned issue"
+    for bad in ((None, str(f)), ("", None), ("1", str(f))):
+        with pytest.raises(vq_cli.VqError):
+            vq_cli._issue_ids(*bad, "issues")
+
+
 def test_zero_row_filing_with_active_missing_row_takes_no_duplicate(monkeypatch):
     # 2026-10-10 run 3703: 'whole filing not loaded' registered twice under different first-row
     # labels on a zero-row filing. The guard is in add_issues; this checks its SQL shape only.

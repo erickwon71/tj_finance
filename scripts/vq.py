@@ -436,11 +436,24 @@ def cmd_issues(a):
             print(f"    제외 사유: {r['released_note'][:300]}")
 
 
-def cmd_batch_new(a):
-    if a.issues is not None and not a.issues.strip():
+def _issue_ids(inline, file, flag: str):
+    """Ids from `--<flag> 1,2` or `--<flag>-file` (comma/whitespace separated, for lists too long
+    for a command line). None = neither given; an empty list is refused."""
+    if inline is not None and file is not None:
+        raise VqError(f"--{flag} 와 --{flag}-file 은 함께 쓸 수 없다")
+    if file is not None:
+        inline = Path(file).read_text(encoding="utf-8")
+    if inline is None:
+        return None
+    ids = [int(x) for x in inline.replace(",", " ").split()]
+    if not ids:
         # an empty list used to mean "every unassigned issue of the type" (memory: R207 batch)
-        raise VqError("--issues 가 비어 있다 — 그 유형 전부를 모으려면 --issues 를 빼고 실행한다")
-    ids = [int(x) for x in a.issues.split(",")] if a.issues else None
+        raise VqError(f"--{flag} 가 비어 있다 — 그 유형 전부를 모으려면 --{flag} 를 빼고 실행한다")
+    return ids
+
+
+def cmd_batch_new(a):
+    ids = _issue_ids(a.issues, getattr(a, "issues_file", None), "issues")
     print(_j(ops.batch_new(a.type, a.title, ids, a.rule, getattr(a, "scope", "report"))))
 
 
@@ -455,7 +468,7 @@ def cmd_batch_reload(a):
 
 
 def cmd_batch_mark_fixed(a):
-    exclude = [int(x) for x in a.exclude.split(",")] if a.exclude else []
+    exclude = _issue_ids(a.exclude, getattr(a, "exclude_file", None), "exclude") or []
     print(_j(ops.batch_mark_fixed(a.batch_id, exclude=exclude, exclude_note=a.note,
                                   verdict=a.verdict, release_only=a.release_only)))
 
@@ -701,6 +714,7 @@ def build_parser() -> argparse.ArgumentParser:
     x = sp.add_parser("batch"); bsp = x.add_subparsers(dest="sub", required=True)
     y = bsp.add_parser("new"); y.add_argument("--type", required=True); y.add_argument("--title", required=True)
     y.add_argument("--rule"); y.add_argument("--issues", help="쉼표구분 issue_id(생략=그 유형의 미배정 전부)")
+    y.add_argument("--issues-file", help="--issues 대신 issue_id 목록 파일(쉼표/공백 구분)")
     y.add_argument("--scope", default="report", choices=["report", "note", "biz"])
     y.set_defaults(fn=cmd_batch_new)
     y = bsp.add_parser("add-targets"); y.add_argument("batch_id", type=int)
@@ -715,6 +729,7 @@ def build_parser() -> argparse.ArgumentParser:
     y.add_argument("batch_id", type=int); y.set_defaults(fn=cmd_batch_status)
     y = bsp.add_parser("mark-fixed"); y.add_argument("batch_id", type=int)
     y.add_argument("--exclude", help="쉼표구분 issue_id — 고치지 않은(주차) 이슈. fixed 대신 open 으로 되돌린다")
+    y.add_argument("--exclude-file", help="--exclude 대신 issue_id 목록 파일(쉼표/공백 구분)")
     y.add_argument("--note", help="--exclude 이슈를 되돌리는 사유(evidence 에 남음)")
     y.add_argument("--verdict", choices=["no_fix", "defer"],
                    help="--exclude 필수: no_fix=지금 DB 가 정답(수정 판정표 F0~F8; verify 러너가 자동 withdraw, "

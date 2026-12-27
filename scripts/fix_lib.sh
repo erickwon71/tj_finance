@@ -236,9 +236,14 @@ first_free() {
 
 # ---- processes -----------------------------------------------------------------------------------------------
 
+# A real reload process: its argv starts with a python interpreter and then `scripts/vq.py batch reload`.
+# Anchored on purpose: a plain substring match also hit the fix session (`claude -p ...`), whose prompt lists
+# "scripts/vq.py batch reload:*" in its allow list, so the reload worker waited forever behind a fix session.
+RELOAD_PROC_PATTERN='^[^ ]*python[0-9.]* ([^ ]*/)?scripts/vq\.py batch reload( |$)'
+
 # reload_running -> 0 when a `vq.py batch reload` runs in ANY worktree (two reloads must never overlap).
 reload_running() {
-  pgrep -f 'vq\.py batch reload' >/dev/null 2>&1
+  pgrep -f "$RELOAD_PROC_PATTERN" >/dev/null 2>&1
 }
 
 # consecutive-failure counter kept in a file: fail_count FILE ok|fail -> prints the new count

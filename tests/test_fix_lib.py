@@ -260,8 +260,8 @@ def test_reload_worker_waits_while_another_reload_runs():
 
 
 def test_reload_running_sees_a_process(tmp_path):
-    # a harmless process whose command line matches the guard pattern
-    p = subprocess.Popen(["bash", "-c", "exec -a 'vq.py batch reload 9999' sleep 5"])
+    # a harmless process whose command line looks like the real reload: <python> scripts/vq.py batch reload <id>
+    p = subprocess.Popen(["bash", "-c", "exec -a '/x/.venv/bin/python scripts/vq.py batch reload 9999' sleep 5"])
     try:
         for _ in range(20):
             if sh("reload_running && echo yes || echo no", tmp_path) == "yes":
@@ -271,6 +271,25 @@ def test_reload_running_sees_a_process(tmp_path):
     finally:
         p.kill()
         p.wait()
+
+
+def test_reload_running_ignores_a_fix_session_that_only_mentions_the_command(tmp_path):
+    # The fix session's `claude -p` prompt lists "scripts/vq.py batch reload:*" in its allow list.
+    # That text is an argument, not a running reload, so the guard must not see it (it made the reload worker wait forever).
+    p = subprocess.Popen(["bash", "-c", "exec -a 'claude -p prompt Bash(/x/.venv/bin/python scripts/vq.py batch reload:*) more' sleep 5"])
+    try:
+        for _ in range(20):
+            subprocess.run(["sleep", "0.1"])
+        assert sh("reload_running && echo yes || echo no", tmp_path) == "no"
+    finally:
+        p.kill()
+        p.wait()
+
+
+def test_ops_status_uses_the_same_reload_pattern():
+    text = (ROOT / "scripts" / "ops_status.sh").read_text(encoding="utf-8")
+    assert "RELOAD_PROC_PATTERN" in text
+    assert "pgrep -fl 'vq\\.py batch reload'" not in text
 
 
 def test_runner_opens_the_scratch_folder_only():

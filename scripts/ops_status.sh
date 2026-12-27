@@ -24,8 +24,8 @@ if [ -s "$runs" ]; then tail -4 "$runs" | cut -c1-160; else echo "(기록 없음
 pgrep -f 'scripts/fix_runner\.sh' >/dev/null 2>&1 && echo "상태: 실행 중" || echo "상태: 정지(tmux fixit 에서 scripts/fix_runner.sh 시작 필요)"
 
 hr "재적재"
-if pgrep -fl 'vq\.py batch reload' >/dev/null 2>&1; then
-  pgrep -fl 'vq\.py batch reload' | sed 's/^/실행 중: /' | cut -c1-120
+if pgrep -fl "$RELOAD_PROC_PATTERN" >/dev/null 2>&1; then
+  pgrep -fl "$RELOAD_PROC_PATTERN" | sed 's/^/실행 중: /' | cut -c1-120
 else
   echo "실행 중인 batch reload 없음"
 fi

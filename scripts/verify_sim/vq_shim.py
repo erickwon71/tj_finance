@@ -238,7 +238,65 @@ def cmd_machine(a):
     print(f"이슈 {len(items)}건 → {a.out} {by}  (등록: vq.py issue add --rcept {a.rcept[0]} --json-file {a.out})")
 
 
+def main_note(argv=None):
+    """The commands of the table-scope prompt (verify_prompt_scope.md) on a golden_note.py snapshot."""
+    s = _load()
+    p = argparse.ArgumentParser()
+    sp = p.add_subparsers(dest="cmd", required=True)
+    cmds = {}
+    for name in ("show", "pass", "skip", "done"):
+        cmds[name] = x = sp.add_parser(name)
+        x.add_argument("--scope", required=True, choices=["note"])
+    cmds["show"].add_argument("slot", nargs="?")
+    cmds["done"].add_argument("--slot")
+    for name in ("pass", "skip"):
+        cmds[name].add_argument("--rcept", required=True)
+        cmds[name].add_argument("--note")
+    isp = sp.add_parser("issue").add_subparsers(dest="sub", required=True)
+    y = isp.add_parser("add")
+    y.add_argument("--scope", required=True, choices=["note"])
+    y.add_argument("--rcept", required=True)
+    y.add_argument("--items", required=True)
+    a = p.parse_args(argv)
+    if a.cmd == "show":
+        print(s["show"])
+        return
+    if a.cmd == "done":
+        _log({"act": "done"})
+        print(real._j({"scope": "note", "slot": SLOT, "status": "simulated"}))
+        return
+    if a.rcept != s["rcept"]:
+        deny(f"{a.rcept} 는 note 검증 대상 필링이 아니다")
+    if a.cmd == "pass":
+        if any(x["act"] == "issue" for x in _actions()):
+            deny(f"{a.rcept} 에 미해결 이슈 — pass 할 수 없다")
+        _log({"act": "pass", "rcept": a.rcept, "note": a.note})
+        print(real._j({"scope": "note", "rcept_no": a.rcept, "status": "passed"}))
+    elif a.cmd == "skip":
+        if not a.note:
+            deny("skip 에는 --note(사유)가 필수")
+        _log({"act": "skip", "rcept": a.rcept, "note": a.note})
+        print(real._j({"scope": "note", "rcept_no": a.rcept, "status": "skipped"}))
+    else:
+        try:
+            items = json.loads(a.items)
+        except json.JSONDecodeError as e:
+            deny(f"--items 가 JSON 이 아니다: {e}")
+        items = items if isinstance(items, list) else [items]
+        for it in items:
+            miss = [k for k in ("table_ref", "account_label", "error_type", "evidence", "basis") if not it.get(k)]
+            if miss:
+                deny(f"이슈 항목에 필수 칸 없음: {miss} — {it}")
+        ids = []
+        for it in items:
+            ids.append(900000 + sum(1 for x in _actions() if x["act"] == "issue") + 1)
+            _log({"act": "issue", "rcept": a.rcept, "item": it, "id": ids[-1]})
+        print(f"이슈 등록 {len(ids)}건: {ids}")
+
+
 def main():
+    if _load().get("scope") == "note":
+        return main_note()
     p = argparse.ArgumentParser()
     sp = p.add_subparsers(dest="cmd", required=True)
     x = sp.add_parser("show"); x.add_argument("slot", nargs="?")

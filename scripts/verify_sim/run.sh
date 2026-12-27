@@ -1,7 +1,7 @@
 #!/bin/bash
 # Read-only verifier A/B run: the production prompt and tool permissions, against a frozen slot
 # snapshot, with scripts/vq.py replaced by vq_shim.py (writes go to actions.jsonl, not the DB).
-# Usage: SNAPDIR=<snap dir> [EFFORT=medium] [GROUP=4] [TASK=finding|full|recheck] run.sh <round> <model> <rep> [start] [end]
+# Usage: SNAPDIR=<snap dir> [EFFORT=medium] [GROUP=4] [TASK=finding|full|recheck|note] run.sh <round> <model> <rep> [start] [end]
 #   EFFORT  adds --effort; GROUP puts up to N consecutive slots of one company in one session; TASK takes only the
 #   manifest entries of that task (golden.py snapshots).
 # Layout under $SIM_HOME (default logs/verify_sim): work_<round>/ (frozen docs + shim), runs/<round>/<arm>/<i>/
@@ -27,7 +27,13 @@ while read -r idx slots <&3; do
   [ -s "${outs[$((n - 1))]}/claude.json" ] && continue
   for d in "${outs[@]}"; do rm -rf "$d"; mkdir -p "$d"; echo "$n" > "$d/share"; done
   prompt="$(cat "$W/docs/verification/verify_prompt.md")"
-  if [ "$n" -gt 1 ]; then
+  if [ "$TASK" = note ]; then          # golden_note.py snapshots: the table-scope prompt, one filing per slot
+    prompt="$(cat "$W/docs/verification/verify_prompt_scope.md")
+
+  ---
+  이번 실행의 scope: note
+  이번 실행의 슬롯: $slots   (run_id=sim)"
+  elif [ "$n" -gt 1 ]; then
     prompt="$prompt
 
 $(cat "$W/docs/verification/verify_prompt_group.md")

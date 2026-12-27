@@ -1,0 +1,344 @@
+[
+ {
+  "task": "note",
+  "answer": "ok",
+  "error": null,
+  "slot": "00150439:2016:Q1",
+  "rcept_no": "20160516001750"
+ },
+ {
+  "task": "note",
+  "answer": "ok",
+  "error": null,
+  "slot": "00159795:2020:H1",
+  "rcept_no": "20200814002440"
+ },
+ {
+  "task": "note",
+  "answer": "ok",
+  "error": null,
+  "slot": "00303217:2024:H1",
+  "rcept_no": "20240814001571"
+ },
+ {
+  "task": "note",
+  "answer": "ok",
+  "error": null,
+  "slot": "00150536:2015:H1",
+  "rcept_no": "20150817000764"
+ },
+ {
+  "task": "note",
+  "answer": "ok",
+  "error": null,
+  "slot": "00842585:2018:H1",
+  "rcept_no": "20180814001457"
+ },
+ {
+  "task": "note",
+  "answer": "ok",
+  "error": null,
+  "slot": "00238153:2017:H1",
+  "rcept_no": "20170811000302"
+ },
+ {
+  "task": "note",
+  "answer": "error",
+  "error": {
+   "type": "prior_row",
+   "basis": "separate",
+   "table_seq": 26,
+   "label": "당기손익-공정가치 측정 금융자산(유동)",
+   "cells": [
+    {
+     "basis": "separate",
+     "table_seq": 26,
+     "row_order": 12,
+     "col_index": 1,
+     "label_raw": "당기손익-공정가치 측정 금융자산(유동)",
+     "col_label": "당기손익-공정가치 금융자산",
+     "value_won": 1002918000,
+     "adecimal": -3,
+     "value_raw": null,
+     "header_hint": null
+    }
+   ]
+  },
+  "slot": "00408266:2022:H1",
+  "rcept_no": "20220816001519"
+ },
+ {
+  "task": "note",
+  "answer": "ok",
+  "error": null,
+  "slot": "00759513:2021:FY",
+  "rcept_no": "20220316001343"
+ },
+ {
+  "task": "note",
+  "answer": "ok",
+  "error": null,
+  "slot": "01358463:2019:Q3",
+  "rcept_no": "20191101000415"
+ },
+ {
+  "task": "note",
+  "answer": "error",
+  "error": {
+   "type": "value_mismatch",
+   "basis": "consolidated",
+   "table_seq": 27,
+   "label": "금융상품처분이익(손실)",
+   "row_order": 2,
+   "col_index": 1,
+   "db_value": 3022203000,
+   "source_value": 3202203000
+  },
+  "slot": "00110750:2025:FY",
+  "rcept_no": "20260320000002"
+ },
+ {
+  "task": "note",
+  "answer": "error",
+  "error": {
+   "type": "value_mismatch",
+   "basis": "separate",
+   "table_seq": 52,
+   "label": "(주)에스아이건설",
+   "row_order": 3,
+   "col_index": 0,
+   "db_value": 12446334,
+   "source_value": 14246334
+  },
+  "slot": "00127909:2017:Q3",
+  "rcept_no": "20171114000529"
+ },
+ {
+  "task": "note",
+  "answer": "error",
+  "error": {
+   "type": "prior_row",
+   "basis": "consolidated",
+   "table_seq": 6,
+   "label": "당기손익-공정가치 측정 금융부채(파생상품)",
+   "cells": [
+    {
+     "basis": "consolidated",
+     "table_seq": 6,
+     "row_order": 6,
+     "col_index": 1,
+     "label_raw": "당기손익-공정가치 측정 금융부채(파생상품)",
+     "col_label": "(단위: 천원)>수준2><당분기말>",
+     "value_won": 132730000,
+     "adecimal": -3,
+     "value_raw": null,
+     "header_hint": null
+    },
+    {
+     "basis": "consolidated",
+     "table_seq": 6,
+     "row_order": 6,
+     "col_index": 3,
+     "label_raw": "당기손익-공정가치 측정 금융부채(파생상품)",
+     "col_label": "(단위: 천원)>합계><당분기말>",
+     "value_won": 132730000,
+     "adecimal": -3,
+     "value_raw": null,
+     "header_hint": null
+    }
+   ]
+  },
+  "slot": "00195229:2023:Q1",
+  "rcept_no": "20230512000792"
+ },
+ {
+  "task": "note",
+  "answer": "error",
+  "error": {
+   "type": "extra_table",
+   "basis": "consolidated",
+   "table_seq": 25,
+   "label": "",
+   "from_rcept": "20260318001469",
+   "from_table_seq": 803,
+   "from_header": null
+  },
+  "slot": "00265324:2016:Q1",
+  "rcept_no": "20160516003192"
+ },
+ {
+  "task": "note",
+  "answer": "error",
+  "error": {
+   "type": "extra_table",
+   "basis": "consolidated",
+   "table_seq": 275,
+   "label": "",
+   "from_rcept": "20201116001357",
+   "from_table_seq": 82,
+   "from_header": null
+  },
+  "slot": "00356370:2024:H1",
+  "rcept_no": "20240814002778"
+ },
+ {
+  "task": "note",
+  "answer": "ok",
+  "error": null,
+  "slot": "00141413:2026:H1",
+  "rcept_no": "20260814000046"
+ },
+ {
+  "task": "note",
+  "answer": "error",
+  "error": {
+   "type": "extra_table",
+   "basis": "separate",
+   "table_seq": 45,
+   "label": "",
+   "from_rcept": "20161114000505",
+   "from_table_seq": 36,
+   "from_header": null
+  },
+  "slot": "01063990:2020:Q3",
+  "rcept_no": "20201113000375"
+ },
+ {
+  "task": "note",
+  "answer": "error",
+  "error": {
+   "type": "missing_row",
+   "basis": "separate",
+   "table_seq": 43,
+   "label": "계",
+   "row_order": 10
+  },
+  "slot": "00140131:2015:H1",
+  "rcept_no": "20150828000285"
+ },
+ {
+  "task": "note",
+  "answer": "ok",
+  "error": null,
+  "slot": "01186404:2025:H1",
+  "rcept_no": "20250814002700"
+ },
+ {
+  "task": "note",
+  "answer": "ok",
+  "error": null,
+  "slot": "01213586:2023:FY",
+  "rcept_no": "20240311000712"
+ },
+ {
+  "task": "note",
+  "answer": "error",
+  "error": {
+   "type": "missing_row",
+   "basis": "separate",
+   "table_seq": 5,
+   "label": "합  계",
+   "row_order": 8
+  },
+  "slot": "00149239:2019:Q3",
+  "rcept_no": "20191114001756"
+ },
+ {
+  "task": "note",
+  "answer": "error",
+  "error": {
+   "type": "prior_row",
+   "basis": "separate",
+   "table_seq": 21,
+   "label": "대체",
+   "cells": [
+    {
+     "basis": "separate",
+     "table_seq": 21,
+     "row_order": 30,
+     "col_index": 0,
+     "label_raw": "대체",
+     "col_label": "(단위 : 천원)>특허권>취득원가 :",
+     "value_won": 11706000,
+     "adecimal": -3,
+     "value_raw": null,
+     "header_hint": null
+    },
+    {
+     "basis": "separate",
+     "table_seq": 21,
+     "row_order": 30,
+     "col_index": 1,
+     "label_raw": "대체",
+     "col_label": "(단위 : 천원)>상표권>취득원가 :",
+     "value_won": 34605000,
+     "adecimal": -3,
+     "value_raw": null,
+     "header_hint": null
+    },
+    {
+     "basis": "separate",
+     "table_seq": 21,
+     "row_order": 30,
+     "col_index": 3,
+     "label_raw": "대체",
+     "col_label": "(단위 : 천원)>건설중인자산>취득원가 :",
+     "value_won": -63864000,
+     "adecimal": -3,
+     "value_raw": null,
+     "header_hint": null
+    },
+    {
+     "basis": "separate",
+     "table_seq": 21,
+     "row_order": 30,
+     "col_index": 5,
+     "label_raw": "대체",
+     "col_label": "(단위 : 천원)>합 계>취득원가 :",
+     "value_won": -17553000,
+     "adecimal": -3,
+     "value_raw": null,
+     "header_hint": null
+    }
+   ]
+  },
+  "slot": "01344202:2021:Q1",
+  "rcept_no": "20210517001737"
+ },
+ {
+  "task": "note",
+  "answer": "error",
+  "error": {
+   "type": "value_mismatch",
+   "basis": "separate",
+   "table_seq": 118,
+   "label": "복리후생비",
+   "row_order": 4,
+   "col_index": 0,
+   "db_value": 54071000,
+   "source_value": 50471000
+  },
+  "slot": "00373021:2021:H1",
+  "rcept_no": "20210817001466"
+ },
+ {
+  "task": "note",
+  "answer": "error",
+  "error": {
+   "type": "missing_row",
+   "basis": "consolidated",
+   "table_seq": 54,
+   "label": "사외적립자산",
+   "row_order": 2
+  },
+  "slot": "00158219:2023:H1",
+  "rcept_no": "20230814002090"
+ },
+ {
+  "task": "note",
+  "answer": "ok",
+  "error": null,
+  "slot": "00228350:2022:FY",
+  "rcept_no": "20230321000992"
+ }
+]

@@ -146,6 +146,74 @@ SNAPDIR=logs/verify_sim/snap_golden TASK=recheck EFFORT=medium bash scripts/veri
 수정 작업 4종(`batch_close`·`new_triage`·`rule_design`·`ops_script`)은 **`current` 로 둔다.** verify_sim 은 검증 세션만 흉내 낸다. 수정 세션은 코드·커밋·배치 상태를 바꾸므로 같은 출발점에서 두 번 돌릴 수 없고, 정답이 하나로 정해져 있지도 않다.
 비교 방법이 생기기 전에는 `candidate` 로 바꾸지 않는다.
 
+## 주석 전체대조 비교 (지시서 0011, 2026-12-27)
+
+`full` 은 본문(report) 전체대조만 뜻한다. 주석은 `full_note`, 사업의 내용은 `full_biz` 로 따로 켠다(`full_biz` 는 비교가 없어 `current` 뿐이다).
+세 작업 모두 지금은 `current` 다. **검증 자동 전환은 이 비교를 기다리지 않는다**: 결정 전이면 현재 설정으로 시작한다.
+
+### 표본
+
+`scripts/verify_sim/golden_note_2026-12-27.json` — 24건(정상 12, 오류 12), 회사당 1건, 2015~2026년. 뽑은 코드는 `golden_note.py pick`(DB 읽기만).
+
+- 정상: `passed` 이고 현행 기계 대조(`mn72`)도 clean 이며 note 이슈 이력이 없는 필링.
+- 오류: 전기 행 혼입·행 누락·다른 필링 표 혼입·값 불일치(두 자리 바뀜) 각 3건. **스냅샷에만 심었고 DB 는 그대로다.** 검증자에게 보여 주는 표 8개 안에 있고, 현행 기계 대조가 원문과의 차이로 잡는 것만 골랐다.
+- 1~3번은 정상 3건이다(1단계용).
+
+### 한계
+
+- 검증 프롬프트(`verify_prompt_scope.md`)에는 "주석은 당기만 싣는다" 는 말이 없다. 전기 행 혼입은 두 설정 모두 놓칠 수 있다.
+- 637슬롯에는 원문 XML 이 없는 필링(`no_source`)이 섞여 있고 표본에는 없다. 예상 절감액은 어림값이다.
+- 오류 유형별 3건이라 작은 품질 차이는 잡지 못한다.
+
+### 실행 (사람이 터미널에서, main 저장소가 이 커밋 이후일 때)
+
+검증 러너가 돌고 있으면 먼저 멈춘다(Chrome 을 함께 쓴다). 하나씩 차례로 실행한다.
+
+```bash
+cd /Users/taejin/Project/tj_finance
+```
+
+```bash
+.venv/bin/python scripts/verify_sim/golden_note.py build scripts/verify_sim/golden_note_2026-12-27.json logs/verify_sim/snap_note
+```
+
+`no longer machine clean` 으로 멈추면 그 필링이 그 뒤에 바뀐 것이다. 표본을 다시 뽑는다.
+
+```bash
+bash scripts/verify_sim/mkwork.sh n1
+```
+
+1단계 — 정상 3슬롯의 비용과 출력 토큰만 비교한다(품질은 판정하지 않는다).
+
+```bash
+SNAPDIR=logs/verify_sim/snap_note TASK=note bash scripts/verify_sim/run.sh n1 sonnet 1 0 3
+```
+
+```bash
+SNAPDIR=logs/verify_sim/snap_note TASK=note EFFORT=medium bash scripts/verify_sim/run.sh n1 sonnet 1 0 3
+```
+
+```bash
+.venv/bin/python scripts/verify_sim/score.py n1 scripts/verify_sim/golden_note_2026-12-27.json note sonnet_1 sonnet-medium_1 --stage1
+```
+
+"1단계 종료" 면 여기서 끝이고 현재 설정을 유지한다. "1단계 통과" 일 때만 2단계를 돌린다(이미 돌린 3건은 건너뛴다).
+
+```bash
+SNAPDIR=logs/verify_sim/snap_note TASK=note bash scripts/verify_sim/run.sh n1 sonnet 1
+```
+
+```bash
+SNAPDIR=logs/verify_sim/snap_note TASK=note EFFORT=medium bash scripts/verify_sim/run.sh n1 sonnet 1
+```
+
+```bash
+.venv/bin/python scripts/verify_sim/score.py n1 scripts/verify_sim/golden_note_2026-12-27.json note sonnet_1 sonnet-medium_1
+```
+
+채점 결과에 슬롯당 비용, 절감률, 637슬롯 기준 예상 절감액이 나온다. 오류를 하나라도 더 놓치거나 절감률이 10% 미만이면 현재 설정을 유지한다.
+"바꿔도 된다" 일 때만 `scripts/runner_models.json` 의 `full_note.active` 를 `candidate` 로 바꾸고 `tests/test_model_policy.py` 의 현재 동작 테스트를 함께 고친다.
+
 ## 남은 일
 
 위 명령을 사람이 실행하고, 통과한 작업만 켠다. 모델별 effort 지원과 기본값은 그 실행 전까지 **미확인**이다.

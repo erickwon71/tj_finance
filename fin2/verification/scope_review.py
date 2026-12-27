@@ -283,6 +283,11 @@ def render_note_table(rcept: str, t: dict) -> str:
             SELECT row_order, col_index, label_raw, col_label, value_raw, value_won, header_hint
             FROM note_lines WHERE rcept_no = :r AND table_seq = :t AND basis IS NOT DISTINCT FROM :b AND source_doc IS NULL
             ORDER BY row_order, col_index"""), {"r": rcept, "t": t["table_seq"], "b": t["basis"]}).fetchall()
+    return format_note_table(t, rows)
+
+
+def format_note_table(t: dict, rows: list) -> str:
+    """`rows` = (row_order, col_index, label_raw, col_label, value_raw, value_won, header_hint), in that order."""
     out = [f"  ▸ 주석 표 table_seq={t['table_seq']} basis={t['basis']}  DB행 {len(rows)}"
            + (f"  머리글힌트: {_cut(t['header'], 80)}" if t.get("header") else "")]
     by_row: dict = {}
@@ -297,8 +302,10 @@ def render_note_table(rcept: str, t: dict) -> str:
     return "\n".join(out)
 
 
-def render(scope: str, slot: Slot) -> str:
-    d = slot_detail(scope, slot)
+def render(scope: str, slot: Slot, *, detail: dict | None = None, note_data: dict | None = None) -> str:
+    """The `show` text of a slot. `detail` / `note_data` ({rcept: (number of tables, [(table, rows)])}) replace
+    what is read from the DB - the known-answer snapshots of scripts/verify_sim use that."""
+    d = detail or slot_detail(scope, slot)
     info = d["slot"]
     lines = [f"[{scope}] 슬롯 {slot}  {info['corp_name']}({info['market']}) 상태={info['status']} "
              f"점유={info.get('claimed_by')}"]
@@ -323,11 +330,16 @@ def render(scope: str, slot: Slot) -> str:
             for t in show:
                 lines.append(render_biz_table(t))
         else:
-            tables = note_tables(f["rcept_no"])
-            show = sample(tables, AUDIT_NOTE_TABLES, f["rcept_no"])
-            lines.append(f"      값 있는 주석 표 {len(tables)}개 중 {len(show)}개 표시(무작위 고정 표본)")
-            for t in show:
-                lines.append(render_note_table(f["rcept_no"], t))
+            if note_data is not None:
+                total, given = note_data[f["rcept_no"]]
+                texts = [format_note_table(t, rows) for t, rows in given]
+            else:
+                tables = note_tables(f["rcept_no"])
+                total = len(tables)
+                texts = [render_note_table(f["rcept_no"], t)
+                         for t in sample(tables, AUDIT_NOTE_TABLES, f["rcept_no"])]
+            lines.append(f"      값 있는 주석 표 {total}개 중 {len(texts)}개 표시(무작위 고정 표본)")
+            lines += texts
     if d["open_issues"]:
         lines.append(f"  미해결 이슈 {len(d['open_issues'])}건:")
         for i in d["open_issues"]:

@@ -17,7 +17,8 @@ from fin2.verification import model_policy as mp
 def cfg_with_candidates() -> dict:
     cfg = copy.deepcopy(mp.load_config())
     for t in cfg["tasks"].values():
-        t["active"] = "candidate"
+        if "candidate" in t:
+            t["active"] = "candidate"
     return cfg
 
 
@@ -25,7 +26,8 @@ def test_shipped_config_keeps_the_present_behaviour():
     # nothing is switched on before the 40-sample comparison: same models as before, no --effort flag
     got = {name: mp.pick(name, []) for name in mp.load_config()["tasks"]}
     assert {n: p["model"] for n, p in got.items()} == {
-        "finding": "haiku", "recheck": "sonnet", "full": "sonnet", "batch_close": "sonnet", "new_triage": "sonnet",
+        "finding": "haiku", "recheck": "sonnet", "full": "sonnet", "full_note": "sonnet", "full_biz": "sonnet",
+        "batch_close": "sonnet", "new_triage": "sonnet",
         "rule_design": "opus", "ops_script": "sonnet"}
     assert all(p["effort"] is None and not p["escalated"] and not p["hold"] for p in got.values())
 
@@ -100,6 +102,8 @@ def test_task_names():
     assert mp.fix_task("order", origin="auto", order_model="opus") == "rule_design"
     assert [mp.verify_task(r) for r in ("findings", "recheck", "zero_rows", "full:audit")] == [
         "finding", "recheck", "full", "full"]
+    # the table scopes have their own switch, so report and note can be turned on separately
+    assert [mp.verify_task("full:audit", s) for s in ("note", "biz")] == ["full_note", "full_biz"]
 
 
 def test_evidence_signature_changes_with_reload_and_issue_state():

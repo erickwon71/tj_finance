@@ -127,9 +127,10 @@ def fix_task(kind: str, *, origin: str = "", order_model: str = "") -> str | Non
     return "rule_design" if order_model == "opus" or origin == "auto" else "ops_script"
 
 
-def verify_task(reason: str) -> str:
-    """Task name from the reason of runner.model_for()."""
-    return {"findings": "finding", "recheck": "recheck"}.get(reason, "full")
+def verify_task(reason: str, scope: str = "report") -> str:
+    """Task name from the scope and the reason of runner.model_for()."""
+    task = {"findings": "finding", "recheck": "recheck"}.get(reason, "full")
+    return f"full_{scope}" if task == "full" and scope != "report" else task
 
 
 def evidence_signature(detail: dict) -> str:

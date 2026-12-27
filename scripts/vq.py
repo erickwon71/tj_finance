@@ -559,7 +559,7 @@ def cmd_runner(a):
         else:
             from fin2.verification import scope_review
             detail = scope_review.slot_detail(scope, slot)
-        task = mp.verify_task(why)
+        task = mp.verify_task(why, scope)
         sig = mp.evidence_signature(detail)
         past = mp.history(f"verify:{scope}:{a.slot}", sig)
         forced = a.finding_model if task == "finding" else a.full_model   # VQ_*_MODEL of the runner

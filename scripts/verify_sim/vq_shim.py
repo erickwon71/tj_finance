@@ -23,23 +23,33 @@ import vq as real  # noqa: E402
 from fin2.verification import ops  # noqa: E402
 
 SNAP = Path(os.environ["SIM_SNAP"])
-OUT = Path(os.environ["SIM_OUT"])
-SLOT = os.environ["SIM_SLOT"]
+# a grouped run holds several slots: comma lists of the same length, each slot logs to its own folder
+OUTS = dict(zip(os.environ["SIM_SLOT"].split(","), map(Path, os.environ["SIM_OUT"].split(","))))
+SLOT = next(iter(OUTS))         # the slot this command is about, set by _use()
 
 
-def _load():
-    return json.loads((SNAP / SLOT.replace(":", "_") / "detail.json").read_text())
+def _load(slot=None):
+    return json.loads((SNAP / (slot or SLOT).replace(":", "_") / "detail.json").read_text())
 
 
 def _log(rec: dict) -> None:
-    OUT.mkdir(parents=True, exist_ok=True)
-    with open(OUT / "actions.jsonl", "a", encoding="utf-8") as fh:
+    OUTS[SLOT].mkdir(parents=True, exist_ok=True)
+    with open(OUTS[SLOT] / "actions.jsonl", "a", encoding="utf-8") as fh:
         fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
 
-def _actions() -> list[dict]:
-    p = OUT / "actions.jsonl"
+def _actions(slot=None) -> list[dict]:
+    p = OUTS[slot or SLOT] / "actions.jsonl"
     return [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
+
+
+def _use(slot=None) -> None:
+    """Point the command at `slot`; without one at the first slot still held, like ops.own_slot()."""
+    global SLOT
+    held = [s for s in OUTS if not any(x["act"] == "done" for x in _actions(s))]
+    if slot and slot not in OUTS:
+        deny(f"{slot} 는 이 세션이 점유한 슬롯이 아니다 — `vq.py next` 로 점유 후 진행.")
+    SLOT = slot or (held[0] if held else SLOT)
 
 
 def deny(msg):
@@ -47,20 +57,17 @@ def deny(msg):
     sys.exit(2)
 
 
-def _slot_ok(s):
-    if s and s != SLOT:
-        deny(f"{s} 는 이 세션이 점유한 슬롯이 아니다 — `vq.py next` 로 점유 후 진행.")
-
-
 def _filing(rcept):
-    for f in _load()["detail"]["filings"]:
-        if f["rcept_no"] == rcept:
-            return f
+    for s in OUTS:
+        for f in _load(s)["detail"]["filings"]:
+            if f["rcept_no"] == rcept:
+                _use(s)
+                return f
     deny(f"{rcept} 는 이 슬롯의 검증 대상 필링이 아니다")
 
 
 def cmd_show(a):
-    _slot_ok(a.slot)
+    _use(a.slot)
     s = _load()
     if a.json:
         print(real._j({**s["detail"], "csvs": s["csvs"]}))
@@ -69,7 +76,7 @@ def cmd_show(a):
 
 
 def cmd_recheck(a):
-    _slot_ok(a.slot)
+    _use(a.slot)
     rows = json.loads((SNAP / SLOT.replace(":", "_") / "recheck.json").read_text())
     if not rows:
         print("재확인 대기(fixed) 이슈 없음")
@@ -182,13 +189,16 @@ def cmd_skip(a):
 
 def cmd_transition(name):
     def fn(a):
+        owner = [s for s in OUTS if any(i["issue_id"] == a.issue_id for i in _load(s)["detail"]["open_issues"])]
+        if owner:
+            _use(owner[0])
         _log({"act": name, "issue_id": a.issue_id, "evidence": a.evidence})
         print(real._j({"issue_id": a.issue_id, "status": "closed" if name != "reopen" else "reopened"}))
     return fn
 
 
 def cmd_done(a):
-    _slot_ok(a.slot)
+    _use(a.slot)
     _log({"act": "done"})
     print(real._j({"slot": SLOT, "status": "simulated"}))
 

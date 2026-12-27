@@ -536,6 +536,18 @@ def cmd_runner(a):
             mp.record(runner="verify", task=a.task, key=f"verify:{_scope(a)}:{a.slot}", outcome=res["outcome"],
                       model=a.model, effort=a.effort, log=Path(a.log), escalated=a.escalated, evidence=a.evidence)
         print(json.dumps(res, ensure_ascii=False))
+    elif a.action == "group":
+        # claims more slots of the same company for this session (finding slots only)
+        print(json.dumps(runner.group_members(Slot.parse(a.slot), a.size)))
+    elif a.action == "finish-group":
+        # --member <run_id>=<slot>=<evidence>, in the order of the prompt
+        from fin2.verification import model_policy as mp
+        members = [m.split("=") for m in a.member]
+        results = runner.finish_group([int(m[0]) for m in members], Path(a.log), a.exit_code)
+        for (_, slot, evidence), res in zip(members, results):
+            mp.record(runner="verify", task=a.task, key=f"verify:report:{slot}", outcome=res["outcome"], model=a.model,
+                      effort=a.effort, log=Path(a.log), evidence=evidence, share=len(members))
+        print(json.dumps(results, ensure_ascii=False))
     elif a.action == "budget":
         print(json.dumps(runner.budget_state(), ensure_ascii=False))
     elif a.action == "model":
@@ -816,7 +828,10 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--mismatch", action="store_true", help="restamp: 옛 도구버전의 mismatch(passed 필링)를 재대조해 clean 이면 기록 교체")
     x.set_defaults(fn=cmd_machine)
     x = sp.add_parser("runner"); x.add_argument("action", choices=["start", "finish", "budget", "model",
-                                                           "full-gate", "defer", "fix-model", "record"])
+                                                           "full-gate", "defer", "fix-model", "record",
+                                                           "group", "finish-group"])
+    x.add_argument("--size", type=int, default=1, help="group: 한 세션이 맡을 슬롯 수(먼저 점유한 슬롯 포함)")
+    x.add_argument("--member", action="append", default=[], help="finish-group: <run_id>=<슬롯>=<evidence>")
     x.add_argument("--finding-model"); x.add_argument("--full-model")
     x.add_argument("--slot"); x.add_argument("--model"); x.add_argument("--run-id", type=int)
     x.add_argument("--log"); x.add_argument("--exit-code", type=int)

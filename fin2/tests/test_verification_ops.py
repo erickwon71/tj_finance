@@ -1048,3 +1048,36 @@ def test_inactive_corp_is_never_reloaded(engines, as_role, monkeypatch):
                           {"b": bid}) == [("failed",)]
     finally:
         _admin_sql(engines, "UPDATE corporations SET is_active = true WHERE corp_code = :c", {"c": CORP})
+
+
+def test_grouped_session_finishes_every_slot_on_its_own(engines, as_role, tmp_path, monkeypatch):
+    """One session, several slots of a company: each slot keeps its own result and a share of the cost, and a
+    broken session costs one failure, not one per slot."""
+    monkeypatch.setenv("TJ_RUNNER_COSTS", str(tmp_path / "runs.jsonl"))
+    _admin_sql(engines, "INSERT INTO verification.kv (key, value) VALUES ('machine.gate', 'off') "
+               "ON CONFLICT (key) DO UPDATE SET value = 'off'")
+    for i, fp in enumerate(("Q1", "H1", "Q3")):
+        _admin_sql(engines, "INSERT INTO filings (rcept_no, corp_code, report_type, fiscal_year, fiscal_period, "
+                   "is_amendment, filed_at, report_nm) VALUES (:r, :c, 'quarter', 2023, :p, false, '2023-06-01', 'x')",
+                   {"r": f"2998010100001{i}", "c": CORP, "p": fp})
+    as_role("admin")
+    ops.init_era("2015+")
+    _admin_sql(engines, "UPDATE verification.progress SET status = 'blocked' WHERE corp_code = :c AND "
+               "fiscal_year <> 2023", {"c": CORP})
+    as_role("verify")
+    monkeypatch.setattr(ops, "sync_if_stale", lambda hours=6: None)
+    lead = ops.claim(Slot(CORP, 2023, "Q3"))
+    more = runner.group_members(lead, 4)
+    assert [m["slot"] for m in more] == [f"{CORP}:2023:H1", f"{CORP}:2023:Q1"]
+    slots = [lead] + [Slot.parse(m["slot"]) for m in more]
+    ids = [runner.start(s, "haiku") for s in slots]
+    ops.done(slots[0])                      # handed back before the session timed out in the second slot
+    log = _fake_log(tmp_path, "g.json", {"type": "result", "num_turns": 9, "total_cost_usd": 0.09, "result": "",
+                                         "usage": {"input_tokens": 30, "output_tokens": 9}})
+    res = runner.finish_group(ids, log, 124)
+    assert [r["outcome"] for r in res] == ["deferred", "timeout", "not_reached"]
+    assert not any(r["stop"] for r in res)
+    rows = _admin_sql(engines, "SELECT p.retry_count, p.status, r.cost_usd::float, r.exit_code FROM "
+                      "verification.runner_runs r JOIN verification.progress p USING (corp_code, fiscal_year, "
+                      "fiscal_period) WHERE r.run_id = ANY(:i) ORDER BY r.run_id", {"i": ids})
+    assert rows == [(0, "pending", 0.03, 124), (1, "pending", 0.03, 124), (0, "pending", 0.03, None)]

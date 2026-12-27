@@ -5,25 +5,16 @@ Outcome of a run = per filing (pass|issues|skip|none) + set of registered issues
 (rcept, basis, statement, normalized account label, normalized column label, error_type)."""
 import json
 import os
-import re
 import sys
 from collections import Counter
 from pathlib import Path
+
+from score import norm, share
 
 S = Path(os.environ.get("SIM_HOME", "/Users/taejin/Project/tj_finance/logs/verify_sim"))
 rnd = sys.argv[1]
 manifest = json.loads((Path(os.environ.get("SNAPDIR", S / "snap")) / "manifest.json").read_text())
 runs = sys.argv[2:] or sorted(p.name for p in (S / "runs" / rnd).iterdir() if p.is_dir())
-
-
-def norm(s):
-    s = str(s or "")
-    s = re.sub(r"\s+", "", s)
-    s = s.replace(">", "")
-    s = re.sub(r"\[(abstract|lineitems|member)\]", "", s, flags=re.I)
-    s = re.sub(r"\(주석?\d+[^)]*\)|주\d+", "", s)
-    s = re.sub(r"^([ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+\.|\d+\.|\(\d+\)|[가-하]\.)", "", s)
-    return s
 
 
 def outcome(run, i):
@@ -57,7 +48,7 @@ def outcome(run, i):
             issues.add(("transition", a["act"], a["issue_id"]))
     done = any(a["act"] == "done" for a in acts)
     return {"fil": fil, "issues": issues, "done": done, "turns": meta.get("num_turns"),
-            "cost": meta.get("total_cost_usd") or 0, "sub": meta.get("subtype")}
+            "cost": (meta.get("total_cost_usd") or 0) / share(d), "sub": meta.get("subtype")}
 
 
 agree_slots, total, cost = 0, 0, Counter()

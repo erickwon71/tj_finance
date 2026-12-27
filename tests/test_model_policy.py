@@ -55,6 +55,34 @@ def test_order_model_wins_and_drops_a_foreign_effort():
     assert mp.pick("ops_script", [], model="sonnet", cfg=cfg)["effort"] == "high"
 
 
+def test_grouping_needs_the_active_candidate_and_a_clean_history():
+    assert mp.pick("finding", [])["group"] == 1                  # shipped config: one slot per session
+    cfg = cfg_with_candidates()
+    assert mp.pick("finding", [], cfg=cfg)["group"] == 4
+    assert mp.pick("finding", [{"outcome": "timeout"}], cfg=cfg)["group"] == 1
+    assert mp.pick("finding", [{"outcome": "not_reached"}], cfg=cfg)["group"] == 4      # never started: no failure
+    assert mp.pick("full", [], cfg=cfg)["group"] == 1
+
+
+@pytest.mark.parametrize("task,group", [("full", 2), ("finding", 5), ("finding", 0)])
+def test_config_refuses_other_groups(tmp_path, task, group):
+    cfg = mp.load_config()
+    cfg["tasks"][task]["candidate"]["group"] = group
+    f = tmp_path / "c.json"
+    f.write_text(json.dumps(cfg), encoding="utf-8")
+    with pytest.raises(ValueError):
+        mp.load_config(f)
+
+
+def test_grouped_run_records_its_share(tmp_path, monkeypatch):
+    monkeypatch.setenv("TJ_RUNNER_COSTS", str(tmp_path / "runs.jsonl"))
+    log = tmp_path / "run.json"
+    log.write_text(json.dumps({"total_cost_usd": 0.08, "duration_ms": 80_000, "usage": {"output_tokens": 40}}))
+    rec = mp.record(runner="verify", task="finding", key="k", outcome="passed", model="haiku", effort=None, log=log,
+                    share=4)
+    assert (rec["cost_usd"], rec["seconds"], rec["output_tokens"], rec["group"]) == (0.02, 20, 10, 4)
+
+
 def test_config_refuses_effort_on_haiku(tmp_path):
     cfg = mp.load_config()
     cfg["tasks"]["finding"]["candidate"] = {"model": "haiku", "effort": "low"}

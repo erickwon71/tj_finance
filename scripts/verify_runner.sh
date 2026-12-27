@@ -24,6 +24,7 @@ PROMPT_FILE="$ROOT/docs/verification/verify_prompt.md"
 # always claimed first (user decision 2026-10-27: report_lines before note/biz); the scopes are tried
 # in this order only when no report slot is left.
 PROMPT_FILE_SCOPE="$ROOT/docs/verification/verify_prompt_scope.md"
+PROMPT_FILE_GROUP="$ROOT/docs/verification/verify_prompt_group.md"   # added when one session takes several slots
 SCOPES=(biz note)
 LOG_ROOT="$ROOT/logs/verify_runner"
 RUN_TIMEOUT="${VQ_RUN_TIMEOUT:-2700}"          # 45 min per slot
@@ -284,7 +285,7 @@ close_new_tabs() {
 # ${EXTRA_ARGS[@]+...}: an empty array is "unbound" under `set -u` in bash 3.2.
 run_claude() {  # $1 = prompt, $2 = log file; returns claude's exit code (124 on timeout)
   perl -e 'alarm shift; exec @ARGV' "${SLOT_TIMEOUT:-$RUN_TIMEOUT}" \
-    claude -p "$1" --output-format json --max-turns "$MAX_TURNS" --model "$MODEL" ${EFFORT:+--effort "$EFFORT"} \
+    claude -p "$1" --output-format json --max-turns "$((MAX_TURNS * ${#slots[@]}))" --model "$MODEL" ${EFFORT:+--effort "$EFFORT"} \
     --chrome --permission-mode dontAsk \
     --allowedTools "${ALLOWED_TOOLS[@]}" --disallowedTools "${DISALLOWED_TOOLS[@]}" \
     ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} \
@@ -400,7 +401,7 @@ main() {
     day_dir="$LOG_ROOT/$(date '+%Y-%m-%d')"
     mkdir -p "$day_dir"
     logf="$day_dir/${SCOPE}_${slot//:/_}_$(date '+%H%M%S').json"
-    EFFORT=""; SLOT_TIMEOUT=""; record=()
+    EFFORT=""; SLOT_TIMEOUT=""; record=(); group=1; evidence=""
     if [ -n "$FORCE_MODEL" ]; then
       MODEL="$FORCE_MODEL"; why="forced"
     else
@@ -410,7 +411,8 @@ main() {
       if [ -n "$MODEL" ]; then
         EFFORT=$(printf '%s' "$pick" | jq -r '.effort // empty')
         SLOT_TIMEOUT=$(printf '%s' "$pick" | jq -r '.timeout_s // empty')
-        record=(--task "$(printf '%s' "$pick" | jq -r '.task')" --evidence "$(printf '%s' "$pick" | jq -r '.evidence')")
+        evidence=$(printf '%s' "$pick" | jq -r '.evidence'); group=$(printf '%s' "$pick" | jq -r '.group // 1')
+        record=(--task "$(printf '%s' "$pick" | jq -r '.task')" --evidence "$evidence")
         [ "$(printf '%s' "$pick" | jq -r '.escalated')" = true ] && record+=(--escalated)
       else
         MODEL="${FULL_MODEL:-sonnet}"; why="fallback"
@@ -430,7 +432,25 @@ main() {
         continue
       fi
     fi
+    # Finding slots of one company in one session (runner_models.json "group", only on an active candidate).
+    slots=("$slot"); evs=("$evidence")
+    if [ "$SCOPE" = report ] && [ "$group" -gt 1 ] && [ -f "$PROMPT_FILE_GROUP" ]; then
+      more=$("${VQ[@]}" runner group --slot "$slot" --size "$group") || { log "묶음 점유 실패 - $slot 하나만 진행"; more="[]"; }
+      while read -r s e; do [ -n "$s" ] && { slots+=("$s"); evs+=("$e"); }; done \
+        < <(printf '%s' "$more" | jq -r '.[] | "\(.slot) \(.evidence)"')
+    fi
     run_id=$("${VQ[@]}" runner start --scope "$SCOPE" --slot "$slot" --model "$MODEL")
+    members=(--member "$run_id=$slot=$evidence")
+    kept=("$slot")
+    for ((k = 1; k < ${#slots[@]}; k++)); do
+      rid=$("${VQ[@]}" runner start --slot "${slots[k]}" --model "$MODEL")
+      if [ -z "$rid" ]; then      # no run record: hand the slot back instead of running it unrecorded
+        "${VQ[@]}" runner defer --slot "${slots[k]}" >/dev/null || log "슬롯 반납 실패: ${slots[k]} (리스 만료로 풀림)"
+        continue
+      fi
+      members+=(--member "$rid=${slots[k]}=${evs[k]}"); kept+=("${slots[k]}")
+    done
+    slots=("${kept[@]}")
     if [ "$SCOPE" = report ]; then pf="$PROMPT_FILE"; else pf="$PROMPT_FILE_SCOPE"; fi
     prompt="$(cat "$pf")
 
@@ -438,13 +458,28 @@ main() {
   이번 실행의 scope: $SCOPE
   이번 실행의 슬롯: $slot   (run_id=$run_id)
   임시 파일(이슈 JSON 등)은 $day_dir 아래에만 쓴다."
+    if [ "${#slots[@]}" -gt 1 ]; then
+      list=$(printf ', %s' "${slots[@]}")
+      prompt="$(cat "$pf")
 
-    log "run $run_id 시작: $SCOPE $slot (model=$MODEL, $why)"
+$(cat "$PROMPT_FILE_GROUP")
+
+  ---
+  이번 실행의 슬롯 묶음(이 순서대로): ${list:2}   (run_id=$run_id)
+  임시 파일(이슈 JSON 등)은 $day_dir 아래에만 쓴다."
+    fi
+
+    log "run $run_id 시작: $SCOPE ${slots[*]} (model=$MODEL, $why)"
     snap=$(snapshot_tabs)
     run_claude "$prompt" "$logf"
     rc=$?
+    if [ "${#slots[@]}" -gt 1 ]; then
+      res=$("${VQ[@]}" runner finish-group --log "$logf" --exit-code "$rc" --task finding --model "$MODEL" \
+            ${EFFORT:+--effort "$EFFORT"} "${members[@]}")
+    else
     res=$("${VQ[@]}" runner finish --scope "$SCOPE" --run-id "$run_id" --log "$logf" --exit-code "$rc" \
           --slot "$slot" --model "$MODEL" ${EFFORT:+--effort "$EFFORT"} ${record[@]+"${record[@]}"})
+    fi
     log "run $run_id 종료(rc=$rc): $res"
     fresh=$(close_new_tabs "$snap")
     [ -n "$fresh" ] && [ "$fresh" != "0" ] && log "회차 새 탭 ${fresh}개 닫음"

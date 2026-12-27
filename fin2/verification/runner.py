@@ -313,8 +313,79 @@ def _notify(msg: str) -> None:
                      f"{msg[:190]}\n")
 
 
-def finish(run_id: int, log: Path, exit_code: int) -> dict:
-    """Classify a finished run, repair slot state if the session did not, decide on stop."""
+# Slots a grouped session never got to: no exit code of their own, not a result (finish() skips them in the
+# consecutive-failure count; their outcome column says 'deferred', the only no-penalty value the table allows).
+_NOT_REACHED_SQL = "(outcome = 'deferred' AND exit_code IS NULL)"
+
+
+def finish_group(run_ids: list[int], log: Path, exit_code: int) -> list[dict]:
+    """finish() for every slot of one grouped session, in the order it worked through them. The first slot left
+    unfinished takes the failure; the ones after it are handed back without a retry penalty, so one broken
+    session counts as one failure."""
+    out, broken = [], False
+    for rid in run_ids:
+        res = _hand_back(rid, log, len(run_ids)) if broken else None
+        res = res or finish(rid, log, exit_code, share=len(run_ids))
+        broken = broken or res["outcome"] not in ("passed", "has_issues", "deferred")
+        out.append(res)
+    return out
+
+
+def _hand_back(run_id: int, log: Path, share: int) -> dict | None:
+    """Close the run of a slot the session did not reach; None when the slot has a verdict after all."""
+    with engine.connect() as conn:
+        run = conn.execute(text("SELECT * FROM verification.runner_runs WHERE run_id = :r"),
+                           {"r": run_id}).mappings().one()
+    slot, scope = Slot(run["corp_code"], run["fiscal_year"], run["fiscal_period"]), run.get("scope") or "report"
+    status = _slot_status(scope, slot)
+    if status not in ("pending", "in_progress"):
+        return None
+    if status == "in_progress":
+        _release(scope, slot, failed=False)
+    data = _parse_log(log)
+    with _Tx() as conn:
+        conn.execute(text("""
+            UPDATE verification.runner_runs
+               SET ended_at = now(), outcome = 'deferred', log_path = :l, cost_usd = :c
+             WHERE run_id = :r"""),
+            {"r": run_id, "l": str(log), "c": (data.get("total_cost_usd") or 0) / share or None})
+    return {"run_id": run_id, "slot": str(slot), "outcome": "not_reached", "stop": False, "sleep_until": None}
+
+
+def group_members(leader: Slot, size: int) -> list[dict]:
+    """Claim up to size - 1 more slots of the leader's company for the same session: [{slot, evidence}].
+
+    Only slots like the leader: findings to confirm (no re-check, no full comparison) and no earlier failure on the
+    same evidence - such a slot runs alone. A slot another session took meanwhile is left out."""
+    from fin2.verification import model_policy as mp
+    with engine.connect() as conn:
+        ready = ops._model_ready_sql() if ops.machine_gate_on(conn) else "TRUE"
+        rows = conn.execute(text(f"""
+            SELECT p.corp_code, p.fiscal_year, p.fiscal_period FROM verification.progress p
+            WHERE p.corp_code = :c AND NOT (p.fiscal_year = :y AND p.fiscal_period = :p)
+              AND {ops.CLAIMABLE_SQL} AND {ready}
+            ORDER BY p.era_rank, p.fiscal_year DESC, {ops._PERIOD_ORDER} DESC"""), leader.params()).fetchall()
+    out: list[dict] = []
+    for row in rows:
+        if len(out) >= size - 1:
+            break
+        slot = Slot(*row)
+        if model_for(slot)[1] != "findings":
+            continue
+        sig = mp.evidence_signature(ops.slot_detail(slot))
+        if mp.recent_failures(mp.history(f"verify:report:{slot}", sig)):
+            continue
+        try:
+            ops.claim(slot)
+        except ops.VqError:
+            continue
+        out.append({"slot": str(slot), "evidence": sig})
+    return out
+
+
+def finish(run_id: int, log: Path, exit_code: int, share: int = 1) -> dict:
+    """Classify a finished run, repair slot state if the session did not, decide on stop.
+    `share` = slots the session handled (finish_group): cost and tokens are divided by it."""
     with engine.connect() as conn:
         run = conn.execute(text("SELECT * FROM verification.runner_runs WHERE run_id = :r"),
                            {"r": run_id}).mappings().one()
@@ -324,8 +395,10 @@ def finish(run_id: int, log: Path, exit_code: int) -> dict:
     result_text = str(data.get("result") or data.get("_raw") or "")
     usage = data.get("usage") or {}
     status = _slot_status(scope, slot)
+    # in a group the exit code belongs to the session: a slot it had already finished keeps its result
+    settled = share > 1 and status != "in_progress"
 
-    if exit_code == 124:
+    if exit_code == 124 and not settled:
         outcome = "timeout"
     elif _LIMIT_RE.search(result_text) and data.get("is_error", True) and status == "in_progress":
         outcome = "usage_limit"
@@ -340,7 +413,7 @@ def finish(run_id: int, log: Path, exit_code: int) -> dict:
         outcome = "has_issues"
     elif status == "blocked":
         outcome = "blocked"
-    elif exit_code != 0 or data.get("is_error"):
+    elif (exit_code != 0 or data.get("is_error")) and not settled:
         outcome = "error"
     elif status == "pending":
         # The session called `vq.py done` and handed the slot back: its fixed issues were
@@ -397,6 +470,10 @@ def finish(run_id: int, log: Path, exit_code: int) -> dict:
             outcome = "blocked"
 
     five, seven = usage_snapshot()
+
+    def part(v):
+        return v if v is None or share == 1 else v / share if isinstance(v, float) else round(v / share)
+
     with _Tx() as conn:
         conn.execute(text("""
             UPDATE verification.runner_runs
@@ -405,13 +482,13 @@ def finish(run_id: int, log: Path, exit_code: int) -> dict:
                    usage_5h_end = :u5, usage_7d_end = :u7
              WHERE run_id = :r"""),
             {"r": run_id, "x": exit_code, "o": outcome, "l": str(log), "u5": five, "u7": seven,
-             "t": data.get("num_turns"),
-             "i": (usage.get("input_tokens") or 0) + (usage.get("cache_read_input_tokens") or 0)
-                  + (usage.get("cache_creation_input_tokens") or 0) or None,
-             "ot": usage.get("output_tokens"), "c": data.get("total_cost_usd")})
-        last = [r[0] for r in conn.execute(text("""
+             "t": part(data.get("num_turns")),
+             "i": part((usage.get("input_tokens") or 0) + (usage.get("cache_read_input_tokens") or 0)
+                       + (usage.get("cache_creation_input_tokens") or 0) or None),
+             "ot": part(usage.get("output_tokens")), "c": part(data.get("total_cost_usd"))})
+        last = [r[0] for r in conn.execute(text(f"""
             SELECT outcome FROM verification.runner_runs
-            WHERE worktree = :w AND outcome IS NOT NULL
+            WHERE worktree = :w AND outcome IS NOT NULL AND NOT {_NOT_REACHED_SQL}
               AND outcome NOT IN ('usage_limit', 'tool_denied')
             ORDER BY run_id DESC LIMIT :n"""),
             {"w": run["worktree"], "n": STOP_AFTER_CONSECUTIVE_FAILS}).fetchall()]

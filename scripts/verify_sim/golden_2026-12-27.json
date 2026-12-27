@@ -1,0 +1,682 @@
+[
+ {
+  "task": "finding",
+  "answer": "error",
+  "slot": "00127936:2016:H1",
+  "rcept_no": "20160816000578",
+  "error": {
+   "cell": {
+    "statement": "BS",
+    "basis": "separate",
+    "label_raw": "무형자산",
+    "col_label": null,
+    "table_seq": 0,
+    "row_order": 12,
+    "col_index": 0
+   },
+   "error_type": "value_mismatch",
+   "db_value": 50307120,
+   "source_value": 50037120,
+   "source_value_raw": "50,037,120",
+   "source_unit": "원"
+  },
+  "basis": "기계 clean·pass·이슈 이력 없는 필링의 셀 1개에 심은 오류(스냅샷에만)"
+ },
+ {
+  "task": "finding",
+  "answer": "ok",
+  "slot": "00127936:2014:H1",
+  "rcept_no": "20140813000504",
+  "error": null,
+  "basis": "검증자 pass, 이슈 이력 없음. 노트: 기계대조 mismatch 발견 2건 웹뷰 확인: 기계오탐 2건. (1) sce_arith: 별도 SCE 자본금 기초 6,200,000,000 / 기말 0 원문 산수 결함(원문 인쇄값 그대로, 계층3 보정 후보). (2) unmatched_table table 175: 재무에 관한 사항 "
+ },
+ {
+  "task": "finding",
+  "answer": "ok",
+  "slot": "00127936:2014:Q3",
+  "rcept_no": "20141113000489",
+  "error": null,
+  "basis": "검증자 pass, 이슈 이력 없음. 노트: 기계오탐: #3·unmatched_table(table 226)·주당이익 산출 부속표(법인세차감후이익 995,485,862 / 기본주당순이익 80 은 CSV 당기순이익·기본주당이익과 같음, 가중평균주식수 12,400,000은 주식수 부속표); #4·unmatched_table(table"
+ },
+ {
+  "task": "finding",
+  "answer": "error",
+  "slot": "00127936:2015:FY",
+  "rcept_no": "20160329000736",
+  "error": {
+   "cell": {
+    "statement": "BS",
+    "basis": "separate",
+    "label_raw": "유동부채",
+    "col_label": null,
+    "table_seq": 0,
+    "row_order": 16,
+    "col_index": 0
+   },
+   "error_type": "sign_flip",
+   "db_value": -9212571623,
+   "source_value": 9212571623,
+   "source_value_raw": "9,212,571,623",
+   "source_unit": "원"
+  },
+  "basis": "기계 clean·pass·이슈 이력 없는 필링의 셀 1개에 심은 오류(스냅샷에만)"
+ },
+ {
+  "task": "finding",
+  "answer": "error",
+  "slot": "00168331:2022:FY",
+  "rcept_no": "20230322001115",
+  "error": {
+   "cell": {
+    "statement": "CF",
+    "basis": "separate",
+    "label_raw": "(5)신주인수권부사채의 증가",
+    "col_label": null,
+    "table_seq": 0,
+    "row_order": 37,
+    "col_index": 0
+   },
+   "error_type": "missing_row",
+   "db_value": null,
+   "source_value": 116086724,
+   "source_value_raw": "116,086,724",
+   "source_unit": "원"
+  },
+  "basis": "기계 clean·pass·이슈 이력 없는 필링의 셀 1개에 심은 오류(스냅샷에만)"
+ },
+ {
+  "task": "finding",
+  "answer": "ok",
+  "slot": "00168331:2014:H1",
+  "rcept_no": "20140821000263",
+  "error": null,
+  "basis": "검증자 pass, 이슈 이력 없음. 노트: 기계대조 mismatch 2건 웹뷰 확인, 둘 다 기계오탐: 1) sce_arith consolidated SCE 2013.12.31 기타포괄손익누계액 산수 불일치는 원문 산수 결함으로 아무것도 하지 않음(계층3 몫). 2) unmatched_table separate table 143"
+ },
+ {
+  "task": "finding",
+  "answer": "ok",
+  "slot": "00168331:2024:FY",
+  "rcept_no": "20250320000926",
+  "error": null,
+  "basis": "검증자 pass, 이슈 이력 없음. 노트: 행수 sep-bs44/is22/cf58/sce86, con-bs48/is25/cf42/sce122. 발견 8건 확인: 1-3 zero_row 무조치, 4·5·6·8 sce_arith 무조치, 7 sce_identity 기계오탐(별도 SCE 2023.12.31 Ⅳ.FVOCI처분 행, 자본"
+ },
+ {
+  "task": "finding",
+  "answer": "error",
+  "slot": "00168331:2023:FY",
+  "rcept_no": "20240320001042",
+  "error": {
+   "cell": {
+    "statement": "SCE",
+    "basis": "consolidated",
+    "label_raw": "2021.01.01 (Ⅰ.기초자본)",
+    "col_label": "자본>자본 합계",
+    "table_seq": 0,
+    "row_order": 0,
+    "col_index": 7
+   },
+   "error_type": "column_misassign",
+   "db_value": 19422932000,
+   "source_value": 83835083582,
+   "source_value_raw": "83,835,083,582",
+   "source_unit": "원"
+  },
+  "basis": "기계 clean·pass·이슈 이력 없는 필링의 셀 1개에 심은 오류(스냅샷에만)"
+ },
+ {
+  "task": "finding",
+  "answer": "error",
+  "slot": "00414850:2024:FY",
+  "rcept_no": "20250318000878",
+  "error": {
+   "cell": {
+    "statement": "CF",
+    "basis": "consolidated",
+    "label_raw": "배당금의 수취",
+    "col_label": null,
+    "table_seq": 0,
+    "row_order": 37,
+    "col_index": 0
+   },
+   "error_type": "unit_scale",
+   "db_value": 216740286000,
+   "source_value": 216740286,
+   "source_value_raw": "216,740,286",
+   "source_unit": "원"
+  },
+  "basis": "기계 clean·pass·이슈 이력 없는 필링의 셀 1개에 심은 오류(스냅샷에만)"
+ },
+ {
+  "task": "finding",
+  "answer": "ok",
+  "slot": "00414850:2014:H1",
+  "rcept_no": "20140814001595",
+  "error": null,
+  "basis": "검증자 pass, 이슈 이력 없음. 노트: 행수 sep-bs40/sep-is19/sep-cf50/sep-sce79/con-bs42/con-is24/con-cf51/con-sce122. 기계 mismatch 발견 6건 확인: 1-5 sce_arith 원문 산수 결함(DB=원문 인쇄값, 계층3 몫이라 기록 안 함), 6 unmatc"
+ },
+ {
+  "task": "finding",
+  "answer": "ok",
+  "slot": "00414850:2014:Q3",
+  "rcept_no": "20141114001385",
+  "error": null,
+  "basis": "검증자 pass, 이슈 이력 없음. 노트: 기계오탐: 1·unmatched_table·영상기기/저장품/CDN 재고자산 현황 표(III. 재무에 관한 사항 내 '3. 재고자산 현황' 주석형 현황표, 재무제표 본표 아님)·원문 기준 본표 대조는 기계 일치 확인(발견 1건만). 적재 행수 sep-bs 38·sep-is 19·sep-c"
+ },
+ {
+  "task": "finding",
+  "answer": "error",
+  "slot": "00414850:2025:Q3",
+  "rcept_no": "20251114000511",
+  "error": {
+   "cell": {
+    "statement": "CF",
+    "basis": "separate",
+    "label_raw": "기타유동부채의 증가(감소)",
+    "col_label": null,
+    "table_seq": 0,
+    "row_order": 28,
+    "col_index": 0
+   },
+   "error_type": "value_mismatch",
+   "db_value": 97593122,
+   "source_value": 95793122,
+   "source_value_raw": "95,793,122",
+   "source_unit": "원"
+  },
+  "basis": "기계 clean·pass·이슈 이력 없는 필링의 셀 1개에 심은 오류(스냅샷에만)"
+ },
+ {
+  "task": "finding",
+  "answer": "error",
+  "slot": "00134510:2017:H1",
+  "rcept_no": "20170814001652",
+  "error": {
+   "cell": {
+    "statement": "CF",
+    "basis": "separate",
+    "label_raw": "단기금융상품의 취득",
+    "col_label": null,
+    "table_seq": 0,
+    "row_order": 13,
+    "col_index": 0
+   },
+   "error_type": "sign_flip",
+   "db_value": 13251745060,
+   "source_value": -13251745060,
+   "source_value_raw": "(13,251,745,060)",
+   "source_unit": "원"
+  },
+  "basis": "기계 clean·pass·이슈 이력 없는 필링의 셀 1개에 심은 오류(스냅샷에만)"
+ },
+ {
+  "task": "finding",
+  "answer": "ok",
+  "slot": "00134510:2015:FY",
+  "rcept_no": "20160330000651",
+  "error": null,
+  "basis": "검증자 pass, 이슈 이력 없음. 노트: mc mismatch 3건 확인: sce_identity(연결 2013.12.31 당기순이익 미처분이익잉여금 칸 웹뷰 0 = CSV 0, 기계오탐), sign_omitted 2건(별도 2015 배당금지급, 계층3 몫, 미등록)"
+ },
+ {
+  "task": "finding",
+  "answer": "ok",
+  "slot": "00134510:2015:Q3",
+  "rcept_no": "20151116000517",
+  "error": null,
+  "basis": "검증자 pass, 이슈 이력 없음. 노트: 행수 sep-bs42/sep-is20/sep-cf33/sep-sce140/con-bs45/con-is26/con-cf46/con-sce306. 기계대조 mismatch 발견 1건(sce_identity, 연결 SCE 2013.12.31 기말자본 미처분이익잉여금 롤포워드). 웹뷰 확인: "
+ },
+ {
+  "task": "finding",
+  "answer": "error",
+  "slot": "00134510:2026:Q1",
+  "rcept_no": "20260515001858",
+  "error": {
+   "cell": {
+    "statement": "IS",
+    "basis": "separate",
+    "label_raw": "총포괄이익",
+    "col_label": null,
+    "table_seq": 0,
+    "row_order": 17,
+    "col_index": 0
+   },
+   "error_type": "missing_row",
+   "db_value": null,
+   "source_value": 14404624377,
+   "source_value_raw": "14,404,624,377",
+   "source_unit": "원"
+  },
+  "basis": "기계 clean·pass·이슈 이력 없는 필링의 셀 1개에 심은 오류(스냅샷에만)"
+ },
+ {
+  "task": "full",
+  "answer": "error",
+  "slot": "00260611:2026:Q3",
+  "rcept_no": "20261116001544",
+  "error": {
+   "cell": {
+    "statement": "CF",
+    "basis": "separate",
+    "label_raw": "기초의 현금및현금성자산",
+    "col_label": null,
+    "table_seq": 0,
+    "row_order": 27,
+    "col_index": 0
+   },
+   "error_type": "value_mismatch",
+   "db_value": 216326291,
+   "source_value": 261326291,
+   "source_value_raw": "261,326,291",
+   "source_unit": "원"
+  },
+  "basis": "기계 clean·pass·이슈 이력 없는 필링의 셀 1개에 심은 오류(스냅샷에만)"
+ },
+ {
+  "task": "full",
+  "answer": "error",
+  "slot": "01222432:2026:Q3",
+  "rcept_no": "20261113000848",
+  "error": {
+   "cell": {
+    "statement": "CF",
+    "basis": "consolidated",
+    "label_raw": "당기손익-공정가치측정금융자산의 처분",
+    "col_label": null,
+    "table_seq": 0,
+    "row_order": 14,
+    "col_index": 0
+   },
+   "error_type": "sign_flip",
+   "db_value": -11436606477,
+   "source_value": 11436606477,
+   "source_value_raw": "11,436,606,477",
+   "source_unit": "원"
+  },
+  "basis": "기계 clean·pass·이슈 이력 없는 필링의 셀 1개에 심은 오류(스냅샷에만)"
+ },
+ {
+  "task": "full",
+  "answer": "error",
+  "slot": "00108746:2020:Q1",
+  "rcept_no": "20200507000225",
+  "error": {
+   "cell": {
+    "statement": "BS",
+    "basis": "separate",
+    "label_raw": "장기매입채무 및 기타비유동채무",
+    "col_label": null,
+    "table_seq": 0,
+    "row_order": 33,
+    "col_index": 0
+   },
+   "error_type": "missing_row",
+   "db_value": null,
+   "source_value": 464310000,
+   "source_value_raw": "464,310,000",
+   "source_unit": "원"
+  },
+  "basis": "기계 clean·pass·이슈 이력 없는 필링의 셀 1개에 심은 오류(스냅샷에만)"
+ },
+ {
+  "task": "full",
+  "answer": "error",
+  "slot": "00152686:2014:FY",
+  "rcept_no": "20150331001653",
+  "error": {
+   "cell": {
+    "statement": "SCE",
+    "basis": "separate",
+    "label_raw": "2012.01.01 (기초자본)",
+    "col_label": "자본>주식발행초과금",
+    "table_seq": 0,
+    "row_order": 0,
+    "col_index": 1
+   },
+   "error_type": "column_misassign",
+   "db_value": 10849510000,
+   "source_value": 13348851000,
+   "source_value_raw": "13,348,851,000",
+   "source_unit": "원"
+  },
+  "basis": "기계 clean·pass·이슈 이력 없는 필링의 셀 1개에 심은 오류(스냅샷에만)"
+ },
+ {
+  "task": "full",
+  "answer": "error",
+  "slot": "00296078:2026:Q3",
+  "rcept_no": "20261116002168",
+  "error": {
+   "cell": {
+    "statement": "BS",
+    "basis": "separate",
+    "label_raw": "단기금융상품",
+    "col_label": null,
+    "table_seq": 0,
+    "row_order": 3,
+    "col_index": 0
+   },
+   "error_type": "unit_scale",
+   "db_value": 1000000000000,
+   "source_value": 1000000000,
+   "source_value_raw": "1,000,000,000",
+   "source_unit": "원"
+  },
+  "basis": "기계 clean·pass·이슈 이력 없는 필링의 셀 1개에 심은 오류(스냅샷에만)"
+ },
+ {
+  "task": "full",
+  "answer": "error",
+  "slot": "01042979:2026:Q3",
+  "rcept_no": "20261113000933",
+  "error": {
+   "cell": {
+    "statement": "CF",
+    "basis": "consolidated",
+    "label_raw": "기타자산의 감소(증가) 조정",
+    "col_label": null,
+    "table_seq": 0,
+    "row_order": 39,
+    "col_index": 0
+   },
+   "error_type": "value_mismatch",
+   "db_value": -194275388,
+   "source_value": -149275388,
+   "source_value_raw": "(149,275,388)",
+   "source_unit": "원"
+  },
+  "basis": "기계 clean·pass·이슈 이력 없는 필링의 셀 1개에 심은 오류(스냅샷에만)"
+ },
+ {
+  "task": "full",
+  "answer": "error",
+  "slot": "00139153:2026:Q3",
+  "rcept_no": "20261116001462",
+  "error": {
+   "cell": {
+    "statement": "BS",
+    "basis": "separate",
+    "label_raw": "주식발행초과금",
+    "col_label": null,
+    "table_seq": 0,
+    "row_order": 40,
+    "col_index": 0
+   },
+   "error_type": "sign_flip",
+   "db_value": -55298948000,
+   "source_value": 55298948000,
+   "source_value_raw": "55,298,948",
+   "source_unit": "천원"
+  },
+  "basis": "기계 clean·pass·이슈 이력 없는 필링의 셀 1개에 심은 오류(스냅샷에만)"
+ },
+ {
+  "task": "full",
+  "answer": "error",
+  "slot": "00867098:2026:Q3",
+  "rcept_no": "20261111000170",
+  "error": {
+   "cell": {
+    "statement": "BS",
+    "basis": "separate",
+    "label_raw": "단기기타자산",
+    "col_label": null,
+    "table_seq": 0,
+    "row_order": 8,
+    "col_index": 0
+   },
+   "error_type": "missing_row",
+   "db_value": null,
+   "source_value": 2453159265,
+   "source_value_raw": "2,453,159,265",
+   "source_unit": "원"
+  },
+  "basis": "기계 clean·pass·이슈 이력 없는 필링의 셀 1개에 심은 오류(스냅샷에만)"
+ },
+ {
+  "task": "full",
+  "answer": "ok",
+  "slot": "00276083:2026:Q3",
+  "rcept_no": "20261113001309",
+  "error": null,
+  "basis": "기계 clean, audit 전체 대조 pass, 이슈 이력 없음"
+ },
+ {
+  "task": "full",
+  "answer": "ok",
+  "slot": "00299844:2026:Q3",
+  "rcept_no": "20261113001596",
+  "error": null,
+  "basis": "기계 clean, audit 전체 대조 pass, 이슈 이력 없음"
+ },
+ {
+  "task": "full",
+  "answer": "ok",
+  "slot": "00867478:2026:Q3",
+  "rcept_no": "20261116002130",
+  "error": null,
+  "basis": "기계 clean, audit 전체 대조 pass, 이슈 이력 없음"
+ },
+ {
+  "task": "full",
+  "answer": "ok",
+  "slot": "00148443:2026:Q3",
+  "rcept_no": "20261116002023",
+  "error": null,
+  "basis": "기계 clean, audit 전체 대조 pass, 이슈 이력 없음"
+ },
+ {
+  "task": "full",
+  "answer": "ok",
+  "slot": "00123143:2026:Q3",
+  "rcept_no": "20261116002184",
+  "error": null,
+  "basis": "기계 clean, audit 전체 대조 pass, 이슈 이력 없음"
+ },
+ {
+  "task": "full",
+  "answer": "ok",
+  "slot": "00216027:2026:Q3",
+  "rcept_no": "20261113001315",
+  "error": null,
+  "basis": "기계 clean, audit 전체 대조 pass, 이슈 이력 없음"
+ },
+ {
+  "task": "full",
+  "answer": "ok",
+  "slot": "00300405:2026:Q3",
+  "rcept_no": "20261116002057",
+  "error": null,
+  "basis": "기계 clean, audit 전체 대조 pass, 이슈 이력 없음"
+ },
+ {
+  "task": "full",
+  "answer": "ok",
+  "slot": "01399071:2026:Q3",
+  "rcept_no": "20261116000837",
+  "error": null,
+  "basis": "기계 clean, audit 전체 대조 pass, 이슈 이력 없음"
+ },
+ {
+  "task": "recheck",
+  "answer": "error",
+  "slot": "00116268:2026:Q3",
+  "rcept_no": "20261116002143",
+  "error": {
+   "cell": {
+    "statement": "CF",
+    "basis": "separate",
+    "label_raw": "기초현금및현금성자산",
+    "col_label": null,
+    "table_seq": 0,
+    "row_order": 51,
+    "col_index": 0
+   },
+   "error_type": "value_mismatch",
+   "db_value": 3682703206,
+   "source_value": 3862703206,
+   "source_value_raw": "3,862,703,206",
+   "source_unit": "원"
+  },
+  "basis": "기계 clean·pass·이슈 이력 없는 필링의 셀 1개에 심은 오류(스냅샷에만)"
+ },
+ {
+  "task": "recheck",
+  "answer": "ok",
+  "slot": "00390514:2026:Q3",
+  "rcept_no": "20261113001290",
+  "error": {
+   "cell": {
+    "statement": "IS",
+    "basis": "consolidated",
+    "label_raw": "금융수익",
+    "col_label": null,
+    "table_seq": 0,
+    "row_order": 5,
+    "col_index": 0
+   },
+   "error_type": "sign_flip",
+   "db_value": -664619929,
+   "source_value": 664619929,
+   "source_value_raw": "664,619,929",
+   "source_unit": "원"
+  },
+  "basis": "고쳐진 이슈: DB = 원문"
+ },
+ {
+  "task": "recheck",
+  "answer": "error",
+  "slot": "00235183:2015:FY",
+  "rcept_no": "20160330000267",
+  "error": {
+   "cell": {
+    "statement": "CF",
+    "basis": "consolidated",
+    "label_raw": "기타의대손상각비",
+    "col_label": null,
+    "table_seq": 0,
+    "row_order": 10,
+    "col_index": 0
+   },
+   "error_type": "unit_scale",
+   "db_value": 44243823000,
+   "source_value": 44243823,
+   "source_value_raw": "44,243,823",
+   "source_unit": "원"
+  },
+  "basis": "기계 clean·pass·이슈 이력 없는 필링의 셀 1개에 심은 오류(스냅샷에만)"
+ },
+ {
+  "task": "recheck",
+  "answer": "ok",
+  "slot": "00105280:2026:Q3",
+  "rcept_no": "20261116001491",
+  "error": {
+   "cell": {
+    "statement": "CF",
+    "basis": "separate",
+    "label_raw": "현금및현금성자산의 증가(감소)",
+    "col_label": null,
+    "table_seq": 0,
+    "row_order": 32,
+    "col_index": 0
+   },
+   "error_type": "value_mismatch",
+   "db_value": 25376477000,
+   "source_value": 23576477000,
+   "source_value_raw": "23,576,477",
+   "source_unit": "천원"
+  },
+  "basis": "고쳐진 이슈: DB = 원문"
+ },
+ {
+  "task": "recheck",
+  "answer": "error",
+  "slot": "00105271:2026:Q3",
+  "rcept_no": "20261116000731",
+  "error": {
+   "cell": {
+    "statement": "CF",
+    "basis": "separate",
+    "label_raw": "파생상품거래이익",
+    "col_label": null,
+    "table_seq": 0,
+    "row_order": 13,
+    "col_index": 0
+   },
+   "error_type": "sign_flip",
+   "db_value": 326602716,
+   "source_value": -326602716,
+   "source_value_raw": "(326,602,716)",
+   "source_unit": "원"
+  },
+  "basis": "기계 clean·pass·이슈 이력 없는 필링의 셀 1개에 심은 오류(스냅샷에만)"
+ },
+ {
+  "task": "recheck",
+  "answer": "ok",
+  "slot": "00271501:2026:Q3",
+  "rcept_no": "20261116001837",
+  "error": {
+   "cell": {
+    "statement": "IS",
+    "basis": "consolidated",
+    "label_raw": "매출액 (주31)",
+    "col_label": null,
+    "table_seq": 0,
+    "row_order": 0,
+    "col_index": 0
+   },
+   "error_type": "unit_scale",
+   "db_value": 368752662889000,
+   "source_value": 368752662889,
+   "source_value_raw": "368,752,662,889",
+   "source_unit": "원"
+  },
+  "basis": "고쳐진 이슈: DB = 원문"
+ },
+ {
+  "task": "recheck",
+  "answer": "error",
+  "slot": "00695969:2026:Q3",
+  "rcept_no": "20261113001105",
+  "error": {
+   "cell": {
+    "statement": "CF",
+    "basis": "separate",
+    "label_raw": "대여금의 감소",
+    "col_label": null,
+    "table_seq": 0,
+    "row_order": 12,
+    "col_index": 0
+   },
+   "error_type": "value_mismatch",
+   "db_value": 10500000,
+   "source_value": 15000000,
+   "source_value_raw": "15,000,000",
+   "source_unit": "원"
+  },
+  "basis": "기계 clean·pass·이슈 이력 없는 필링의 셀 1개에 심은 오류(스냅샷에만)"
+ },
+ {
+  "task": "recheck",
+  "answer": "ok",
+  "slot": "00113359:2026:Q3",
+  "rcept_no": "20261113000781",
+  "error": {
+   "cell": {
+    "statement": "CF",
+    "basis": "separate",
+    "label_raw": "재무활동으로 인한 현금흐름",
+    "col_label": null,
+    "table_seq": 0,
+    "row_order": 23,
+    "col_index": 0
+   },
+   "error_type": "sign_flip",
+   "db_value": -814675584000,
+   "source_value": 814675584000,
+   "source_value_raw": "814,675,584",
+   "source_unit": "천원"
+  },
+  "basis": "고쳐진 이슈: DB = 원문"
+ }
+]

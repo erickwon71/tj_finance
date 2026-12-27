@@ -1,10 +1,10 @@
 {
-  "_comment": "Model/effort per runner task, read by both runners (fin2/verification/model_policy.py). `active` says which side runs: a candidate is switched on only after the 40-sample comparison (docs/verification/runner_cost_2026-12-27.md) shows it misses no more errors than `current`. null model = CLI/order default, null effort = no --effort flag. Haiku takes no effort (support unverified). Tasks without a model (reload, machine compare, closing a batch with 0 fixing) are not listed.",
+  "_comment": "Model/effort per runner task, read by both runners (fin2/verification/model_policy.py). `active` says which side runs: a candidate is switched on only after the 40-sample comparison (docs/verification/runner_cost_2026-12-27.md) shows it misses no more errors than `current`. null model = CLI/order default, null effort = no --effort flag. Haiku takes no effort (support unverified). group = finding slots of one company per session (absent = 1). Tasks without a model (reload, machine compare, closing a batch with 0 fixing) are not listed.",
   "tasks": {
     "finding": {
       "active": "current",
       "current": {"model": "haiku", "effort": null},
-      "candidate": {"model": "haiku", "effort": null},
+      "candidate": {"model": "haiku", "effort": null, "group": 4},
       "escalate": {"model": "sonnet", "effort": "medium", "after_failures": 1}
     },
     "recheck": {

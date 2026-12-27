@@ -187,7 +187,11 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn73"
+TOOL_VERSION = "mn74"
+# mn74 (2026-12-27, 기업은행 20190401004404 consolidated table 32): a roll-forward table whose first data row is a balance row with a
+# colspan label and only a dash ('전기말 | 전기말 | 전기말 | 전기말 | -' in the filled grid) was taken for a spanned period banner (mn63),
+# so it joined the column header, every column read as prior and the current rows had no source cell (extra_cell, DB = original).
+_MN74_SPANNED_DASH_BALANCE_ROW = True
 # mn73 (2026-12-27, 파크시스템스 20220321001339 separate table 48): a row that prints only a round-bracketed period word followed
 # by the item name ('(전기말) 매출채권', '(당기말) 매출채권및계약자산') is a block marker. The loader (R417 body_period_banner) reads it so
 # and keeps the current block only (R411); the exact-word tests missed it and reported the prior block's amounts as missing.
@@ -734,6 +738,14 @@ def _is_current_marker_row(row) -> bool:
             and not any(c and c.strip() and c != row[0] for c in row[1:]))
 
 
+def _is_spanned_dash_balance_row(row) -> bool:
+    """mn74 - a row whose printed cells beside the (colspan-copied) lead cell are dashes only: a balance row without an amount."""
+    if not _MN74_SPANNED_DASH_BALANCE_ROW:
+        return False
+    others = [c for c in row[1:] if c and c.strip() and c != row[0]]
+    return bool(others) and all(_DASH_CELL.match(re.sub(r"\s+|&cr;", "", c)) for c in others)
+
+
 def _prior_columns(grid) -> set:
     """Column positions whose header path names the prior period (mn32 / R411). Header rows = the rows
     before the first row that prints an amount; with no such row nothing is dropped (errs toward
@@ -751,7 +763,8 @@ def _prior_columns(grid) -> set:
         # mn63: a banner row whose lead cell is repeated by the next cell ('당기말 | 당기말 | 당기말 | 당기말 | 전기말 | ...',
         # a colspan copied across the grid) is a header row, not a marker row (a marker row is followed by its own cells)
         if (_MN50_MOVEMENT_TABLE and head and re.sub(r"[\s:：]+$", "", re.sub(r"\s+", "", row[0] if row else "")) in (_PRIOR_MARKS | _CURRENT_MARKS)
-                and not (_MN63_SPANNED_BANNER_IS_HEADER and len(row) > 1 and row[0] == row[1])):
+                and (not (_MN63_SPANNED_BANNER_IS_HEADER and len(row) > 1 and row[0] == row[1])
+                     or _is_spanned_dash_balance_row(row))):
             break
         head.append(row)
     if not head:

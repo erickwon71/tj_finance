@@ -187,7 +187,7 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn77"
+TOOL_VERSION = "mn78"
 # mn77 (2026-12-27, 대주산업 20220516000978, 일양약품 20230316000222): a current-period cell that prints several amounts and that the
 # source side reads as no amount ('626,760  500,000') is stored by the loader as that print (value_raw, no value_won). The DB side
 # reads its first amount (mn42), so the stored print was reported as an extra DB cell. The finding is dropped only when the SAME
@@ -783,6 +783,24 @@ def _is_current_marker_row(row) -> bool:
             and not any(c and c.strip() and c != row[0] for c in row[1:]))
 
 
+# mn78 (2026-12-27, 나노신소재 20250321001428 consolidated table 63, 현대퓨처넷 20210317001268 table 21): a roll-forward table whose first
+# body row is one full-width '전기초' banner and whose current block opens with '당기초' / '당기 변동액'. mn72 knew only the exact period words
+# on both sides, so the banner stayed a header level, every column read as prior and the loaded current rows had no source table
+# (extra_table). The loader reads both as period banners (R417 / R457); the machine now does the same.
+_MN78_BANNER_WORDS = True
+
+
+def _is_full_width_prior_banner_row(row) -> bool:
+    """mn78 - one printed cell over the whole table width that the loader reads as a prior-period banner ('전기초', '전기 변동액')."""
+    return _MN78_BANNER_WORDS and len(row) > 1 and len(set(row)) == 1 and _body_period_banner(row[0], ()) == 1
+
+
+def _is_current_banner_row(row) -> bool:
+    """mn78 - a row whose only printed text (copies count once) the loader reads as a current-period banner."""
+    texts = {c for c in row if c and c.strip()}
+    return _MN78_BANNER_WORDS and len(texts) == 1 and _body_period_banner(next(iter(texts)), ()) == 0
+
+
 def _is_spanned_dash_balance_row(row) -> bool:
     """mn74 - a row whose printed cells beside the (colspan-copied) lead cell are dashes only: a balance row without an amount."""
     if not _MN74_SPANNED_DASH_BALANCE_ROW:
@@ -803,6 +821,11 @@ def _prior_columns(grid) -> set:
         if any(_is_data_amount(c) for c in row[1:]):
             break
         if _MN72_FULL_WIDTH_PRIOR_BANNER and _is_full_width_prior_banner(row) and any(_is_current_marker_row(r) for r in grid[i + 1:]):
+            continue
+        # a current MARKER row below a banner of mn72's own exact words ('<전기>' ... '<당기>') stays mn72's case
+        if _is_full_width_prior_banner_row(row) and any(
+                _is_current_banner_row(r) or (not _is_full_width_prior_banner(row) and _is_current_marker_row(r))
+                for r in grid[i + 1:]):
             continue
         # mn50: a row led by an exact row marker ('전기말') is a data row, not a header row (its text must not name a column)
         # mn63: a banner row whose lead cell is repeated by the next cell ('당기말 | 당기말 | 당기말 | 당기말 | 전기말 | ...',

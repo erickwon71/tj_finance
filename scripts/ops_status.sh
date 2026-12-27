@@ -38,7 +38,7 @@ done
 pgrep -f "$RELOAD_WORKER_PROC_PATTERN" >/dev/null 2>&1 && echo "reload 워커: 실행 중" || echo "reload 워커: 정지(tmux fix_reload 에서 scripts/reload_worker.sh 시작 필요)"
 
 hr "검증 기계 데몬 (verify_machine)"
-if pgrep -f 'machine_daemon\.sh' >/dev/null 2>&1; then echo "실행 중"; else echo "정지"; fi
+if pgrep -f "$MACHINE_DAEMON_PROC_PATTERN" >/dev/null 2>&1; then echo "실행 중"; else echo "정지"; fi
 log="$WT_ROOT/camp_run/logs/machine_daemon.log"
 [ -f "$log" ] && tail -2 "$log" | cut -c1-160
 

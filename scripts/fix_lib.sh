@@ -248,6 +248,9 @@ FIX_RUNNER_PROC_PATTERN='^(/bin/)?bash (.*/)?scripts/fix_runner\.sh'
 # The reload worker itself: `bash [path/]scripts/reload_worker.sh`. Anchored for the same reason as FIX_RUNNER_PROC_PATTERN.
 RELOAD_WORKER_PROC_PATTERN='^(/bin/)?bash (.*/)?scripts/reload_worker\.sh'
 
+# The verification machine daemon: `bash [path/]scripts/machine_daemon.sh`. Anchored for the same reason as the others.
+MACHINE_DAEMON_PROC_PATTERN='^(/bin/)?bash (.*/)?scripts/machine_daemon\.sh'
+
 # reload_running -> 0 when a `vq.py batch reload` runs in ANY worktree (two reloads must never overlap).
 reload_running() {
   pgrep -f "$RELOAD_PROC_PATTERN" >/dev/null 2>&1

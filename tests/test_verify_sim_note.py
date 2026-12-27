@@ -33,6 +33,15 @@ def test_golden_set_is_12_correct_and_3_errors_of_each_type():
     assert all(len(y) >= 7 for y in years.values())
 
 
+def test_scope_prompt_states_current_period_only_for_notes():
+    prompt = (SIM.parents[1] / "docs" / "verification" / "verify_prompt_scope.md").read_text(encoding="utf-8")
+    assert prompt.count("주석은 당기만 싣는다(R411)") == 1
+    assert "`biz` 에는 적용하지 않는다" in prompt
+    # the comparison reads the prompt that mkwork.sh copies from the checkout
+    assert 'cp "$SRC/docs/verification/"*.md' in (SIM / "mkwork.sh").read_text(encoding="utf-8")
+    assert "verify_prompt_scope.md" in (SIM / "run.sh").read_text(encoding="utf-8")
+
+
 def _row(order, label, value, col=0, seq=7):
     return {"basis": "separate", "table_seq": seq, "row_order": order, "col_index": col, "label_raw": label,
             "col_label": None, "value_won": value, "adecimal": 0, "value_raw": None, "header_hint": None}

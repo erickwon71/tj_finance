@@ -161,7 +161,7 @@ SNAPDIR=logs/verify_sim/snap_golden TASK=recheck EFFORT=medium bash scripts/veri
 
 ### 한계
 
-- 검증 프롬프트(`verify_prompt_scope.md`)에는 "주석은 당기만 싣는다" 는 말이 없다. 전기 행 혼입은 두 설정 모두 놓칠 수 있다.
+- 검증 프롬프트(`verify_prompt_scope.md`)의 "주석 적재 범위" 절(지시서 0012: 당기만 R411 과 그 예외)이 있는 상태로 비교한다. 그 절을 넣은 뒤의 비교 실행은 아직 없다.
 - 637슬롯에는 원문 XML 이 없는 필링(`no_source`)이 섞여 있고 표본에는 없다. 예상 절감액은 어림값이다.
 - 오류 유형별 3건이라 작은 품질 차이는 잡지 못한다.
 
@@ -172,6 +172,18 @@ SNAPDIR=logs/verify_sim/snap_golden TASK=recheck EFFORT=medium bash scripts/veri
 ```bash
 cd /Users/taejin/Project/tj_finance
 ```
+
+main 저장소를 최신으로 맞춘다. `mkwork.sh` 가 그때의 프롬프트를 작업 폴더에 복사해 고정하므로, 먼저 맞추지 않으면 옛 프롬프트로 비교한다.
+
+```bash
+git pull --ff-only
+```
+
+```bash
+grep -c "주석은 당기만 싣는다" docs/verification/verify_prompt_scope.md
+```
+
+위 명령이 1 이 아니면 멈춘다.
 
 ```bash
 .venv/bin/python scripts/verify_sim/golden_note.py build scripts/verify_sim/golden_note_2026-12-27.json logs/verify_sim/snap_note

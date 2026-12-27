@@ -14,6 +14,7 @@ from pathlib import Path
 from sqlalchemy import text
 
 from collector.db import engine
+from fin2.verification import model_policy
 
 ROOT = Path(__file__).resolve().parents[2]
 MAIN_REPO = Path(os.environ.get("TJ_MAIN_REPO", "/Users/taejin/Project/tj_finance"))
@@ -123,7 +124,8 @@ def _fmt(d: dict) -> str:
     return ", ".join(f"{k} {v}" for k, v in sorted(d.items())) or "없음"
 
 
-def format_report(st: dict, act: dict, fix_runs: dict, previous: dict | None, health: str, selftest: str) -> str:
+def format_report(st: dict, act: dict, fix_runs: dict, previous: dict | None, health: str, selftest: str,
+                  costs: dict | None = None) -> str:
     lines = [f"[{datetime.now():%m-%d}] 운영 보고 (지난 24시간)",
              f"수정 러너: {_fmt(fix_runs)}",
              f"이슈: 신규 {act['new']}, fixed {act['events'].get('fixed', 0)}, closed {act['events'].get('closed', 0)}, "
@@ -138,7 +140,9 @@ def format_report(st: dict, act: dict, fix_runs: dict, previous: dict | None, he
     n = st["note"]
     lines.append(f"주석 완료 기준: 대기 {n['waiting']}, fixing {n['fixing']}, 재적재 배치 {n['reloading']}"
                  + (" - 충족" if n["done"] else " - 미충족"))
-    lines.append("대기 판단: " + (", ".join(f"#{i}" for i in act["decisions"]) or "없음"))
+    # resolved = issues that reached fixed or closed in the same 24 hours, whoever paid for them
+    lines += model_policy.cost_lines(costs or {}, act["events"].get("fixed", 0) + act["events"].get("closed", 0))
+    lines.append("대기 판단: " +(", ".join(f"#{i}" for i in act["decisions"]) or "없음"))
     lines.append(health.strip() or "러너 상태 조회 실패")
     lines.append(f"selftest: {selftest}")
     out = "\n".join(lines)
@@ -166,7 +170,7 @@ def build_report(previous: dict | None) -> tuple[str, dict]:
     except (OSError, subprocess.SubprocessError) as exc:
         selftest = f"실행 실패: {type(exc).__name__}"
     totals = {sc: sum(st["counts"][sc].values()) for sc in SCOPES}
-    return format_report(st, act, runs, previous, health, selftest), totals
+    return format_report(st, act, runs, previous, health, selftest, model_policy.summary_24h()), totals
 
 
 def send_morning(now: datetime | None = None, notify_dir: Path = NOTIFY_DIR, build=build_report) -> str:

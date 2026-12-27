@@ -94,9 +94,9 @@ sync_code() {
 }
 
 # macOS has no coreutils `timeout`; perl's alarm survives exec so claude itself gets SIGALRM.
-run_claude() {  # $1 = prompt, $2 = model, $3 = log file; returns claude's exit code (124 on timeout)
-  perl -e 'alarm shift; exec @ARGV' "$RUN_TIMEOUT" \
-    claude -p "$1" --output-format json --max-turns "$MAX_TURNS" --model "$2" \
+run_claude() {  # $1 = prompt, $2 = model, $3 = log file, $4 = effort, $5 = timeout; returns claude's exit code (124 on timeout)
+  perl -e 'alarm shift; exec @ARGV' "${5:-$RUN_TIMEOUT}" \
+    claude -p "$1" --output-format json --max-turns "$MAX_TURNS" --model "$2" ${4:+--effort "$4"} \
     --permission-mode dontAsk --add-dir "$SCRATCH" \
     --allowedTools "${ALLOWED_TOOLS[@]}" --disallowedTools "${DISALLOWED_TOOLS[@]}" \
     > "$3" 2>"$3.err"
@@ -221,8 +221,25 @@ main() {
       night_batch_mark "$STATE_DIR"
     fi
 
-    MODEL="$MODEL_DEFAULT"
-    if [ "$JOB_KIND" = order ]; then m="$(order_field "$JOB_ARG" model)"; [ -n "$m" ] && MODEL="$m"; fi
+    # model/effort from scripts/runner_models.json; the order's own `model:` (or VQ_FIX_MODEL) wins over the file
+    m="${VQ_FIX_MODEL:-}"; origin=""
+    if [ "$JOB_KIND" = order ]; then
+      om="$(order_field "$JOB_ARG" model)"; [ -n "$om" ] && m="$om"
+      origin="$(order_field "$JOB_ARG" origin)"
+    fi
+    cost_key="${JOB_KEY:-fix:$JOB_NOTE}"
+    pick="$("${VQ[@]}" runner fix-model --kind "$JOB_KIND" ${m:+--model "$m"} --origin "$origin" --key "$cost_key" 2>/dev/null)"
+    MODEL="$(jq -r '.model // empty' <<<"$pick" 2>/dev/null)"
+    EFFORT="$(jq -r '.effort // empty' <<<"$pick" 2>/dev/null)"
+    job_timeout="$(jq -r '.timeout_s // empty' <<<"$pick" 2>/dev/null)"
+    task="$(jq -r '.task // empty' <<<"$pick" 2>/dev/null)"
+    escalated=""; [ "$(jq -r '.escalated // false' <<<"$pick" 2>/dev/null)" = true ] && escalated=1
+    [ -n "$MODEL" ] || MODEL="${m:-$MODEL_DEFAULT}"    # a broken config must not stop the fix work
+    if [ "$(jq -r '.hold // false' <<<"$pick" 2>/dev/null)" = true ] && [ -n "$JOB_KEY" ]; then
+      fix_log "상향까지 실패한 일 - 보류함: $JOB_NOTE"
+      block_job "$STATE_DIR" "$JOB_KEY" "상향 조합까지 결론 없음"
+      continue
+    fi
     day_dir="$LOG_ROOT/$(date '+%Y-%m-%d')"; mkdir -p "$day_dir"
     logf="$day_dir/${JOB_KIND}_$(date '+%H%M%S').json"
     order_file=""
@@ -236,8 +253,8 @@ main() {
     untracked_files > "$STATE_DIR/untracked_before"
     rm -f "$FOLLOWUP_FILE"                       # a draft of an earlier job must not be filed for this one
 
-    fix_log "job 시작: $JOB_KIND $JOB_NOTE (model=$MODEL)"
-    run_claude "$(job_prompt)" "$MODEL" "$logf"
+    fix_log "job 시작: $JOB_KIND $JOB_NOTE (model=$MODEL, effort=${EFFORT:-default})"
+    run_claude "$(job_prompt)" "$MODEL" "$logf" "$EFFORT" "$job_timeout"
     rc=$?
     line="$(result_line "$logf")"
     fix_log "job 종료(rc=$rc): ${line:-FIX_RESULT 없음}"
@@ -249,6 +266,8 @@ main() {
       "FIX_RESULT: blocked"*)                            outcome=blocked ;;
       *)                                                 outcome=fail ;;
     esac
+    [ -n "$task" ] && "${VQ[@]}" runner record --task "$task" --key "$cost_key" --outcome "$outcome" --model "$MODEL" \
+      ${EFFORT:+--effort "$EFFORT"} ${escalated:+--escalated} --log "$logf" >/dev/null 2>&1
     # An order that goes back to pending resumes with its edits; in every other case the tree is cleaned for the next job.
     if [ -z "$was_dirty" ] && ! { [ "$outcome" = test_fail ] && [ -n "$order_file" ] && [ -z "$auto" ]; }; then
       if patch="$(set_aside_edits "$LOG_ROOT/unfinished" "$STATE_DIR/untracked_before")"; then

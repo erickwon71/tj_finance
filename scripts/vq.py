@@ -530,13 +530,39 @@ def cmd_runner(a):
     if a.action == "start":
         print(runner.start(Slot.parse(a.slot), a.model, _scope(a)))
     elif a.action == "finish":
-        print(json.dumps(runner.finish(a.run_id, Path(a.log), a.exit_code), ensure_ascii=False))
+        res = runner.finish(a.run_id, Path(a.log), a.exit_code)
+        if a.task:
+            from fin2.verification import model_policy as mp
+            mp.record(runner="verify", task=a.task, key=f"verify:{_scope(a)}:{a.slot}", outcome=res["outcome"],
+                      model=a.model, effort=a.effort, log=Path(a.log), escalated=a.escalated, evidence=a.evidence)
+        print(json.dumps(res, ensure_ascii=False))
     elif a.action == "budget":
         print(json.dumps(runner.budget_state(), ensure_ascii=False))
     elif a.action == "model":
-        m, why = runner.model_for(Slot.parse(a.slot), a.finding_model or runner.FINDING_MODEL_DEFAULT,
-                                  a.full_model or runner.FULL_MODEL_DEFAULT, scope=_scope(a))
-        print(json.dumps({"model": m, "reason": why}))
+        from fin2.verification import model_policy as mp
+        slot, scope = Slot.parse(a.slot), _scope(a)
+        _, why = runner.model_for(slot, scope=scope)
+        if scope == "report":
+            detail = ops.slot_detail(slot)
+        else:
+            from fin2.verification import scope_review
+            detail = scope_review.slot_detail(scope, slot)
+        task = mp.verify_task(why)
+        sig = mp.evidence_signature(detail)
+        past = mp.history(f"verify:{scope}:{a.slot}", sig)
+        forced = a.finding_model if task == "finding" else a.full_model   # VQ_*_MODEL of the runner
+        pick = mp.pick(task, past, model=forced)
+        pick.update(reason=why, evidence=sig, hold=pick["hold"] or mp.held(past))
+        print(json.dumps(pick))
+    elif a.action == "fix-model":
+        from fin2.verification import model_policy as mp
+        task = mp.fix_task(a.kind, origin=a.origin, order_model=a.model or "")
+        past = mp.recent_failures(mp.history(a.key), hours=72)     # 72 h = FIX_BLOCK_HOURS of fix_lib.sh
+        print(json.dumps(mp.pick(task, past, model=a.model or None) if task else {}))
+    elif a.action == "record":
+        from fin2.verification import model_policy as mp
+        mp.record(runner="fix", task=a.task, key=a.key, outcome=a.outcome, model=a.model, effort=a.effort,
+                  log=Path(a.log) if a.log else None, escalated=a.escalated)
     elif a.action == "full-gate":
         print(json.dumps(runner.full_model_gate()))
     elif a.action == "defer":
@@ -790,10 +816,15 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--mismatch", action="store_true", help="restamp: 옛 도구버전의 mismatch(passed 필링)를 재대조해 clean 이면 기록 교체")
     x.set_defaults(fn=cmd_machine)
     x = sp.add_parser("runner"); x.add_argument("action", choices=["start", "finish", "budget", "model",
-                                                           "full-gate", "defer"])
+                                                           "full-gate", "defer", "fix-model", "record"])
     x.add_argument("--finding-model"); x.add_argument("--full-model")
     x.add_argument("--slot"); x.add_argument("--model"); x.add_argument("--run-id", type=int)
     x.add_argument("--log"); x.add_argument("--exit-code", type=int)
+    # model policy and cost records (scripts/runner_models.json, fin2/verification/model_policy.py)
+    x.add_argument("--task"); x.add_argument("--effort"); x.add_argument("--evidence")
+    x.add_argument("--escalated", action="store_true")
+    x.add_argument("--kind", help="fix-model: order|answered|close|finish|new")
+    x.add_argument("--origin", default=""); x.add_argument("--key"); x.add_argument("--outcome")
     x.add_argument("--scope", default="report", choices=["report", "note", "biz"])
     x.set_defaults(fn=cmd_runner)
 

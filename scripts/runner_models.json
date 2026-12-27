@@ -1,0 +1,46 @@
+{
+  "_comment": "Model/effort per runner task, read by both runners (fin2/verification/model_policy.py). `active` says which side runs: a candidate is switched on only after the 40-sample comparison (docs/verification/runner_cost_2026-12-27.md) shows it misses no more errors than `current`. null model = CLI/order default, null effort = no --effort flag. Haiku takes no effort (support unverified). Tasks without a model (reload, machine compare, closing a batch with 0 fixing) are not listed.",
+  "tasks": {
+    "finding": {
+      "active": "current",
+      "current": {"model": "haiku", "effort": null},
+      "candidate": {"model": "haiku", "effort": null},
+      "escalate": {"model": "sonnet", "effort": "medium", "after_failures": 1}
+    },
+    "recheck": {
+      "active": "current",
+      "current": {"model": "sonnet", "effort": null},
+      "candidate": {"model": "sonnet", "effort": "medium"}
+    },
+    "full": {
+      "active": "current",
+      "current": {"model": "sonnet", "effort": null},
+      "candidate": {"model": "sonnet", "effort": "medium"},
+      "escalate": {"model": "sonnet", "effort": "high", "after_failures": 1}
+    },
+    "batch_close": {
+      "active": "current",
+      "current": {"model": "sonnet", "effort": null},
+      "candidate": {"model": "sonnet", "effort": "low"},
+      "escalate": {"model": "sonnet", "effort": "medium", "after_failures": 1}
+    },
+    "new_triage": {
+      "active": "current",
+      "current": {"model": "sonnet", "effort": null},
+      "candidate": {"model": "sonnet", "effort": "medium", "timeout_s": 1200},
+      "escalate": {"model": "opus", "effort": "high", "after_failures": 1}
+    },
+    "rule_design": {
+      "active": "current",
+      "current": {"model": "opus", "effort": null},
+      "candidate": {"model": "opus", "effort": "high"},
+      "escalate": {"model": "opus", "effort": "xhigh", "after_failures": 1}
+    },
+    "ops_script": {
+      "active": "current",
+      "current": {"model": "sonnet", "effort": null},
+      "candidate": {"model": "sonnet", "effort": "high"},
+      "escalate": {"model": "opus", "effort": null, "after_failures": 2}
+    }
+  }
+}

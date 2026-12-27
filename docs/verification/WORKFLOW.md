@@ -138,6 +138,7 @@ rm ~/.claude/notify/STOP_VERIFY
 - 로그: `logs/verify_runner/<날짜>/` (30일 뒤 자동 삭제).
 - **모델은 슬롯마다 러너가 고른다**(2026-10-09, `vq.py runner model --slot S`): 기계 발견만 확인하는 슬롯 → `VQ_FINDING_MODEL`(기본 haiku),
   전체 대조(audit·no_source·no_structure·error)·적재 0행·fixed 재확인 슬롯 → `VQ_FULL_MODEL`(기본 sonnet). 근거: 실슬롯 A/B `docs/verification/model_parity_2026-10-09.md`.
+  모델·effort 배정표는 `scripts/runner_models.json`(수정 러너와 공용, 2026-12-27 — `docs/verification/runner_cost_2026-12-27.md`). 같은 근거로 결론 없는 회차가 2번이면 그 슬롯은 보류함.
   `VQ_MODEL` 을 주면 모든 슬롯을 그 모델로 강제한다. 그 밖 옵션: `VQ_MAX_TURNS`(60, 2026-11-17 이전 120), `VQ_RUN_TIMEOUT`(2700초), `VQ_CLAUDE_ARGS`(추가 플래그).
 - 규칙·검증 도구를 바꾸면 `scripts/verify_sim/`(읽기 전용 실슬롯 A/B)으로 Haiku·Sonnet 결과가 같은지 다시 확인한다.
 - 탭 정리(2026-09-25 변경): 회차가 끝날 때마다 러너가 **열린 DART 탭을 전부 훑어서**, 캠페인 필링이면서 지금 점유 중인 슬롯이 아닌 탭을 AppleScript 로 닫는다(`vq.py stale-tabs`). 모델이 같은 회사의 다른 기간 공시를 비교용으로 여는 경우와 러너 재시작으로 이력을 잃는 경우에도 남지 않는다. 캠페인 대상이 아닌 공시 탭(직접 연 탭)은 건드리지 않는다. 처음 한 번 macOS 가 "터미널이 Chrome 을 제어" 권한을 물으면 허용한다.

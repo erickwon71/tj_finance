@@ -30,12 +30,12 @@ RUN_TIMEOUT="${VQ_RUN_TIMEOUT:-2700}"          # 45 min per slot
 # 120 -> 60 on 2026-11-17 (Pro plan from 11-18): one long run takes a large share of the Pro
 # 5-hour window. A run cut at 60 turns ends `incomplete` and the slot is tried again later.
 MAX_TURNS="${VQ_MAX_TURNS:-60}"
-# Model per slot (2026-10-09 A/B, docs/verification/model_parity_2026-10-09.md): slots that only
-# confirm machine findings -> VQ_FINDING_MODEL (haiku), full comparison / re-check -> VQ_FULL_MODEL
-# (sonnet). VQ_MODEL, when set, forces one model for every slot.
+# Model/effort per slot: scripts/runner_models.json (2026-10-09 A/B for the current assignment,
+# docs/verification/model_parity_2026-10-09.md). VQ_FINDING_MODEL / VQ_FULL_MODEL override the file,
+# VQ_MODEL forces one model for every slot.
 FORCE_MODEL="${VQ_MODEL:-}"
-FINDING_MODEL="${VQ_FINDING_MODEL:-haiku}"
-FULL_MODEL="${VQ_FULL_MODEL:-sonnet}"
+FINDING_MODEL="${VQ_FINDING_MODEL:-}"
+FULL_MODEL="${VQ_FULL_MODEL:-}"
 MODEL="${FORCE_MODEL:-auto}"
 PAUSE="${VQ_PAUSE:-30}"
 MIN_FREE_GB="${VQ_MIN_FREE_GB:-50}"
@@ -283,8 +283,8 @@ close_new_tabs() {
 # itself gets SIGALRM at the deadline - no watchdog subshell, no orphaned sleep.
 # ${EXTRA_ARGS[@]+...}: an empty array is "unbound" under `set -u` in bash 3.2.
 run_claude() {  # $1 = prompt, $2 = log file; returns claude's exit code (124 on timeout)
-  perl -e 'alarm shift; exec @ARGV' "$RUN_TIMEOUT" \
-    claude -p "$1" --output-format json --max-turns "$MAX_TURNS" --model "$MODEL" \
+  perl -e 'alarm shift; exec @ARGV' "${SLOT_TIMEOUT:-$RUN_TIMEOUT}" \
+    claude -p "$1" --output-format json --max-turns "$MAX_TURNS" --model "$MODEL" ${EFFORT:+--effort "$EFFORT"} \
     --chrome --permission-mode dontAsk \
     --allowedTools "${ALLOWED_TOOLS[@]}" --disallowedTools "${DISALLOWED_TOOLS[@]}" \
     ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} \
@@ -311,12 +311,15 @@ main() {
   ops_runner_begin verify
   trap 'exit 130' INT
   trap 'ops_runner_exit verify $?' EXIT
-  log "verify 러너 시작 (model=$MODEL: 발견확인 $FINDING_MODEL / 전체대조·재확인 $FULL_MODEL, timeout=${RUN_TIMEOUT}s, max-turns=$MAX_TURNS)"
+  log "verify 러너 시작 (model=$MODEL: 발견확인 ${FINDING_MODEL:-설정파일} / 전체대조·재확인 ${FULL_MODEL:-설정파일}, timeout=${RUN_TIMEOUT}s, max-turns=$MAX_TURNS)"
 
   # Full-model slots claimed outside kv runner.full_model_hours are handed back and skipped
   # until the window opens (Pro plan, docs/plans/pro_plan_budget_policy_2026-11-17.md).
   # Entries are "<scope>/<slot>" (a report slot and a note slot of the same company share a key).
   DEFERRED=()
+  # Slots that ended without a conclusion twice on the same evidence: not claimed again by this process
+  # (the record file keeps the count, so a restart holds them again after one claim).
+  HELD=()
 
   while :; do
     if [ -e "$STOP_FILE" ]; then
@@ -368,11 +371,11 @@ main() {
     fi
 
     SCOPE=report
-    ex=(); for d in ${DEFERRED[@]+"${DEFERRED[@]}"}; do [ "${d%%/*}" = report ] && ex+=("${d#*/}"); done
+    ex=(); for d in ${DEFERRED[@]+"${DEFERRED[@]}"} ${HELD[@]+"${HELD[@]}"}; do [ "${d%%/*}" = report ] && ex+=("${d#*/}"); done
     slot=$("${VQ[@]}" claim --json ${ex[@]+--exclude "${ex[@]}"} | jq -r '.slot // empty')
     if [ -z "$slot" ]; then
       for sc in "${SCOPES[@]}"; do
-        ex=(); for d in ${DEFERRED[@]+"${DEFERRED[@]}"}; do [ "${d%%/*}" = "$sc" ] && ex+=("${d#*/}"); done
+        ex=(); for d in ${DEFERRED[@]+"${DEFERRED[@]}"} ${HELD[@]+"${HELD[@]}"}; do [ "${d%%/*}" = "$sc" ] && ex+=("${d#*/}"); done
         slot=$("${VQ[@]}" claim --scope "$sc" --json ${ex[@]+--exclude "${ex[@]}"} | jq -r '.slot // empty')
         if [ -n "$slot" ]; then SCOPE=$sc; break; fi
       done
@@ -397,12 +400,28 @@ main() {
     day_dir="$LOG_ROOT/$(date '+%Y-%m-%d')"
     mkdir -p "$day_dir"
     logf="$day_dir/${SCOPE}_${slot//:/_}_$(date '+%H%M%S').json"
+    EFFORT=""; SLOT_TIMEOUT=""; record=()
     if [ -n "$FORCE_MODEL" ]; then
       MODEL="$FORCE_MODEL"; why="forced"
     else
-      pick=$("${VQ[@]}" runner model --scope "$SCOPE" --slot "$slot" --finding-model "$FINDING_MODEL" --full-model "$FULL_MODEL")
+      pick=$("${VQ[@]}" runner model --scope "$SCOPE" --slot "$slot" \
+             ${FINDING_MODEL:+--finding-model "$FINDING_MODEL"} ${FULL_MODEL:+--full-model "$FULL_MODEL"})
       MODEL=$(printf '%s' "$pick" | jq -r '.model // empty'); why=$(printf '%s' "$pick" | jq -r '.reason // empty')
-      [ -n "$MODEL" ] || { MODEL="$FULL_MODEL"; why="fallback"; }
+      if [ -n "$MODEL" ]; then
+        EFFORT=$(printf '%s' "$pick" | jq -r '.effort // empty')
+        SLOT_TIMEOUT=$(printf '%s' "$pick" | jq -r '.timeout_s // empty')
+        record=(--task "$(printf '%s' "$pick" | jq -r '.task')" --evidence "$(printf '%s' "$pick" | jq -r '.evidence')")
+        [ "$(printf '%s' "$pick" | jq -r '.escalated')" = true ] && record+=(--escalated)
+      else
+        MODEL="${FULL_MODEL:-sonnet}"; why="fallback"
+      fi
+      if [ "$(printf '%s' "$pick" | jq -r '.hold // false')" = true ]; then
+        "${VQ[@]}" runner defer --scope "$SCOPE" --slot "$slot" >/dev/null \
+          || log "슬롯 반납 실패: $slot (리스 만료로 풀림)"
+        HELD+=("$SCOPE/$slot")
+        log "새 근거 없음 - 보류함: $SCOPE $slot ($why, 결론 없는 회차 반복)"
+        continue
+      fi
       if [ "$why" != "findings" ] && [ "${full_wait:-0}" -gt 0 ]; then
         "${VQ[@]}" runner defer --scope "$SCOPE" --slot "$slot" >/dev/null \
           || log "슬롯 반납 실패: $slot (리스 만료로 풀림)"
@@ -424,7 +443,8 @@ main() {
     snap=$(snapshot_tabs)
     run_claude "$prompt" "$logf"
     rc=$?
-    res=$("${VQ[@]}" runner finish --scope "$SCOPE" --run-id "$run_id" --log "$logf" --exit-code "$rc")
+    res=$("${VQ[@]}" runner finish --scope "$SCOPE" --run-id "$run_id" --log "$logf" --exit-code "$rc" \
+          --slot "$slot" --model "$MODEL" ${EFFORT:+--effort "$EFFORT"} ${record[@]+"${record[@]}"})
     log "run $run_id 종료(rc=$rc): $res"
     fresh=$(close_new_tabs "$snap")
     [ -n "$fresh" ] && [ "$fresh" != "0" ] && log "회차 새 탭 ${fresh}개 닫음"

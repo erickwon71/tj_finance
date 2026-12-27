@@ -2265,6 +2265,31 @@ def _prior_caption_word(table) -> str | None:
     return None
 
 
+# R459 (2026-12-27, HLB바이오스텝 20230515002065 table 66): a table named prior by the line above it (R419-b/R440) is prior
+# in every value column: the word also leads the columns that print no header of their own (they were loaded as current).
+_R459_PRIOR_TABLE_WHOLE = True
+# R459-b (케이티앤지 20220516002604 table 40): a header that only names PRIOR points ('전기초' | '전반기말' | '전분기분양수익')
+# agrees with the caption and should not block R440. OFF until the user approves its backfill (over 20,000 filings).
+_R459B_PRIOR_HEADER_AGREES = False
+_CURRENT_PERIOD_WORD = re.compile(r"당기|당분기|당반기|당해|당년")
+
+
+def _header_blocks_prior_caption(labels) -> bool:
+    """True when the column path says something about the period that the caption above must not override."""
+    if _R459B_PRIOR_HEADER_AGREES:
+        return any(_CURRENT_PERIOD_WORD.search(l or "") or _note_scope.period_rank(l) == 0 for l in labels)
+    return any(_ANY_PERIOD_WORD.search(l or "") or _note_scope.period_rank(l) is not None for l in labels)
+
+
+def _lead_column_labels(labels: dict[int, str], lead: str, n_cols: int) -> dict[int, str]:
+    """R419-b: `lead` heads the column path of every value column (R459: also of the columns without a header)."""
+    out = {i: (l if l.split(">")[0] == lead else f"{lead}>{l}") for i, l in labels.items()}
+    if _R459_PRIOR_TABLE_WHOLE:
+        for i in range(n_cols):
+            out.setdefault(i, lead)
+    return out
+
+
 def _label_dict_from_header(header_rows, n_header: int, offset: int, width: int) -> dict[int, str]:
     """`_grid_header_split`이 이미 나눈 헤더 구간·offset·width로 {금액열 인덱스: 열 라벨}을
     만든다 — `_build_col_labels`(테이블 전체를 받는 공개 진입점)와 `_emit_note_lines`
@@ -2695,12 +2720,10 @@ def _emit_note_lines(
                     grid_rows[:n_header], n_header, offset, width)
                 _lead = _prior_lead_line(table) if _R419_CORNER_PRIOR_WORD else None
                 if (not _lead and _R440_PRIOR_CAPTION_LINE and note_col_labels
-                        and not any(_ANY_PERIOD_WORD.search(l or "") or _note_scope.period_rank(l) is not None
-                                    for l in note_col_labels.values())):
+                        and not _header_blocks_prior_caption(note_col_labels.values())):
                     _lead = _prior_caption_word(table)    # R440: '나. 전기' / '② 전분기' / '(전기)' ends the paragraph above
                 if _lead:                              # R419-b: '전기 (단위: 천원)' line right above the table
-                    note_col_labels = {i: (l if l.split(">")[0] == _lead else f"{_lead}>{l}")
-                                       for i, l in note_col_labels.items()}
+                    note_col_labels = _lead_column_labels(note_col_labels, _lead, width - offset)
                 _own_rows = [r for r in grid_rows[:n_header] if not _note_scope.is_full_width_prior_banner(r, width)]
                 if len(_own_rows) < n_header:
                     _own = _label_dict_from_header(_own_rows, n_header, offset, width)

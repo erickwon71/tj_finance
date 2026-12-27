@@ -187,7 +187,13 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn75"
+TOOL_VERSION = "mn76"
+# mn76 (2026-12-27, POSCO홀딩스 20150331003151 table 108, S-Oil 20150331002919 table 119, 케이피엠테크 20190814002026 table 19):
+# a valueless DB cell keeps the printed text in value_raw, but three prints of it were not read back, so the source side reported
+# a missing cell for text the DB holds: digits broken by line breaks inside brackets ('(10,170,07\n4\n)'), dot-grouped thousands
+# ('538.897'), and the 2nd+ amount of a multi-amount cell ('281,457\n9,595', read by its first amount only).
+_MN76_PRINTED_RAW_CELL = True
+_MN76_DOT_THOUSANDS = re.compile(r"\(?-?\d{1,3}(?:\.\d{3})+\)?")
 # mn75 (2026-12-27, 라닉스 20210514001527 table 61): a DECIMAL amount printed with its own unit, '6,149.72원/주' (R433/R415) or
 # '1,607.56 원', is stored by the loader as the ROUND_HALF_UP integer. The source side read neither form, so the stored amount was
 # reported as an extra DB cell (note extra_row). '1,161.20원' without a space stays with mn46.
@@ -1004,6 +1010,12 @@ def _skipped_amounts(r) -> set:
         v = _read_decimal_won_unit(raw)          # mn75: a cell left without value_won still prints this amount
     if v is not None:
         out.add(abs(v))
+    if _MN76_PRINTED_RAW_CELL and raw:
+        v76 = _read_source_cell(raw)             # mn76: the same print reads as the same number on both sides
+        if v76 is not None and v76 != mc._EMPTY:
+            out.add(abs(v76))
+        if _MN76_DOT_THOUSANDS.fullmatch(raw.strip()):
+            out.add(int(re.sub(r"\D", "", raw)))
     return out | {-v for v in out}
 
 
@@ -1067,6 +1079,11 @@ def tables_from_rows(rows) -> list[DbTable]:
                 t.skipped.append((_label_parts(r.label_raw), _skipped_amounts(r), _leading_amount(r)))
                 continue
             t.amounts.append((v, r.label_raw or "", r.col_label or "", r.row_order, r.col_index))
+            if _MN76_PRINTED_RAW_CELL:
+                # mn76: the other amounts printed in the same cell are stored too ('281,457\n9,595')
+                rest = _skipped_amounts(r) - {v, -v}
+                if rest:
+                    t.skipped.append((_label_parts(r.label_raw), rest, None))
             continue
         if r.value_won == 0:
             continue

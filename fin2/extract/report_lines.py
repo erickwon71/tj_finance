@@ -2680,6 +2680,7 @@ def _emit_note_lines(
                     and _note_scope._R417_BODY_PERIOD_BANNER
                     and _note_scope.header_tail_is_period_banner(grid_rows[n_header - 1])):
                 n_header -= 1
+            below_banner_labels = None          # R457: the column labels without a swallowed full-width '전기' row
             if n_header is None:
                 # 헤더 구간을 못 찾았다(데이터가 첫 행부터 시작 — 실전에서 드묾, `_table_has_
                 # data_rows` 게이트를 통과한 표는 항상 어딘가에 콤마금액 행이 있으므로
@@ -2700,6 +2701,10 @@ def _emit_note_lines(
                 if _lead:                              # R419-b: '전기 (단위: 천원)' line right above the table
                     note_col_labels = {i: (l if l.split(">")[0] == _lead else f"{_lead}>{l}")
                                        for i, l in note_col_labels.items()}
+                _own_rows = [r for r in grid_rows[:n_header] if not _note_scope.is_full_width_prior_banner(r, width)]
+                if len(_own_rows) < n_header:
+                    _own = _label_dict_from_header(_own_rows, n_header, offset, width)
+                    below_banner_labels = {i: _own.get(i) for i in note_col_labels}
                 # R293: no '.'-restoration in columns whose header says non-monetary (rates)
                 nm_cols = frozenset(i for i, lbl in note_col_labels.items()
                                     if _units.column_is_non_money(lbl))
@@ -2741,7 +2746,10 @@ def _emit_note_lines(
                 elif _note_scope.body_period_banner(row.account_name, row.raw_amounts) is not None:
                     banner = row.account_name
                     continue                    # a banner prints no amount: no row to emit either way
-                row_col_labels = ({i: _note_scope.banner_col_label(banner, l) for i, l in note_col_labels.items()}
+                # R457: a current banner row ends a full-width '전기' row above it, which is then no part of the column path
+                own_labels = (below_banner_labels if below_banner_labels is not None and banner is not None
+                              and _note_scope.body_period_banner(banner, ()) == 0 else note_col_labels)
+                row_col_labels = ({i: _note_scope.banner_col_label(banner, l) for i, l in own_labels.items()}
                                   if banner is not None else note_col_labels)
                 # R290 — R160 (user decision 2026-10-12) for the notes: an unresolved '.' cell
                 # ('6,193,584.95', '9,588,934.00', '125.605') is NOT read as a number but its ROW is

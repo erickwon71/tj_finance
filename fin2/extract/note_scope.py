@@ -195,6 +195,22 @@ def header_tail_is_period_banner(grid_row) -> bool:
     return body_period_banner(cells[0], ()) == 1
 
 
+# R457 (2026-12-27, 엠브레인 20220512000954 consolidated table 14): the first banner of a two-period table is ONE cell over the full table
+# width ('전기' COLSPAN=7). The header split takes it as a header level, so every column path ends in '>전기', also below the later '당분기'
+# banner row. The banner names the rows up to the next banner only, it is no part of the column.
+_R457_FULL_WIDTH_BANNER_IS_NO_COLUMN = True
+
+
+def is_full_width_prior_banner(grid_row, width: int) -> bool:
+    """R457 - True for a grid row that is one printed cell over the whole table width holding only a prior-period banner word."""
+    cells = list(grid_row or ())
+    if not _R457_FULL_WIDTH_BANNER_IS_NO_COLUMN or not cells or any(c.inherited for c in cells):
+        return False
+    first, rest = cells[0], cells[1:]
+    return (first.colspan >= width > 1 and not rest
+            and body_period_banner(first.text, ()) == 1)
+
+
 _R417D_PRIOR_COLUMN_KEEPS = True
 _BARE_PRIOR_LEAD = re.compile(r"^(?:전전?기|전분기|전반기|직전기)(?:말|초)?$")
 

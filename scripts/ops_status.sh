@@ -21,7 +21,7 @@ hr() { printf '\n== %s ==\n' "$1"; }
 hr "fix 러너 (camp_err_review) 마지막 회차"
 runs="$WT_ROOT/camp_err_review/logs/fix_runner/runs.tsv"
 if [ -s "$runs" ]; then tail -4 "$runs" | cut -c1-160; else echo "(기록 없음 - 러너가 아직 돈 적 없음)"; fi
-pgrep -f 'scripts/fix_runner\.sh' >/dev/null 2>&1 && echo "상태: 실행 중" || echo "상태: 정지(tmux fixit 에서 scripts/fix_runner.sh 시작 필요)"
+pgrep -f "$FIX_RUNNER_PROC_PATTERN" >/dev/null 2>&1 && echo "상태: 실행 중" || echo "상태: 정지(tmux fixit 에서 scripts/fix_runner.sh 시작 필요)"
 
 hr "재적재"
 if pgrep -fl "$RELOAD_PROC_PATTERN" >/dev/null 2>&1; then

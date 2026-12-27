@@ -280,10 +280,44 @@ def test_reload_running_ignores_a_fix_session_that_only_mentions_the_command(tmp
     try:
         for _ in range(20):
             subprocess.run(["sleep", "0.1"])
-        assert sh("reload_running && echo yes || echo no", tmp_path) == "no"
+        assert _matches_pid("RELOAD_PROC_PATTERN", p.pid, tmp_path) == "no"
     finally:
         p.kill()
         p.wait()
+
+
+def _matches_pid(pattern_var: str, pid: int, tmp_path: Path) -> str:
+    # Only this test's own process counts: the real machine may run a fix runner or reload at the same time.
+    return sh(f'pgrep -f "${pattern_var}" | grep -qx {pid} && echo yes || echo no', tmp_path)
+
+
+def test_fix_runner_status_ignores_a_fix_session_that_names_the_runner(tmp_path):
+    # The fix session's `claude -p` prompt names "scripts/fix_runner.sh", so a substring match reported the runner as running
+    # while it was stopped. Only the runner's own `bash scripts/fix_runner.sh` process may count.
+    p = subprocess.Popen(["bash", "-c", "exec -a 'claude -p prompt names scripts/fix_runner.sh in text' sleep 5"])
+    try:
+        for _ in range(20):
+            subprocess.run(["sleep", "0.1"])
+        assert _matches_pid("FIX_RUNNER_PROC_PATTERN", p.pid, tmp_path) == "no"
+    finally:
+        p.kill()
+        p.wait()
+    q = subprocess.Popen(["bash", "-c", "exec -a '/bin/bash /x/scripts/fix_runner.sh' sleep 5"])
+    try:
+        for _ in range(20):
+            if _matches_pid("FIX_RUNNER_PROC_PATTERN", q.pid, tmp_path) == "yes":
+                break
+            subprocess.run(["sleep", "0.1"])
+        assert _matches_pid("FIX_RUNNER_PROC_PATTERN", q.pid, tmp_path) == "yes"
+    finally:
+        q.kill()
+        q.wait()
+
+
+def test_ops_status_uses_the_fix_runner_pattern():
+    text = (ROOT / "scripts" / "ops_status.sh").read_text(encoding="utf-8")
+    assert "FIX_RUNNER_PROC_PATTERN" in text
+    assert "pgrep -f 'scripts/fix_runner\\.sh'" not in text
 
 
 def test_ops_status_uses_the_same_reload_pattern():

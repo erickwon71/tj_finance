@@ -241,6 +241,10 @@ first_free() {
 # "scripts/vq.py batch reload:*" in its allow list, so the reload worker waited forever behind a fix session.
 RELOAD_PROC_PATTERN='^[^ ]*python[0-9.]* ([^ ]*/)?scripts/vq\.py batch reload( |$)'
 
+# The fix runner itself: `bash [path/]scripts/fix_runner.sh`. Anchored: the fix session's `claude -p` prompt also names
+# scripts/fix_runner.sh, and a substring match reported the runner as running while it was stopped.
+FIX_RUNNER_PROC_PATTERN='^(/bin/)?bash (.*/)?scripts/fix_runner\.sh'
+
 # reload_running -> 0 when a `vq.py batch reload` runs in ANY worktree (two reloads must never overlap).
 reload_running() {
   pgrep -f "$RELOAD_PROC_PATTERN" >/dev/null 2>&1

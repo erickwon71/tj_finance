@@ -2159,6 +2159,33 @@ def _build_col_labels(table) -> dict[int, str]:
 _R419_CORNER_PRIOR_WORD = True
 _CORNER_PRIOR = re.compile(r"^(?:전전?기|전분기|전반기|직전기)(?:말|초)?$")
 
+# R461 (2026-12-27): the R419 corner word also counts when (a) a value column has no header of its own (와이투솔루션
+# 20220516001650: it stayed current while its siblings were dropped), and (b) the label area spans several header
+# columns ('전 기 | 지분율 | ...', '전기 | 회사명 | ...'). The word must be the leftmost cell, and nothing else in the
+# header may name a period.
+_R461_HEADERLESS_COLUMNS = True
+_R461_CORNER_WORD_WITH_STUB_HEADERS = True
+
+
+def _corner_word_with_stubs(header_rows, offset: int) -> str | None:
+    """R461 (b): the leftmost corner cell is a prior-period word, the other corner cells are plain stub headers.
+    Note tables only (statement column paths are not touched)."""
+    first = next((r for r in header_rows
+                  if not all(c.text.replace(" ", "").startswith("(단위") for c in r if c.text.strip())), None)
+    cells = sorted((c for c in (first or ()) if not c.inherited and c.grid_col < offset and c.text.strip()),
+                   key=lambda c: c.grid_col)
+    if len(cells) < 2:
+        return None
+    word = " ".join(cells[0].text.split())
+    if cells[0].grid_col != 0 or not _CORNER_PRIOR.match(word.replace(" ", "")):
+        return None
+    if any(_ANY_PERIOD_WORD.search(c.text.replace(" ", "")) for c in cells[1:]):
+        return None
+    if any(_note_scope.period_rank(" ".join(c.text.split())) == 0
+           for row in header_rows for c in row if not c.inherited and c.text.strip()):
+        return None
+    return word
+
 
 def _corner_prior_word(header_rows, offset: int) -> str | None:
     # only the FIRST header row counts: a banner row the header split swallowed under it ('취득원가:') is no corner word
@@ -2269,8 +2296,8 @@ def _prior_caption_word(table) -> str | None:
 # in every value column: the word also leads the columns that print no header of their own (they were loaded as current).
 _R459_PRIOR_TABLE_WHOLE = True
 # R459-b (케이티앤지 20220516002604 table 40): a header that only names PRIOR points ('전기초' | '전반기말' | '전분기분양수익')
-# agrees with the caption and should not block R440. OFF until the user approves its backfill (over 20,000 filings).
-_R459B_PRIOR_HEADER_AGREES = False
+# agrees with the caption and should not block R440. ON since 2026-12-27 (decision #22, backfill over 20,000 filings).
+_R459B_PRIOR_HEADER_AGREES = True
 _CURRENT_PERIOD_WORD = re.compile(r"당기|당분기|당반기|당해|당년")
 
 
@@ -2722,6 +2749,10 @@ def _emit_note_lines(
                 if (not _lead and _R440_PRIOR_CAPTION_LINE and note_col_labels
                         and not _header_blocks_prior_caption(note_col_labels.values())):
                     _lead = _prior_caption_word(table)    # R440: '나. 전기' / '② 전분기' / '(전기)' ends the paragraph above
+                if not _lead and _R419_CORNER_PRIOR_WORD and _R461_HEADERLESS_COLUMNS:
+                    _lead = _corner_prior_word(grid_rows[:n_header], offset)     # R461 (a)
+                if not _lead and _R461_CORNER_WORD_WITH_STUB_HEADERS:
+                    _lead = _corner_word_with_stubs(grid_rows[:n_header], offset)  # R461 (b)
                 if _lead:                              # R419-b: '전기 (단위: 천원)' line right above the table
                     note_col_labels = _lead_column_labels(note_col_labels, _lead, width - offset)
                 _own_rows = [r for r in grid_rows[:n_header] if not _note_scope.is_full_width_prior_banner(r, width)]

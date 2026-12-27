@@ -40,12 +40,12 @@ def test_column_without_header_is_prior_too(tmp_path):
     assert _values(tmp_path, NO_HEADER_COL) == []
 
 
-def test_header_naming_only_a_prior_point_still_wins_while_r459b_is_off(tmp_path):
+def test_header_naming_only_a_prior_point_wins_with_r459b_off(tmp_path, monkeypatch):
+    monkeypatch.setattr(rl, "_R459B_PRIOR_HEADER_AGREES", False)
     assert 1_111_000 in _values(tmp_path, PRIOR_HEADER)
 
 
-def test_r459b_header_naming_only_a_prior_point_agrees_with_the_caption(tmp_path, monkeypatch):
-    monkeypatch.setattr(rl, "_R459B_PRIOR_HEADER_AGREES", True)
+def test_r459b_header_naming_only_a_prior_point_agrees_with_the_caption(tmp_path):
     assert _values(tmp_path, PRIOR_HEADER) == []
     assert 1_111_000 in _values(tmp_path, CURRENT_HEADER)
 

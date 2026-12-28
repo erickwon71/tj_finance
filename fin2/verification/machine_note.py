@@ -187,7 +187,9 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn79"
+TOOL_VERSION = "mn80"
+# mn80 (2026-12-28, R471, 이수앱지스 20140515000758): the loader drops the row blocks of older fiscal terms ('제13기>미수금' under
+# '제14기 1분기>미수금'); the same table test (`note_scope.term_block_marks`) opens those blocks here.
 # mn79 (2026-12-28, R462, 일양약품 20230316000222): the loader reads '제 51(전) 기' as the prior period. Columns follow through the shared
 # `period_rank`; a row that prints only such a term ('제 51(전) 기' ... '제 52(당) 기') opens / closes the prior block here too.
 
@@ -364,6 +366,19 @@ def _blank_break_only_cells(grid) -> list:
     return [["" if c and not c.replace("&cr;", "").strip() else c for c in row] for row in grid]
 
 
+def _term_row_marks(grid) -> dict:
+    """mn80 (R471) - {row index: 1 prior / 0 current} of bare fiscal-term rows, by the loader's own table test."""
+    from fin2.extract import note_scope as ns
+    seq = []
+    for i, row in enumerate(grid):
+        cells = [c for c in row if c and c.strip()]
+        if not cells:
+            continue
+        sub = next((c for c in cells[1:] if c != cells[0]), "")
+        seq.append((i, cells[0], "" if _read_source_cell(sub) is not None else sub))
+    return ns.term_block_marks(seq)
+
+
 def _prior_block_rows(grid) -> set:
     """mn34 (a) - indices of the rows that belong to a prior-period row block: from a row whose leading cell is a
     prior-period marker (exact word, so '전기말 잔액' is no marker) until the next current-period marker. The
@@ -374,6 +389,7 @@ def _prior_block_rows(grid) -> set:
     out = set()
     state = False
     marks = []                                                  # (row index, 1 prior / 0 current) of every marker row
+    terms = _term_row_marks(grid)                               # mn80
     for i, row in enumerate(grid):
         # mn37: the loader reads the block markers with a colon too ("전기 :", "당분기 :" as in the DB column labels)
         # mn41: a marker can sit in the THIRD cell when two label cells above it are rowspan-covered
@@ -427,6 +443,8 @@ def _prior_block_rows(grid) -> set:
             banner = _bracket_prefix_banner(row)                # mn73
             if banner is None and len({c for c in row if c and c.strip()}) == 1:
                 banner = _term_banner(lead)                     # mn79
+            if banner is None:
+                banner = terms.get(i)                           # mn80
         # mn59 (2026-12-20, 노랑풍선 20250319000908 table 16): a header row whose label cell is rowspan-covered starts with
         # the period word ('전기 | 당기 | 해외사업환산차익 | 누 적'). Its other cells are header words, not amounts and not
         # blank, so it is no block marker; read as one it made every data row below a prior row and the table vanished

@@ -547,6 +547,36 @@ def balance_mark(label: str | None, raw_amounts):
     return kind, any((a or "").strip() for a in (raw_amounts or ())), row_marker(label) is not None
 
 
+# R471 (2026-12-28, 이수앱지스 20140515000758 separate table 148): the allowance table prints one row block per fiscal term as the row
+# label, with no '(당)/(전)' word ('제14기 1분기>미수금' / '제13기>미수금' / '제12기>미수금'), so the older terms were stored as current.
+# Only read when the table proves the terms are periods: the newest term comes first, the term right below it is printed too, and
+# the two blocks repeat at least one item label. Then every older term opens a prior block ('합계' under it included).
+_R471_BARE_TERM_ROW_BLOCKS = True
+_BARE_TERM_HEAD = re.compile(r"^제(\d{1,3})기(?:말|초|[1-4]분기(?:말)?|반기(?:말)?)?$")
+
+
+def term_block_marks(seq) -> dict:
+    """R471 - {key: 1 prior / 0 current} of the fiscal-term rows of ONE table. `seq` = [(key, first label cell, rest of the label)]
+    in row order. Empty unless the table qualifies. Shared with the verification side (`machine_note._prior_block_rows`)."""
+    if not _R471_BARE_TERM_ROW_BLOCKS:
+        return {}
+    found: list = []
+    for key, head, sub in seq:
+        m = _BARE_TERM_HEAD.match(re.sub(r"\s+|&cr;", "", head or ""))
+        if m:
+            found.append((key, int(m.group(1)), re.sub(r"\s+|&cr;", "", sub or "")))
+    if not found:
+        return {}
+    top = found[0][1]
+    if top != max(no for _, no, _ in found):           # ascending tables are left as before
+        return {}
+    newest = {sub for _, no, sub in found if no == top and sub}
+    before = {sub for _, no, sub in found if no == top - 1 and sub}
+    if not newest & before:
+        return {}
+    return {key: 0 if no == top else 1 for key, no, _ in found}
+
+
 def prior_row_block_keys(lines, marks=None) -> set:
     """{(basis, table_seq, row_order)} of the note rows inside a prior-period row block (R411-c/d).
 
@@ -558,14 +588,21 @@ def prior_row_block_keys(lines, marks=None) -> set:
         marks = getattr(lines, "note_row_marks", None) if _R411D_MARKER_ROWS else None
     marker: dict = {}
     held: set = set()                                  # R453-b
+    terms: dict = {}                                   # R471: {table: [(key, first label, rest)]}
     for l in lines:
         if getattr(l, "statement", None) != "note" or getattr(l, "row_order", None) is None:
             continue
         key = (l.basis, l.table_seq, l.row_order)
         if key not in marker:
             marker[key] = row_marker(getattr(l, "label_raw", None))
+            head, _, rest = (getattr(l, "label_raw", None) or "").partition(">")
+            terms.setdefault(key[:2], []).append((key, head, rest))
             if held_at_prior_end(getattr(l, "label_raw", None)):
                 held.add(key)
+    for seq in terms.values():
+        for key, m in term_block_marks(sorted(seq, key=lambda s: s[0][2])).items():
+            if marker[key] is None:
+                marker[key] = m
     balance: dict = {}
     for b, t, r, m in (marks or ()):
         if isinstance(m, tuple):                       # R453: a balance row (kind, has_amount, is_exact_marker)

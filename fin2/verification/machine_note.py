@@ -187,7 +187,11 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn84"
+TOOL_VERSION = "mn85"
+# mn85 (2026-12-28, 스틱인베스트먼트 20190328001967 table 92, 넵튠 20181128000449 table 85): a header block whose two stub cells
+# ('당분기 | 회사명') span the header rows is copied down by the filled grid; the lower header row then led with '당분기' and
+# was taken for a body marker (mn50), so the header stopped there and the '전기' / '전분기' columns stayed current.
+_MN85_COPIED_STUB_HEADER = True
 # mn84 (2026-12-28, 아이씨디 20140214000585): an old-layout document with no printed note marker line is read by the loader
 # through the implicit zones (R416-c: a numbered note heading right after the statements). The source side only knew the
 # printed markers, read no note table at all and reported every stored table as extra_table.
@@ -899,7 +903,10 @@ def _prior_columns(grid, current_no: int | None = None) -> set:
         # mn50: a row led by an exact row marker ('전기말') is a data row, not a header row (its text must not name a column)
         # mn63: a banner row whose lead cell is repeated by the next cell ('당기말 | 당기말 | 당기말 | 당기말 | 전기말 | ...',
         # a colspan copied across the grid) is a header row, not a marker row (a marker row is followed by its own cells)
+        # mn85: a lead cell repeating the header row above ('당분기 | 회사명 | ...' spanning the header rows with rowspan, the
+        # filled grid copies it down) is that same header cell, not a marker row of the body
         if (_MN50_MOVEMENT_TABLE and head and re.sub(r"[\s:：]+$", "", re.sub(r"\s+", "", row[0] if row else "")) in (_PRIOR_MARKS | _CURRENT_MARKS)
+                and not (_MN85_COPIED_STUB_HEADER and row[:2] == head[-1][:2])
                 and (not (_MN63_SPANNED_BANNER_IS_HEADER and len(row) > 1 and row[0] == row[1])
                      or _is_spanned_dash_balance_row(row))):
             break

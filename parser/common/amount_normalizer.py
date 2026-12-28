@@ -190,6 +190,9 @@ _DECL_END_RE = re.compile(r'[)）\]\n]')
 
 # '천 원'·'백 만 원' 자간 공백 접합. '주 원'(두 단위)은 건드리지 않는다 — 접두사 목록으로 한정.
 _MONEY_GLUE_RE = re.compile(r'(억|백\s*만|만|천)\s+(원)')
+# R463-b (2026-12-28, 20210315000941): '(단 위 : 백 만원)' split into '백' + '만원', i.e. x10,000. '백' alone is no unit.
+_R463_SPLIT_MILLION_WON = True
+_SPLIT_MILLION_WON_RE = re.compile(r'백\s+만원')
 
 # 금액 토큰. '원/주'(주당 금액)도 금액으로 본다 — 배수는 앞의 금액 단위가 정한다.
 _MONEY_TOKEN_RE = re.compile(
@@ -247,6 +250,18 @@ def _money_multiplier(tok: str) -> Optional[int]:
 
 _DECL_SCAN_MAX = 2_000                    # 한 텍스트에서 검사할 '단위' 출현 수 상한(아래 ★)
 
+# R463 (2026-12-28, 한독 20160329001239 note table 9): the word itself is printed with a gap, '(단 위:천원)'. Only a gap followed
+# by a COLON is the word '단위': without it the print is a column header ('단 위') or another word ('평가단 위원', '집단 위험',
+# '(단 위원 총수의 2/3 이상)'). Switch for the A/B.
+_R463_SPACED_UNIT_WORD = True
+_SPACED_UNIT_WORD_RE = re.compile(r'단\s+위(?=\s*:)')
+
+
+def _declaration_scan_text(text: str) -> str:
+    """The text the declaration readers scan: full-width colon/space folded, '단 위 :' joined to '단위 :' (R463)."""
+    s = text.replace('：', ':').replace('　', ' ')
+    return _SPACED_UNIT_WORD_RE.sub('단위', s) if _R463_SPACED_UNIT_WORD else s
+
 
 def _iter_declarations(text: str):
     """텍스트 안의 **단위 선언마다** 토큰 목록을 yield 한다(원문 표기·순서 보존).
@@ -265,9 +280,9 @@ def _iter_declarations(text: str):
       실측(`scripts/bench_unit_declaration.py`): 정상 표제 2.9 µs · '단위' 400 회 서술문
       236 µs(출현당 ~590 ns). 실제 전수 스윕 처리량은 0.14 s/filing 으로 F1 전과 같다.
     """
-    if not text or "단위" not in text:
+    if not text:
         return
-    s = text.replace('：', ':').replace('　', ' ')
+    s = _declaration_scan_text(text)
     pos = 0
     for _ in range(_DECL_SCAN_MAX):
         i = s.find('단위', pos)              # C 레벨 탐색(정규식 search 보다 싸다)
@@ -306,9 +321,9 @@ def has_blank_unit_declaration(text: str) -> bool:
     안 읽히는 경우("단위으로 환산" 같은 서술문)는 False — 그건 "선언 아님"이지 "선언했는데
     비움"이 아니다.
     """
-    if not text or "단위" not in text:
+    if not text:
         return False
-    s = text.replace('：', ':').replace('　', ' ')
+    s = _declaration_scan_text(text)
     pos = 0
     for _ in range(_DECL_SCAN_MAX):
         i = s.find('단위', pos)
@@ -339,6 +354,8 @@ def _body_tokens(body: str) -> list[str]:
     이 처리가 없으면 '주당순이익'(5자)·'외화단위:천USD'(9자) 때문에 토큰 검사가 실패해
     **선언 전체가 버려진다**(구·신 차분에서 표 19 개 유실로 실측).
     """
+    if _R463_SPLIT_MILLION_WON:
+        body = _SPLIT_MILLION_WON_RE.sub('백만원', body)
     body = _MONEY_GLUE_RE.sub(lambda mm: mm.group(1).replace(' ', '') + mm.group(2), body)
     body = re.sub(r'\s*:\s*', ':', body)     # '주당순이익 : 원' → '주당순이익:원' (짝을 한 토큰으로)
     toks: list[str] = []

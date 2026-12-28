@@ -2226,7 +2226,9 @@ def _first_value_col_prior_word(first, offset: int) -> str | None:
     return word
 
 
-_PRIOR_LEAD_LINE = re.compile(r"^[-\u2022\u00b7\s]*(전전?기|전분기|전반기|직전기)(?:말)?\s*(?:\(\s*단위[^)]*\))?$")
+# R463 (2026-12-28): the unit behind the prior word can be printed '(단 위 : 천원)' - '나. 전기 (단 위 : 원)' (20170331004459 table 57)
+_CAP_UNIT_PAREN = r"\(\s*단\s*위[^)]*\)"
+_PRIOR_LEAD_LINE = re.compile(rf"^[-\u2022\u00b7\s]*(전전?기|전분기|전반기|직전기)(?:말)?\s*(?:{_CAP_UNIT_PAREN})?$")
 
 
 def _lead_text(table) -> str:
@@ -2264,7 +2266,7 @@ _R440_PRIOR_CAPTION_LINE = True
 _CAP_WORD = (r"(?:제\s*\d+\s*\(\s*전\s*\)\s*기(?:\s*(?:반기|분기))?"
              r"|전\s*전?\s*기(?:\s*[말초])?|전\s*분\s*기(?:\s*[말초])?|전\s*반\s*기(?:\s*[말초])?|직전\s*기|전년\s*동\s*(?:기|분기|반기))")
 _CAP_MARK = (r"(?:[-\u2022\u00b7]|[\u2460-\u2473]|\(\s*\d{1,2}\s*\)|\d{1,2}\s*\)|[가-하]\s*[.)]|\(\s*[가-하]\s*\))")
-_CAP_UNIT = r"(?:\(\s*단위[^)]*\))?\s*$"
+_CAP_UNIT = rf"(?:{_CAP_UNIT_PAREN})?\s*$"
 _CAP_MARKED = re.compile(rf"{_CAP_MARK}\s*(?:[<\[（(「]\s*)?({_CAP_WORD})(?:\s*[>\]）)」])?\s*{_CAP_UNIT}")
 _CAP_BARE_ERA = re.compile(rf"^\s*(제\s*\d+\s*\(\s*전\s*\)\s*기(?:\s*(?:반기|분기))?)\s*{_CAP_UNIT}")   # the whole paragraph is '제 5(전) 기'
 _CAP_BRACKETED = re.compile(rf"[<\[（(「]\s*({_CAP_WORD})\s*[>\]）)」]\s*{_CAP_UNIT}")

@@ -187,8 +187,11 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn85"
-# mn85 (2026-12-28, 스틱인베스트먼트 20190328001967 table 92, 넵튠 20181128000449 table 85): a header block whose two stub cells
+TOOL_VERSION = "mn86"
+# mn86 (2026-12-28, 태양금속공업 20220630000614 table 71): a guarantee / credit-line table stacks the bank names and amounts
+# inside one row while the first text cell (the company) is a single line. The loader splits the row line by line; the
+# source side read one amount only and reported the stored table as extra_table. See _inner_stacked_lines.
+# mn85(2026-12-28, 스틱인베스트먼트 20190328001967 table 92, 넵튠 20181128000449 table 85): a header block whose two stub cells
 # ('당분기 | 회사명') span the header rows is copied down by the filled grid; the lower header row then led with '당분기' and
 # was taken for a body marker (mn50), so the header stopped there and the '전기' / '전분기' columns stayed current.
 _MN85_COPIED_STUB_HEADER = True
@@ -653,6 +656,35 @@ def _stacked_lines(row, label: str):
     return [(labs[j], [(col, ls[j].strip()) for col, ls in cols]) for j in range(n)]
 
 
+_MN86_INNER_LABEL_STACK = True
+
+
+def _inner_stacked_lines(row):
+    """mn86 - a stacked row whose per-line names are NOT in the first text cell
+    ('(주)프라이맥스' | '금융리스 및&cr;일반대출' | 'A은행&cr;B은행&cr;C은행' | '상환일&cr;까지' | '1,000&cr;2,000&cr;3,000').
+    Narrow shape: every cell that prints an amount has the same n >= 3 lines, all of them amounts, and a text cell
+    before them has exactly n non-empty lines. Cells with another line count are wrapped text."""
+    amount_cols, n, first = [], 0, None
+    for col, cell in enumerate(row):
+        if not cell:
+            continue
+        lines = [x.strip() for x in cell.split(_CR)]
+        read = [_read_source_cell(x) if x else None for x in lines]
+        if all(v is None or v == mc._EMPTY for v in read):
+            continue
+        if len(lines) < 3 or (n and len(lines) != n) or any(v is None for v in read):
+            return None
+        n, first = len(lines), col if first is None else first
+        amount_cols.append((col, lines))
+    if not amount_cols:
+        return None
+    for col in range(first - 1, -1, -1):
+        labs = [x.strip() for x in (row[col] or "").split(_CR)]
+        if len(labs) == n and all(labs):
+            return [(labs[j], [(c, ls[j]) for c, ls in amount_cols]) for j in range(n)]
+    return None
+
+
 _SPLIT_DIGITS = re.compile(r"^[\d,()\-\s]+$")
 _DOT_GROUPED = re.compile(r"^(\(?-?)(\d{1,3}(?:[.,]\d{3})+)(\)?)$")
 _DECIMAL_CELL = re.compile(r"^\(?-?(\d{1,3}(?:,\d{3})*\.\d+|\d+\.\d+)원?\)?$")   # mn35: also '6928.76' (no grouping)
@@ -1048,6 +1080,8 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
                         break
                 ps_label = inner[-1] if inner else label
                 stacked = _stacked_lines(row, label)
+                if not stacked and _MN86_INNER_LABEL_STACK:
+                    stacked = _inner_stacked_lines(row)
                 if stacked:
                     for lab_line, items in stacked:
                         for col, line in items:

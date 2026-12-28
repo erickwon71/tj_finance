@@ -187,7 +187,10 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn86"
+TOOL_VERSION = "mn87"
+# mn87 (2026-12-28): a printed '&cr;' was read as text. (a) HMM 20170331005062 table 131: the unlabeled total row
+# '&cr; | (497,803)' counted as labelled, so R375 rows were reported missing. (b) 네패스 20190814001975 table 135: the header
+# '&cr;전   기   말' was no prior word, so the prior columns the loader leaves out (R411) were reported missing.
 # mn86 (2026-12-28, 태양금속공업 20220630000614 table 71): a guarantee / credit-line table stacks the bank names and amounts
 # inside one row while the first text cell (the company) is a single line. The loader splits the row line by line; the
 # source side read one amount only and reported the stored table as extra_table. See _inner_stacked_lines.
@@ -804,6 +807,8 @@ def _is_year(v: int) -> bool:
 
 _MN24_BLANK_LABEL = True
 _MN31_BLANK_LABEL_LIMIT = True       # R375: no missing-cell finding from a blank-first-cell source row
+_MN87_BREAK_ONLY_LABEL_IS_BLANK = True
+_MN87_BREAK_IN_HEADER_IS_SPACE = True
 _MN31_LABEL_VALUE_ELSEWHERE = True   # amount + label printed in another table of the basis: not missing
 _GENERIC_TOTAL = re.compile(r"^(합계|소계|총계|계|total)$", re.I)
 _MN25_AMOUNT_IN_LABEL = True
@@ -827,7 +832,9 @@ def _blank_label_flags(tb, grid_filled) -> list:
     except Exception:
         offset = 1
     out = []
-    for r in grid_filled:
+    # mn87 (20170331005062 consolidated table 131, 20171114002055 separate table 30): an unlabeled total row prints '&cr;' as its first
+    # cell. The loader reads that as blank and drops the row (R375); here it counted as a label and every amount was reported missing.
+    for r in _blank_break_only_cells(grid_filled) if _MN87_BREAK_ONLY_LABEL_IS_BLANK else grid_filled:
         flag = bool(r and not r[0] and any(r[1:]))
         if flag and any(c and mc.parse_amount(c) is None and _read_source_cell(c) is None
                         for c in r[1:offset]):
@@ -947,6 +954,8 @@ def _prior_columns(grid, current_no: int | None = None) -> set:
         return set()
     width = max(len(r) for r in head)
     paths = [">".join(r[col] for r in head if col < len(r) and r[col]) for col in range(width)]
+    if _MN87_BREAK_IN_HEADER_IS_SPACE:      # mn87: '&cr;전   기   말' (네패스 20190814001975 table 135) names the prior period
+        paths = [p.replace("&cr;", " ") for p in paths]
     guard = term_guard(paths, current_no)                # mn79 / R462: a current column misprinted as '(전)'
     return {col for col, path in enumerate(paths) if period_rank(path, guard) == 1}
 

@@ -236,6 +236,14 @@ _R474_DIVIDEND_LINE_IS_NO_PRIOR_BANNER = True
 _DIVIDEND_FIGURE = re.compile(r"(?:[-－–—]|\d[\d,]*)(?:원|%)(?![가-힣])|[:：](?:[-－–—]|\d)")
 
 
+# R475 (2026-12-28, 유수홀딩스 20160816002076 separate table 4): inside each period block a table prints the sub-headings '당기손익' and
+# '포괄손익' over the full width. The '당기손익' row under '<제 78(전) 기 반기>' was read as a CURRENT banner, so the prior block was
+# loaded. An amount-free row that is only the name of a profit-or-loss item (optionally with a bracketed or starred footnote) is no
+# period banner. Only a CURRENT reading is withdrawn.
+_R475_ITEM_HEADING_IS_NO_CURRENT_BANNER = True
+_ITEM_HEADING = re.compile(r"^당(?:기|[1-4]?분기|반기)(?:순손익|순이익|순손실|(?:총)?포괄(?:손익|이익|손실)|손익)(?:\([^()]*\)|\*+\d*)*$")
+
+
 def body_period_banner(label: str | None, amounts) -> int | None:
     """R417 - 0/1 when a body row is a period banner ('전기말:', '당기말', '전분기:'): a short row that is
     only a period word and prints no amount. Anything else (a row with a value, a longer text) is None."""
@@ -244,6 +252,8 @@ def body_period_banner(label: str | None, amounts) -> int | None:
     text = re.sub(r"\s+", "", (label or "")).rstrip(":：")
     if _R474_DIVIDEND_LINE_IS_NO_PRIOR_BANNER and _DIVIDEND_FIGURE.search(text) and period_rank(text) == 1:
         return None             # R474
+    if _R475_ITEM_HEADING_IS_NO_CURRENT_BANNER and _ITEM_HEADING.match(text):
+        return None             # R475
     if _R431_QUALIFIED_BANNER:
         # R431: a printed qualifier in brackets ('전기말 (감사받지 아니한 재무제표)', '전기초 (감사받지 아니한 재무제표)') does not make the
         # banner a text line: the period word before it decides (the machine reads the same, mn53)

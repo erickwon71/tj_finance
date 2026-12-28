@@ -20,6 +20,12 @@ def test_r471_older_terms_and_their_totals_are_prior():
     assert _dropped(labels) == [3, 4, 5, 6, 7]
 
 
+def test_r471b_newest_term_written_with_the_interim_word():
+    for newest in ("제43기분기", "제43(1분)기", "제43(반)기말", "제43기 분기"):
+        labels = [f"{newest}>매출채권", "합계", "제42기>매출채권", "합계", "제41기>매출채권"]
+        assert _dropped(labels) == [2, 3, 4], newest
+
+
 def test_r471_table_without_a_repeated_item_is_left():
     assert _dropped(["제14기>보증채무", "제13기>소송", "합계"]) == []
 

@@ -552,7 +552,9 @@ def balance_mark(label: str | None, raw_amounts):
 # Only read when the table proves the terms are periods: the newest term comes first, the term right below it is printed too, and
 # the two blocks repeat at least one item label. Then every older term opens a prior block ('합계' under it included).
 _R471_BARE_TERM_ROW_BLOCKS = True
-_BARE_TERM_HEAD = re.compile(r"^제(\d{1,3})기(?:말|초|[1-4]분기(?:말)?|반기(?:말)?)?$")
+# R471-b: the newest term is also written '제43기분기', '제26(1분)기' or '제23(반)기말'. When it was not read, the term right
+# below it looked like the newest one and stayed as current.
+_BARE_TERM_HEAD = re.compile(r"^제(\d{1,3})(?:\([1-4]분\)|\(반\))?기(?:말|초|[1-4]?분기(?:말)?|반기(?:말)?)?$")
 
 
 def term_block_marks(seq) -> dict:

@@ -31,6 +31,7 @@ from pathlib import Path
 
 from loguru import logger
 
+import functools
 import json
 import re
 import parser.xml.table_extractor as _te
@@ -2226,6 +2227,58 @@ def _first_value_col_prior_word(first, offset: int) -> str | None:
     return word
 
 
+# R464 (2026-12-28, 20180515001728 consolidated table 17 '제37(전)기 | 3개월 미만 | ...', 20220816002032 consolidated table 84): the corner cell
+# (R419/R461) or the first value header over a blank corner (R429) prints the prior period as a fiscal term. Only a cell that is nothing
+# but the term counts. Not read when the header names the current period itself, when a body row is a second header of the current
+# period, or when the number is not below the filing's current one (the current period misprinted as '(전)', as in R462).
+_R464_CORNER_FISCAL_TERM = True
+_TERM_TAIL = r"(?:기|분기|반기|[1-4](?:/4)?분기|말|초|현재|누적)*[:：]?$"
+_CORNER_PRIOR_TERM = re.compile(r"^(?:제?\d{1,3}기?\(전[전분반]?(?:기|분기|반기)?(?:말|초)?\)|\(전전?\)(?=[1-4]|반기|분기|기))" + _TERM_TAIL)
+_EXACT_CURRENT_WORD = re.compile(r"^당(?:기|분기|반기)(?:말|초)?$")
+
+
+def _corner_term_word(grid_rows, n_header: int, offset: int, current_no) -> str | None:
+    """R464 - '전기' when the header corner prints only a prior fiscal term, else None. `current_no` = function that gives the filing's
+    current term number (called only for a table with such a corner)."""
+    def bare(c):
+        return re.sub(r"^[<\[「『]+|[>\]」』]+$", "", re.sub(r"\s+", "", c.text))
+
+    def names_period(t):
+        return bool(_ANY_PERIOD_WORD.search(t) or _CORNER_PRIOR_TERM.match(t) or _note_scope.names_current_term(t))
+
+    header_rows = grid_rows[:n_header]
+    first = next((r for r in header_rows
+                  if not all(c.text.replace(" ", "").startswith("(단위") for c in r if c.text.strip())), None)
+    cells = sorted((c for c in (first or ()) if not c.inherited and c.text.strip()), key=lambda c: c.grid_col)
+    if not cells or not _CORNER_PRIOR_TERM.match(bare(cells[0])):
+        return None
+    if cells[0].grid_col < offset:
+        if cells[0].grid_col != 0 or any(names_period(bare(c)) for c in cells[1:] if c.grid_col < offset):
+            return None
+    elif cells[0].grid_col != offset or len(cells) < 3 or any(names_period(bare(c)) for c in cells[1:]):
+        return None
+    if any(_EXACT_CURRENT_WORD.match(bare(c)) or _note_scope.names_current_term(bare(c))
+           for row in header_rows for c in row if not c.inherited):
+        return None
+    for row in grid_rows[n_header:]:
+        own = [c for c in row if not c.inherited and c.text.strip()]
+        if len(own) > 1 and _note_scope.names_current_term(bare(own[0])):
+            return None
+    no, cur = _note_scope._term_no(bare(cells[0])), current_no()
+    return None if no is not None and cur is not None and no >= cur else "전기"
+
+
+def _filing_term_no(sec_tables) -> int | None:
+    """R464 - the filing's current term number, read from every header cell of its note tables (the corner cells too)."""
+    texts = []
+    for tables in sec_tables.values():
+        for table, _ in tables:
+            if "당" in "".join(table.itertext()):
+                rows, n_header, _, _ = _grid_header_split(table)
+                texts.append([c.text for r in rows[:n_header or 0] for c in r if not c.inherited])
+    return _note_scope.current_term_no(texts)
+
+
 # R463 (2026-12-28): the unit behind the prior word can be printed '(단 위 : 천원)' - '나. 전기 (단 위 : 원)' (20170331004459 table 57)
 _CAP_UNIT_PAREN = r"\(\s*단\s*위[^)]*\)"
 _PRIOR_LEAD_LINE = re.compile(rf"^[-\u2022\u00b7\s]*(전전?기|전분기|전반기|직전기)(?:말)?\s*(?:{_CAP_UNIT_PAREN})?$")
@@ -2706,6 +2759,7 @@ def _emit_note_lines(
             and report_fiscal_year >= _legacy_notes.R416_MIN_FY):
         # R416: an old-layout document has no note SECTION; its note zones are printed marker lines
         sec_tables = _legacy_notes.legacy_note_tables_with_titles(root, body_table_ids)
+    current_no = functools.lru_cache(maxsize=None)(lambda: _filing_term_no(sec_tables))        # R464
     for sec_kind, basis in ((SEC_CONSOL_NOTE, "consolidated"), (SEC_SEP_NOTE, "separate")):
         for table_seq, (table, note_title) in enumerate(sec_tables.get(sec_kind, [])):
             # ★게이트 완화(사용자 결정 D4, 2026-07-31): 콤마 금액 행 **1 개**면 전사한다.
@@ -2758,6 +2812,8 @@ def _emit_note_lines(
                     _lead = _corner_prior_word(grid_rows[:n_header], offset)     # R461 (a)
                 if not _lead and _R461_CORNER_WORD_WITH_STUB_HEADERS:
                     _lead = _corner_word_with_stubs(grid_rows[:n_header], offset)  # R461 (b)
+                if not _lead and _R464_CORNER_FISCAL_TERM:
+                    _lead = _corner_term_word(grid_rows, n_header, offset, current_no)
                 if _lead:                              # R419-b: '전기 (단위: 천원)' line right above the table
                     note_col_labels = _lead_column_labels(note_col_labels, _lead, width - offset)
                 _own_rows = [r for r in grid_rows[:n_header] if not _note_scope.is_full_width_prior_banner(r, width)]

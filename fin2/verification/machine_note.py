@@ -187,7 +187,11 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn83"
+TOOL_VERSION = "mn84"
+# mn84 (2026-12-28, 아이씨디 20140214000585): an old-layout document with no printed note marker line is read by the loader
+# through the implicit zones (R416-c: a numbered note heading right after the statements). The source side only knew the
+# printed markers, read no note table at all and reported every stored table as extra_table.
+_MN84_IMPLICIT_ZONES = True
 # mn82 (2026-12-28, 싸이맥스 20201113000405 table 155): a cell printed in exponent notation ('2.319E+10') is loaded by
 # `report_lines.parse_amount` as 23,190,000,000, but the source side read no amount from it, so the stored cell was
 # reported as an extra DB cell again after each tool version (closed as mn6, re-registered as mn80).
@@ -919,6 +923,7 @@ def _legacy_zone_tables(root) -> list:
     from fin2.extract import legacy_notes as ln
 
     out: list = []
+    elements: list = []                     # mn84: (TAG, element) of the section, the shape `legacy_notes` reads
     inside = False
     current = None
     for el in root.iter():
@@ -941,6 +946,7 @@ def _legacy_zone_tables(root) -> list:
             anc = anc.getparent()
         if nested:
             continue
+        elements.append((tag.upper(), el))
         txt = " ".join("".join(el.itertext()).split())
         # mn36: the printed line breaks '&cr;' are no text; '&cr;나. 연결재무제표 주석&cr;' is the marker '나. 연결재무제표 주석'
         marker_txt = " ".join(txt.replace("&cr;", " ").split())
@@ -953,6 +959,15 @@ def _legacy_zone_tables(root) -> list:
             continue
         if marker_txt and ln._is_note_marker(marker_txt):
             current = ln._marker_kind(marker_txt)
+    if not out and _MN84_IMPLICIT_ZONES and ln._R416C_IMPLICIT_ZONES and not ln._has_note_marker(elements):
+        # mn84: no statement table ids here; the loader's title test closes a zone, the data table check is below
+        # only a real note opening ('일반 사항', '작성기준', '회계정책') opens a zone here, never the loader's generic
+        # numbered heading: that one also opens on '대손충당금 설정현황', whose tables are no financial-statement notes
+        for kind, tables in ln._implicit_zones(elements, set(), clean=lambda t: t.replace("&cr;", " "),
+                                               generic=False).items():
+            basis = "consolidated" if kind == ln.SEC_CONSOL_NOTE else "separate"
+            out += [(basis, el) for el, _ in tables
+                    if not _STATEMENT_TITLE_RE.match(re.sub(r"\s+", "", " ".join(el.itertext()))[:40])]
     return out
 
 

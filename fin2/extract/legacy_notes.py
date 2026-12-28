@@ -101,16 +101,17 @@ def _has_note_marker(elements, symbol: bool = True) -> bool:
     return False
 
 
-def _implicit_opener(txt: str) -> bool:
+def _implicit_opener(txt: str, generic: bool = True) -> bool:
     if _IMPLICIT_START.match(txt) or _IMPLICIT_START_LONG.match(txt):
         return True
-    if not _R416C_GENERIC_OPENER:
+    if not (generic and _R416C_GENERIC_OPENER):
         return False
     head = _extract_note_heading(txt)
     return head is not None and head[0] <= _GENERIC_OPEN_MAX_NO and len(txt) <= 400
 
 
-def _implicit_zones(elements, body_table_ids: set[int], fixed_kind: Optional[str] = None) -> dict[str, list[tuple]]:
+def _implicit_zones(elements, body_table_ids: set[int], fixed_kind: Optional[str] = None,
+                    clean=None, generic: bool = True) -> dict[str, list[tuple]]:
     """R416-c: zones opened by a numbered note-opening heading that follows statement tables (see the switch comment).
 
     The zone kind is the kind of the statement tables printed since the previous zone; when both kinds were printed
@@ -122,7 +123,8 @@ def _implicit_zones(elements, body_table_ids: set[int], fixed_kind: Optional[str
     note_title: Optional[str] = None
     note_no = 0
     for tag, el in elements:
-        txt = " ".join("".join(el.itertext()).split())
+        raw = "".join(el.itertext())
+        txt = " ".join((clean(raw) if clean else raw).split())     # `clean`: a tree that keeps '&cr;' as text (the machine)
         if tag == "TABLE":
             if id(el) in body_table_ids or _STATEMENT_TITLE_TABLE.match(txt[:40]):
                 head = txt[:30]
@@ -146,7 +148,7 @@ def _implicit_zones(elements, body_table_ids: set[int], fixed_kind: Optional[str
                 kinds.add(SEC_CONSOL_NOTE if m.group(1) == "연결" else SEC_SEP_NOTE)
                 continue
         if current is None:
-            if len(kinds) == 1 and tag in ("P", "TITLE") and _implicit_opener(txt):
+            if len(kinds) == 1 and tag in ("P", "TITLE") and _implicit_opener(txt, generic):
                 current, note_title, note_no = next(iter(kinds)), None, 0
             else:
                 continue

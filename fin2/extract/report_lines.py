@@ -2393,7 +2393,8 @@ _CURRENT_PERIOD_WORD = re.compile(r"당기|당분기|당반기|당해|당년")
 # R466 (2026-12-28, 20211115002152 consolidated table 11 '나. 제 61(전) 기' over '당기손익-공정가치측정 금융자산'): the 당기 of a profit-or-loss
 # item or category name ('당기손익…', '당기순이익', '당기총포괄손익', '당기법인세', '당기근무원가') names no period, so it does not block the prior
 # caption. '당기말', '당기 증가', '당기>손익' still do, and so does a header that prints the prior twin of the name ('당기순이익 | 전기순이익').
-_R466_ITEM_NAME_IS_NO_PERIOD = False
+# ON since 2026-12-28 (decision #23, backfill over 20,000 filings).
+_R466_ITEM_NAME_IS_NO_PERIOD = True
 _ITEM_NAME_TAIL = (r"\s*(?:기|[1-4]?\s*분\s*기|반\s*기)\s*(?:순\s*손\s*익|순\s*이\s*익|순\s*손\s*실|(?:총\s*)?포\s*괄\s*(?:손\s*익|이\s*익|손\s*실)"
                    r"|총\s*포\s*괄|손\s*익|이\s*익(?!\s*잉\s*여)|손\s*실(?!\s*충\s*당)|법\s*인\s*세|근\s*무\s*원\s*가)")
 _CURRENT_ITEM_NAME = re.compile("당" + _ITEM_NAME_TAIL)

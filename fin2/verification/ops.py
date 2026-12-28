@@ -1589,6 +1589,28 @@ def _reload_rcept(rcept: str, reason: str, use_sd: bool = False) -> tuple[str, s
     return "done", None
 
 
+# R468: a body that sends all its notes to an attached report legitimately extracts zero note rows.
+_R468_DROP_BODY_NOTES_WHEN_ATTACHED = True
+
+
+def _body_notes_are_attached(rcept: str, file_path: str) -> bool:
+    """R468: may a zero-row note extraction replace the loaded body note rows?
+
+    Both must hold: the body prints a sentence sending the notes as a whole (not only the consolidated ones) to an
+    attached report, and the attachment's note rows are already loaded. Otherwise zero rows is treated as a reading
+    failure and the loaded rows are kept."""
+    if not _R468_DROP_BODY_NOTES_WHEN_ATTACHED:
+        return False
+    from collector.attached_report import body_attached_refs
+    from collector.db import get_session
+
+    if not any(ref.basis_hint is None for ref in body_attached_refs(file_path)):
+        return False
+    with get_session() as s:
+        return s.execute(text("SELECT 1 FROM note_lines WHERE rcept_no = :r AND source_doc IS NOT NULL LIMIT 1"),
+                         {"r": rcept}).first() is not None
+
+
 def _reload_note(rcept: str, reason: str, use_sd: bool = False) -> tuple[str, str | None]:
     """Re-extract one filing and rewrite ONLY its notes (note_lines + the note part of
     report_tables). The statements (report_lines, layer3 corrections) are left alone: a note fix
@@ -1624,7 +1646,7 @@ def _reload_note(rcept: str, reason: str, use_sd: bool = False) -> tuple[str, st
     lines, _corrections = extract_xml_with_corrections(
         file_path, rcept_no=rcept, corp_code=t.corp_code, report_fiscal_year=t.fiscal_year,
         report_fiscal_period=t.fiscal_period, include_notes=True)
-    if not any(l.statement == "note" for l in lines):
+    if not any(l.statement == "note" for l in lines) and not _body_notes_are_attached(rcept, file_path):
         return "failed", "주석 추출 0행 — 기존 적재를 지우지 않고 중단"
     try:
         with get_session() as s:

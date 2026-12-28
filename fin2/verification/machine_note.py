@@ -187,7 +187,16 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn87"
+TOOL_VERSION = "mn88"
+# mn88 (2026-12-29, order 0019): current-period cells reported as extra although DB = original. (a) a number followed by a stray
+# mark ('86727,', '327,747 .', '(3,976,512)_', '8,695,8 08 &cr;===========') or printed '3700원/주' was read as no amount; the loader
+# reads it. (b) 일성건설 20191114001908 table 28: a '전기말' banner copied over every column but the last (blank) one stayed a header
+# level, so every column read as prior and the current block had no source cell.
+_MN88_STRAY_TAIL = True
+_MN88_BANNER_WITH_BLANK_CELLS = True
+# a dot counts only behind a grouped number: '99.' stays an item number (mn14)
+_STRAY_TAIL = re.compile(r"(?:(?<=[\d)])\s*[,_]|(?<=,\d{3})\s*\.|(?<=[\d)])(?:\s|&cr;)*={3,})\s*$")
+_UNGROUPED_WON_PER_SHARE = re.compile(r"(\d{4,})\s*원\s*/\s*주")
 # mn87 (2026-12-28): a printed '&cr;' was read as text. (a) HMM 20170331005062 table 131: the unlabeled total row
 # '&cr; | (497,803)' counted as labelled, so R375 rows were reported missing. (b) 네패스 20190814001975 table 135: the header
 # '&cr;전   기   말' was no prior word, so the prior columns the loader leaves out (R411) were reported missing.
@@ -729,10 +738,17 @@ def _read_source_cell(cell: str):
     first = split_amount_with_tail(cell)
     if first:
         return _read_amount(first)
+    if _MN88_STRAY_TAIL:
+        per_share = _UNGROUPED_WON_PER_SHARE.fullmatch(cell.strip())
+        if per_share:
+            return _read_amount(per_share.group(1))
+        trimmed = _STRAY_TAIL.sub("", cell)
+        if trimmed != cell:
+            return _read_source_cell(trimmed)
     return None
 
 
-_RAW_CAP = 64                                   # note_lines.value_raw is stored cut at 64 characters
+_RAW_CAP = 64                                  # note_lines.value_raw is stored cut at 64 characters
 
 
 def _multi_print(text: str) -> str:
@@ -786,6 +802,8 @@ def _read_db_raw(raw: str):
         # mn10: the loader stores value_raw cut at 64 characters, so the last tail item can be half
         # printed ('...CNY 28,500,000EUR 8' for 'EUR 89,931'); drop that item and read the rest
         first = split_amount_with_tail(_TRAILING_ITEM.sub("", raw))
+    if not first and _MN88_STRAY_TAIL and _STRAY_TAIL.search(raw):
+        return _read_source_cell(raw)            # mn88: a stored print '85,520,' reads like the source cell
     return _read_amount(first) if first else None
 
 
@@ -883,6 +901,8 @@ def _bracket_prefix_banner(row) -> int | None:
 
 
 def _is_full_width_prior_banner(row) -> bool:
+    if _MN88_BANNER_WITH_BLANK_CELLS and len(row) > 1 and row[0] and row[0] == row[1]:
+        row = [c for c in row if c and c.strip()]            # mn88: a colspan copy that leaves trailing cells blank
     return len(row) > 1 and len(set(row)) == 1 and (_bare_marker(row[0]) in _PRIOR_MARKS or _bracket_prefix_banner(row) == 1)
 
 

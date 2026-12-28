@@ -187,7 +187,7 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn82"
+TOOL_VERSION = "mn83"
 # mn82 (2026-12-28, 싸이맥스 20201113000405 table 155): a cell printed in exponent notation ('2.319E+10') is loaded by
 # `report_lines.parse_amount` as 23,190,000,000, but the source side read no amount from it, so the stored cell was
 # reported as an extra DB cell again after each tool version (closed as mn6, re-registered as mn80).
@@ -520,13 +520,23 @@ _MN70_BALANCE_ROWS = True
 _DASH_CELL = re.compile(r"^[-‐‑–—−0]+$")
 
 
+# mn83 (졸스 20140303000298 table 106, 에스바이오메딕스 20190814001560 table 64, 온코크로스 20241107000217 table 28): two gaps of mn70 against
+# the loader, both left a prior block open over the current rows, so the stored current table had no source (extra_table).
+#   (a) behind a date column ('2013.03.31 | 전기말') the loader's label is '2013.03.31>전기말', which is no exact row marker.
+#   (b) a date or a carry-forward word BESIDE the balance word ('당기초 | 2024년 01월 01일', '당기초 | 이월') is no item label.
+_MN83_DATE_COLUMN_BALANCE = True
+_CARRY_WORD = re.compile(r"^(?:전기)?이월$")
+
+
 def _balance_seq(grid) -> list:
     from fin2.extract import note_scope as ns
     seq = []
     for i, row in enumerate(grid):
         raw = [c for c in row if c and c.strip()]
+        dated = False
         while len(raw) > 1 and ns._DATE_TEXT.fullmatch(re.sub(r"\s+|&cr;", "", raw[0])):
             raw = raw[1:]                                       # a date column in front of the label
+            dated = True
         cells = [c.replace("&cr;", "").strip() for c in raw]
         kind = ns.balance_row_kind(cells[0]) if cells else None
         if kind is None and raw and "&cr;" in raw[0] and any("&cr;" in c for c in raw[1:]):
@@ -540,9 +550,17 @@ def _balance_seq(grid) -> list:
             continue
         rest = cells[1:]
         printed = [c for c in rest if _read_source_cell(c) is not None or _DASH_CELL.match(re.sub(r"\s+", "", c))]
-        if any(c not in printed and re.search(r"[가-힣A-Za-z]", c) for c in rest):
+        other = [c for c in rest if c not in printed]
+        if _MN83_DATE_COLUMN_BALANCE and printed:               # mn83 (b)
+            other = [c for c in other if not (ns._DATE_TEXT.fullmatch(re.sub(r"\s+", "", c))
+                                              or _CARRY_WORD.match(re.sub(r"\s+", "", c)))]
+        if any(re.search(r"[가-힣A-Za-z]", c) for c in other):
             continue                                            # a header row or a row with an item label of its own
-        seq.append((i, kind, bool(rest), ns.row_marker(cells[0]) is not None))
+        # mn83 (a) - but a '합계' line right under the balance closes a PRIOR table (JYP 20200330003245 table 135, '2018-12-31 | 전기말'
+        # / '합계'): the loader keeps that total, which is a prior amount, so it stays reported
+        total_below = next((re.sub(r"\s+", "", c) for r in grid[i + 1:i + 2] for c in r if c and c.strip()), "").startswith("합계")
+        exact = ns.row_marker(cells[0]) is not None and not (_MN83_DATE_COLUMN_BALANCE and dated and not total_below)
+        seq.append((i, kind, bool(rest), exact))
     return seq
 
 

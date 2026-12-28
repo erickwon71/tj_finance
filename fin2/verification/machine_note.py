@@ -187,7 +187,12 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn81"
+TOOL_VERSION = "mn82"
+# mn82 (2026-12-28, 싸이맥스 20201113000405 table 155): a cell printed in exponent notation ('2.319E+10') is loaded by
+# `report_lines.parse_amount` as 23,190,000,000, but the source side read no amount from it, so the stored cell was
+# reported as an extra DB cell again after each tool version (closed as mn6, re-registered as mn80).
+_MN82_EXPONENT_CELL = True
+_EXPONENT_CELL = re.compile(r"\s*(?:\(\s*)?-?\d(?:\.\d+)?E\+\d{1,2}\s*\)?\s*")
 # mn81 (2026-12-28, R471-b): the shared term test also reads '제N기분기', '제N(1분)기' and '제N(반)기말' as a term.
 # mn80(2026-12-28, R471, 이수앱지스 20140515000758): the loader drops the row blocks of older fiscal terms ('제13기>미수금' under
 # '제14기 1분기>미수금'); the same table test (`note_scope.term_block_marks`) opens those blocks here.
@@ -644,6 +649,9 @@ def _read_source_cell(cell: str):
     if pair is not None:
         return pair
     from fin2.extract.report_lines import parse_amount as rl_parse, split_amount_with_tail
+    if _MN82_EXPONENT_CELL and _EXPONENT_CELL.fullmatch(cell):
+        exp = rl_parse(cell)                     # mn82: read exponent notation like the loader
+        return int(exp) if exp and exp == int(exp) else None
     if _CR in cell and re.fullmatch(r"[\d,()\-]+(?:&cr;[\d,()\-]+)+", cell):
         cell = cell.replace(_CR, "\n")          # mn18: digits split by a line break inside one cell
     if _WS.search(cell) and _SPLIT_DIGITS.match(cell):

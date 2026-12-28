@@ -228,6 +228,12 @@ _FIGURE_IN_TEXT = re.compile(r"\d[\d,.]*(?:원|%|주|천원|백만원)")
 # R423-b: a per-share line ('전기 : 주당 0.0390036') or any line with a decimal figure is no period banner either
 _R423B_PER_SHARE_LINE = True
 _PER_SHARE_OR_DECIMAL = re.compile(r"주당|\d\.\d")
+# R474 (2026-12-28, 유니셈 20160330001112 separate table 131): a dividend line of a disposition statement that prints no number
+# ('전기 : -원 ( -%)', '전기: -') or whose unit sits only in the bracket R431 strips ('전기 : 200(40%)') is no period banner.
+# Read as a prior banner it dropped the CURRENT '차기이월미처분이익잉여금' / closing balance below it. The text must print, after
+# the period word, a figure or its dash followed by a unit, or a colon followed by one. Only a PRIOR reading is withdrawn.
+_R474_DIVIDEND_LINE_IS_NO_PRIOR_BANNER = True
+_DIVIDEND_FIGURE = re.compile(r"(?:[-－–—]|\d[\d,]*)(?:원|%)(?![가-힣])|[:：](?:[-－–—]|\d)")
 
 
 def body_period_banner(label: str | None, amounts) -> int | None:
@@ -236,6 +242,8 @@ def body_period_banner(label: str | None, amounts) -> int | None:
     if any((a or "").strip() for a in (amounts or ())):
         return None
     text = re.sub(r"\s+", "", (label or "")).rstrip(":：")
+    if _R474_DIVIDEND_LINE_IS_NO_PRIOR_BANNER and _DIVIDEND_FIGURE.search(text) and period_rank(text) == 1:
+        return None             # R474
     if _R431_QUALIFIED_BANNER:
         # R431: a printed qualifier in brackets ('전기말 (감사받지 아니한 재무제표)', '전기초 (감사받지 아니한 재무제표)') does not make the
         # banner a text line: the period word before it decides (the machine reads the same, mn53)

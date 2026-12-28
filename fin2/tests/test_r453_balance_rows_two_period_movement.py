@@ -143,6 +143,31 @@ def test_r456_a_date_range_column_is_no_label_part(monkeypatch):
     assert ns.balance_row_kind("전기초>2020.01.01~2020.06.30") is None
 
 
+def test_r470_an_oddly_printed_date_column_is_no_label_part(monkeypatch):
+    # 20200330003369 '201801.01.', 20210319001314 '19.01.01', 20180515001258 '201.12.31'
+    assert ns.balance_row_kind("전기초>201801.01.") == ns.PRIOR_OPEN
+    assert ns.balance_row_kind("당기초>20.01.01") == ns.CURRENT_OPEN
+    assert ns.balance_row_kind("전기말(당기초)>201.12.31") == ns.CURRENT_OPEN
+    assert ns.balance_row_kind("전기초>1,234.5") is None                  # an amount is no date
+    assert ns.balance_row_kind("전기초>2020.01.01~06.30") is None         # a range keeps the R456 rule
+    monkeypatch.setattr(ns, "_R470_ODD_DATE_SEGMENT", False)
+    assert ns.balance_row_kind("전기초>201801.01.") is None
+
+
+def test_r470_the_prior_block_is_cut_and_the_current_block_is_loaded(tmp_path):
+    def tr(*c):
+        return "<TR>" + "".join(f"<TD>{x}</TD>" for x in c) + "</TR>"
+    body = ("<P>(3) 자본금의 변동내역</P><P>(단위: 주)</P><TABLE>" + tr("구분", "일자", "주식수")
+            + tr("전기초", "19.01.01", "1,100") + tr("전기변동", "19.09.25", "1,200") + tr("전기말", "19.12.31", "1,300")
+            + tr("당기초", "20.01.01", "2,100") + tr("당기변동", "20.09.25", "2,200") + tr("당기말", "20.12.31", "2,300")
+            + "</TABLE>\n")
+    p = tmp_path / "r.xml"
+    p.write_text(HEAD + body + TAIL, encoding="utf-8")
+    lines = extract_report_lines(p, rcept_no="29990101000008", corp_code="99000001",
+                                 report_fiscal_year=2020, report_fiscal_period="FY", include_notes=True)
+    assert {l.value_raw for l in lines if l.statement == "note"} == {"2,100", "2,200", "2,300"}
+
+
 def test_r456_only_the_current_block_of_a_share_count_table_is_loaded(tmp_path):
     def tr(*c):
         return "<TR>" + "".join(f"<TD>{x}</TD>" for x in c) + "</TR>"

@@ -456,6 +456,17 @@ _ROLLOVER_BALANCE = re.compile(r"^전(?:기|분기|반기)말[(/·,]당(?:기|�
 # as '전기초>2020.01.01~2020.06.30'. Taking the two dates out leaves a segment of range punctuation only, which is no label part.
 _R456_DATE_RANGE_SEGMENT = True
 _RANGE_ONLY = re.compile(r"[()（）\[\]]*[~∼〜～\-–—][()（）\[\]]*")
+# R470 (2026-12-28, 디모아 20200330003369 consolidated table 187): the date column is printed in another shape ('201801.01.',
+# '18.01.01', '201.12.31'), so _DATE_TEXT left it in the label and '전기초' was no balance row. A segment that is ONE date-like
+# token (6~9 digits, two or more date separators, no range mark) is no label part either.
+_R470_ODD_DATE_SEGMENT = True
+_ODD_DATE = re.compile(r"\d+(?:[.\-/]\d+){2,}\.?|\d+[.\-/]\d+\.")
+
+
+def _is_odd_date(segment: str) -> bool:
+    return bool(_ODD_DATE.fullmatch(segment)) and 6 <= sum(ch.isdigit() for ch in segment) <= 9
+
+
 _BALANCE_WORD = re.compile(
     r"^(전전?|당)(?:기|[1-4]?분기|반기)의?기?(초|말)"
     r"(?:순부채|순자산|부채|자산)?(?:의?(?:잔액|잔고|금액|순?장부금액|순?장부가액|공정가치|현재))?$")
@@ -468,6 +479,8 @@ def balance_row_kind(label: str | None) -> str | None:
     segs = [s for s in (re.sub(r"\(\)|[:：;]+$", "", s) for s in segs) if s]
     if _R456_DATE_RANGE_SEGMENT:
         segs = [s for s in segs if not _RANGE_ONLY.fullmatch(s)]
+    if _R470_ODD_DATE_SEGMENT:
+        segs = segs[:1] + [s for s in segs[1:] if not _is_odd_date(s)]
     if len(segs) != 1:
         return None
     word = segs[0]

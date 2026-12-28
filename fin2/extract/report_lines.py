@@ -2925,7 +2925,8 @@ def _emit_note_lines(
                 # R457: a current banner row ends a full-width '전기' row above it, which is then no part of the column path
                 own_labels = (below_banner_labels if below_banner_labels is not None and banner is not None
                               and _note_scope.body_period_banner(banner, ()) == 0 else note_col_labels)
-                row_col_labels = ({i: _note_scope.banner_col_label(banner, l) for i, l in own_labels.items()}
+                row_col_labels = ({i: _note_scope.banner_col_label(banner, l, own_labels.values())     # R469
+                                   for i, l in own_labels.items()}
                                   if banner is not None else note_col_labels)
                 # R290 — R160 (user decision 2026-10-12) for the notes: an unresolved '.' cell
                 # ('6,193,584.95', '9,588,934.00', '125.605') is NOT read as a number but its ROW is

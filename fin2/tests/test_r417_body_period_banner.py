@@ -89,6 +89,26 @@ def test_r417d_switch_off():
         ns._R417D_PRIOR_COLUMN_KEEPS = True
 
 
+def test_r469_paired_prior_column_below_a_current_banner():
+    # R469 (SK바이오팜 20210316000773): '회사명>당기말 | 전기말' under a body '당기:' banner keeps the prior column prior
+    cur, prior = "Kinisi Ltd.>당기말>당기말:", "Kinisi Ltd.>전기말>당기말:"
+    assert ns.banner_col_label("당기:", prior, [cur, prior]) == prior
+    assert ns.banner_col_label("당기:", cur, [cur, prior]) == cur
+    assert ns.is_prior_period_label(prior)
+    # no current twin under the same parent: the banner leads as before
+    assert ns.banner_col_label("당기:", prior, [prior]) == f"당기:>{prior}"
+    assert ns.banner_col_label("당반기", "산업재산권>전기말", ["산업재산권>전기말", "합 계>전기말"]) == "당반기>산업재산권>전기말"
+    assert not ns.paired_prior_column(prior, ["Other Co>당기말>당기말:", prior])
+
+
+def test_r469_switch_off():
+    ns._R469_PAIRED_PRIOR_COLUMN_KEEPS = False
+    try:
+        assert ns.banner_col_label("당기:", "A>전기말", ["A>당기말", "A>전기말"]) == "당기:>A>전기말"
+    finally:
+        ns._R469_PAIRED_PRIOR_COLUMN_KEEPS = True
+
+
 def test_r423_figure_text_is_no_period_banner():
     from fin2.extract.note_scope import body_period_banner
     assert body_period_banner("전기 3,300원(66%)", ()) is None       # a dividend label-stack line, not a banner

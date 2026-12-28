@@ -312,7 +312,33 @@ def _header_leads_with_prior_word(header_label: str | None) -> bool:
     return bool(segs) and bool(_BARE_PRIOR_LEAD.match(re.sub(r"\s+", "", segs[0])))
 
 
-def banner_col_label(banner: str | None, header_label: str | None) -> str | None:
+# R469 (2026-12-28, SK바이오팜 20210316000773 consolidated table 37): under a group header ('Kinisi Therapeutics Limited') the table
+# prints '당기말 | 전기말', then full-width banners '당기말:' / '당기:' in the body. R417-d keeps a prior column only when the word is the
+# FIRST path segment, so below '당기:' the '…>전기말>…' column was made current. The pair of columns under one parent proves that the
+# word is a printed column header, not a swallowed banner.
+_R469_PAIRED_PRIOR_COLUMN_KEEPS = True
+_BARE_CURRENT_WORD = re.compile(r"^(?:당기|당분기|당반기)(?:말|초)?$")
+
+
+def paired_prior_column(header_label: str | None, sibling_labels) -> bool:
+    """R469 - True when the column's first period word is a bare prior word and another column of the table prints a bare current
+    word at the same position under the same parent path ('X>당기말' beside 'X>전기말')."""
+    if not _R469_PAIRED_PRIOR_COLUMN_KEEPS:
+        return False
+
+    def split(label):
+        segs = [re.sub(r"\s+", "", s) for s in _segments(label)]
+        at = next((i for i, s in enumerate(segs) if _word_rank([s]) is not None), None)
+        return (None, None) if at is None else (segs[:at], segs[at])
+
+    parent, word = split(header_label)
+    if word is None or not _BARE_PRIOR_LEAD.match(word):
+        return False
+    return any(p == parent and w is not None and _BARE_CURRENT_WORD.match(w)
+               for p, w in (split(l) for l in sibling_labels))
+
+
+def banner_col_label(banner: str | None, header_label: str | None, sibling_labels=()) -> str | None:
     """R417 - the column label of a row below a body period banner. When the banner names the same period
     as the header does, the header label stands; otherwise the banner leads the path (the first period word of
     the path decides, so a prior banner makes the rows prior)."""
@@ -321,8 +347,9 @@ def banner_col_label(banner: str | None, header_label: str | None) -> str | None
     rank = body_period_banner(banner, ())
     if rank is None or rank == period_rank(header_label):
         return header_label
-    if _R417D_PRIOR_COLUMN_KEEPS and rank == 0 and period_rank(header_label) == 1 and _header_leads_with_prior_word(header_label):
-        return header_label         # R417-d: a column that names the prior period is not made current by a '당기말' banner row
+    if _R417D_PRIOR_COLUMN_KEEPS and rank == 0 and period_rank(header_label) == 1 and (
+            _header_leads_with_prior_word(header_label) or paired_prior_column(header_label, sibling_labels)):
+        return header_label         # R417-d / R469: a column that names the prior period is not made current by a banner row
     text = " ".join(banner.split())
     return f"{text}>{header_label}" if header_label else text
 

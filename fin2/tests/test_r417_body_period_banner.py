@@ -109,6 +109,25 @@ def test_r469_switch_off():
         ns._R469_PAIRED_PRIOR_COLUMN_KEEPS = True
 
 
+def test_r472_paired_prior_term_column_below_a_current_banner():
+    # R472 (신원 20230515000851): '제 51(당) 기 1분기 | 제 50(전) 기' under an amount-free '당기변동액' row keeps the prior column prior
+    cur, prior = "(단위: 천원)>제 51(당) 기 1분기", "(단위: 천원)>제 50(전) 기"
+    assert ns.banner_col_label("당기변동액", prior, [cur, prior]) == prior
+    assert ns.banner_col_label("당기변동액", cur, [cur, prior]) == f"당기변동액>{cur}"
+    assert ns.is_prior_period_label(prior)
+    # no current-term twin: the banner leads as before
+    assert ns.banner_col_label("당기변동액", prior, [prior]) == f"당기변동액>{prior}"
+
+
+def test_r472_switch_off():
+    cur, prior = "제 21(당)기", "제 20(전)기"
+    ns._R472_PAIRED_PRIOR_TERM_COLUMN_KEEPS = False
+    try:
+        assert ns.banner_col_label("당기변동액", prior, [cur, prior]) == f"당기변동액>{prior}"
+    finally:
+        ns._R472_PAIRED_PRIOR_TERM_COLUMN_KEEPS = True
+
+
 def test_r423_figure_text_is_no_period_banner():
     from fin2.extract.note_scope import body_period_banner
     assert body_period_banner("전기 3,300원(66%)", ()) is None       # a dividend label-stack line, not a banner

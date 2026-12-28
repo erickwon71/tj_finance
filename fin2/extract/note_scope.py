@@ -338,6 +338,19 @@ def paired_prior_column(header_label: str | None, sibling_labels) -> bool:
                for p, w in (split(l) for l in sibling_labels))
 
 
+# R472 (2026-12-28, 신원 20230515000851 consolidated table 42): the same pair printed as fiscal terms ('제 51(당) 기 1분기 | 제 50(전) 기'),
+# then an amount-free item row in the body ('당기변동액', '당기손익에 포함된 손익', '당기 취득 자기주식수') that R417 reads as a current
+# banner. R417-d / R469 keep bare words only, so the prior-term column was made current. A sibling column that names the current
+# term proves the prior term is a printed column header.
+_R472_PAIRED_PRIOR_TERM_COLUMN_KEEPS = True
+
+
+def paired_prior_term_column(header_label: str | None, sibling_labels) -> bool:
+    """R472 - True when the column names the prior period by a fiscal term and another column of the table names the current term."""
+    return (_R472_PAIRED_PRIOR_TERM_COLUMN_KEEPS and _prior_term_at(list(_segments(header_label))) is not None
+            and any(names_current_term(l) for l in sibling_labels))
+
+
 def banner_col_label(banner: str | None, header_label: str | None, sibling_labels=()) -> str | None:
     """R417 - the column label of a row below a body period banner. When the banner names the same period
     as the header does, the header label stands; otherwise the banner leads the path (the first period word of
@@ -348,8 +361,9 @@ def banner_col_label(banner: str | None, header_label: str | None, sibling_label
     if rank is None or rank == period_rank(header_label):
         return header_label
     if _R417D_PRIOR_COLUMN_KEEPS and rank == 0 and period_rank(header_label) == 1 and (
-            _header_leads_with_prior_word(header_label) or paired_prior_column(header_label, sibling_labels)):
-        return header_label         # R417-d / R469: a column that names the prior period is not made current by a banner row
+            _header_leads_with_prior_word(header_label) or paired_prior_column(header_label, sibling_labels)
+            or paired_prior_term_column(header_label, sibling_labels)):
+        return header_label         # R417-d / R469 / R472: a column that names the prior period is not made current by a banner row
     text = " ".join(banner.split())
     return f"{text}>{header_label}" if header_label else text
 

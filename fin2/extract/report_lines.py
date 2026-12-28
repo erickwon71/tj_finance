@@ -2268,11 +2268,14 @@ def _corner_term_word(grid_rows, n_header: int, offset: int, current_no) -> str 
     return None if no is not None and cur is not None and no >= cur else "전기"
 
 
-def _filing_term_no(sec_tables) -> int | None:
-    """R464 - the filing's current term number, read from every header cell of its note tables (the corner cells too)."""
+def _filing_term_no(sec_tables, captions: bool = False) -> int | None:
+    """R464 - the filing's current term number, read from every header cell of its note tables (the corner cells too).
+    `captions` (R465): the text above each table counts too - a filing that names its periods only there has no header term."""
     texts = []
     for tables in sec_tables.values():
         for table, _ in tables:
+            if captions:
+                texts.append([re.sub(r"\s+", "", t) for t in _CAP_CURRENT_TERM.findall(_lead_text(table))])
             if "당" in "".join(table.itertext()):
                 rows, n_header, _, _ = _grid_header_split(table)
                 texts.append([c.text for r in rows[:n_header or 0] for c in r if not c.inherited])
@@ -2345,6 +2348,37 @@ def _prior_caption_word(table) -> str | None:
         if m:
             return _caption_word(m.group(1))
     return None
+
+
+# R465 (2026-12-28, KPX홀딩스 20251114002002 consolidated tables 19/25 '제19(전)기말 (단위: 원)', '제19(전)3분기 (단위: 원)'): the R440
+# caption printed as a fiscal term with anything but '기' / '기 반기' / '기 분기' behind the bracket was not read ('② 제 50(전) 기 3분기',
+# '가. 제33(전)기말', '<제22(전)기 1분기>', '2) 제15(전)반기'). The term must END the text and must stand alone, behind a numbering mark, in
+# brackets or behind the end of a sentence ('… 제 59(당) 기 3/4분기와 제 58(전) 기 3/4분기' is no caption). A term that is not below the
+# filing's current number is not read (the current period misprinted as '(전)', as in R462/R464).
+_R465_CAPTION_FISCAL_TERM = True
+_TERM_NO_IN_TEXT = r"제?\s*\d(?:\s?\d){0,2}\s*기?\s*"
+_CAP_TERM_TAIL = (r"(?:\s*(?:[1-4]\s*(?:/\s*4\s*)?분?\s*기|분\s*기|반\s*기|전\s*[분반]?\s*기|기|말|초|누\s*적|누\s*계|\d{1,2}\s*개월|현재))*"
+                  r"(?:\s*\(\s*(?:말|누적|누계|(?:최근\s*)?\d{1,2}\s*개월|(?:감사|검토)\s*받[^)]*|전[분반]?기\s*(?:누적)?)\s*\))?")
+_CAP_TERM = re.compile(rf"({_TERM_NO_IN_TEXT}\(\s*전\s*[전분반]?\s*(?:기|분기|반기)?\s*[말초]?\s*\){_CAP_TERM_TAIL})\s*\.?\s*"
+                       rf"(?:{_CAP_UNIT_PAREN})?\s*[>\]）)」]?\s*(?:{_CAP_UNIT_PAREN}\s*)*$")
+_CAP_TERM_HEAD = re.compile(rf"(?:^|[<\[（(「]|{_CAP_MARK}|[\u2474-\u24e9\u3200-\u327f]|(?:[ivx]+|[a-z]|[\u2160-\u217f]+)\s*\)|\d\s*\.|-\s*\d{{1,2}}"
+                            r"|(?:^|\s)\d{1,2}\.\d{1,2}|[.:])\s*$")
+_CAP_AFTER_CURRENT = re.compile(rf"\(\s*당[^)]*\){_CAP_TERM_TAIL}[\s<\[（(「·•,/~-]*$")
+_CAP_CURRENT_TERM = re.compile(rf"{_TERM_NO_IN_TEXT}\(\s*당\s*[분반]?\s*(?:기|분기|반기)?\s*[말초]?\s*\)")
+
+
+def _prior_caption_term(table, current_no) -> str | None:
+    """R465: '전기' when the text above the table ends with a caption that is a prior fiscal term, else None. `current_no` = function that
+    gives the filing's current term number (called only for a table with such a caption)."""
+    txt = _lead_text(table)
+    m = _CAP_TERM.search(txt) if "전" in txt else None
+    if m is None:
+        return None
+    before = txt[:m.start()]
+    if not _CAP_TERM_HEAD.search(before) or _CAP_AFTER_CURRENT.search(before):
+        return None
+    no, cur = _note_scope._term_no(re.sub(r"\s+", "", m.group(1))), current_no()
+    return None if no is not None and cur is not None and no >= cur else "전기"
 
 
 # R459 (2026-12-27, HLB바이오스텝 20230515002065 table 66): a table named prior by the line above it (R419-b/R440) is prior
@@ -2760,6 +2794,7 @@ def _emit_note_lines(
         # R416: an old-layout document has no note SECTION; its note zones are printed marker lines
         sec_tables = _legacy_notes.legacy_note_tables_with_titles(root, body_table_ids)
     current_no = functools.lru_cache(maxsize=None)(lambda: _filing_term_no(sec_tables))        # R464
+    caption_current_no = functools.lru_cache(maxsize=None)(lambda: _filing_term_no(sec_tables, captions=True))     # R465
     for sec_kind, basis in ((SEC_CONSOL_NOTE, "consolidated"), (SEC_SEP_NOTE, "separate")):
         for table_seq, (table, note_title) in enumerate(sec_tables.get(sec_kind, [])):
             # ★게이트 완화(사용자 결정 D4, 2026-07-31): 콤마 금액 행 **1 개**면 전사한다.
@@ -2808,6 +2843,8 @@ def _emit_note_lines(
                 if (not _lead and _R440_PRIOR_CAPTION_LINE and note_col_labels
                         and not _header_blocks_prior_caption(note_col_labels.values())):
                     _lead = _prior_caption_word(table)    # R440: '나. 전기' / '② 전분기' / '(전기)' ends the paragraph above
+                    if not _lead and _R465_CAPTION_FISCAL_TERM:
+                        _lead = _prior_caption_term(table, caption_current_no)     # R465: '② 제 50(전) 기 3분기'
                 if not _lead and _R419_CORNER_PRIOR_WORD and _R461_HEADERLESS_COLUMNS:
                     _lead = _corner_prior_word(grid_rows[:n_header], offset)     # R461 (a)
                 if not _lead and _R461_CORNER_WORD_WITH_STUB_HEADERS:

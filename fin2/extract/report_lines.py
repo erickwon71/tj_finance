@@ -2892,6 +2892,10 @@ def _emit_note_lines(
             cu = note_column_units(table, note_col_labels)
             rate_group_cols = frozenset(i for i, lbl in note_col_labels.items()                 # R458
                                         if _units.column_is_interest_rate_group(lbl))
+            cu.amount_cols = frozenset(                                                         # R473
+                i for i, lbl in note_col_labels.items() if _units.column_mark_is_rate_word_only(lbl)
+                and _units.cells_print_amounts(r.raw_amounts[i] for r in note_rows if i < len(r.raw_amounts)))
+            rate_group_cols |= cu.amount_cols           # share counts, foreign currency and rate rows stay NULL there too
             node_roles = _classify_positions(note_rows)
             banner: str | None = opening_banner  # R417: the period banner row above the current row
             balance_events = _note_scope.balance_block_events(                                  # R453

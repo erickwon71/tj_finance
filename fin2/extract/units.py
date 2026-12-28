@@ -336,6 +336,51 @@ def cell_stays_non_money(row_label: str | None, raw: str | None) -> bool:
     return bool(_R458_RATE_ROW_RE.search(row) or _R458_OTHER_UNIT_ROW_RE.search(row))
 
 
+# R473 (2026-12-28, 20221114002298 table 214, 20260318001110 table 744): '이자율' is the ONLY non-money mark of the column path and
+# the cells themselves print amounts - '자산>매매목적>이자율' (interest-rate derivatives), a sensitivity sentence over 40 characters
+# ('... 이자율이 1% 변동시 ... 손익에 미치는 영향'), '대체지표 이자율로의 전환대상>부채', '이자율(%)>사채액면금액'. The name alone cannot tell such a
+# column from a rate column, the print can: no interest rate is 1,000 or more. So the column is an amount column when it prints a
+# comma-grouped amount and no cell with '%' or a decimal. Any other mark (USD, 외화, 할인율, 수량, '이자율(%)' as the leaf) and
+# sentences about something else (option pricing inputs, bond terms) keep the column non-monetary. Switch for the A/B.
+_R473_RATE_WORD_WITH_AMOUNT_CELLS = True
+_R473_SENSITIVITY_RE = re.compile(
+    r"(?:변동|상승|하락|증가|감소|높거나|낮은).*(?:영향|손익|자본|이익|비용|현금흐름)|민감도")
+_R473_SENTENCE_WORDS_RE = re.compile(r"이자율|환율|세율")
+_R473_RATE_PARENT_RE = re.compile(r"연?이자율\(연?%\)(?:\([^()]*\))?")
+_R473_AMOUNT_CELL_RE = re.compile(r"[(\-−△▲\s]*\d{1,3}(?:,\d{3})+\s*\)?\s*")
+_R473_RATE_CELL_RE = re.compile(r"[%％]|\d\.\d")
+
+
+def column_mark_is_rate_word_only(col_label: str | None) -> bool:
+    """R473 - True when the column is non-monetary only because its path says '이자율'."""
+    if not (_R473_RATE_WORD_WITH_AMOUNT_CELLS and col_label and "이자율" in re.sub(r"\s+", "", col_label)
+            and column_is_non_money(col_label)):
+        return False
+    segs = label_segments(col_label)
+    out = []
+    for i, seg in enumerate(segs):
+        s = re.sub(r"\s+", "", seg)
+        if "이자율" in s:
+            if len(s) > _R458_MAX_SEGMENT:
+                if _R473_SENSITIVITY_RE.search(s):
+                    s = _R473_SENTENCE_WORDS_RE.sub("", s)
+            elif i < len(segs) - 1 and _R473_RATE_PARENT_RE.fullmatch(s) and _MONEY_COL_RE.search(segs[-1]):
+                s = ""
+            else:
+                s = _r458_clean(s).replace("이자율", "")
+        else:
+            s = seg
+        out.append(s or "-")
+    return not _non_money(">".join(out), _R458_INTEREST_RATE_GROUP_NAMES)
+
+
+def cells_print_amounts(raws) -> bool:
+    """R473 - the printed cells of one column hold a comma-grouped amount and no rate ('3.5%', '0.0372')."""
+    raws = [r for r in raws if r]
+    return (any(_R473_AMOUNT_CELL_RE.fullmatch(r) for r in raws)
+            and not any(_R473_RATE_CELL_RE.search(r) for r in raws))
+
+
 # R300 - a ROW whose label (last segment) names a share count ('발행주식수', '가중평균유통보통주식수(주)',
 # '발행한 주식의 수') holds shares, not won, whatever the column header says: the header of such a table
 # is the period ('당분기말>50,000,000주>500원'), so the column rule above never fires and the count was
@@ -504,6 +549,8 @@ class ColumnUnits:
         # 표 자신의 선언이 아니라 **앞선 선언 전용 표**에서 받아온 것인가(D1).
         # 값 판정 규칙은 같고, `unit_source` 만 'inherited' 로 표시해 계층3 이 구분하게 한다.
         self.inherited = inherited
+        # R473: columns whose cells prove amounts although the header path says '이자율' (set by the note loader)
+        self.amount_cols: frozenset[int] = frozenset()
 
     @classmethod
     def from_declaration(cls, decl_text: str | None,
@@ -529,7 +576,7 @@ class ColumnUnits:
         label = self.col_labels.get(col_idx)
         if self.kind in (NON_MONEY_ONLY, UNDECLARED):
             return None
-        if column_is_non_money(label):
+        if column_is_non_money(label) and col_idx not in self.amount_cols:
             return None                      # ★오염 차단 — 선언이 금액단독이어도 여기서 막는다
         if self.kind == FX_ONLY:
             return self.fx_mult
@@ -561,7 +608,7 @@ class ColumnUnits:
             return SRC_UNDECLARED
         if self.kind == NON_MONEY_ONLY:
             return SRC_NON_MONEY
-        if column_is_non_money(label):
+        if column_is_non_money(label) and col_idx not in self.amount_cols:
             return SRC_NON_MONEY
         if self.kind == FX_ONLY:
             return SRC_FX

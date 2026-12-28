@@ -261,6 +261,21 @@ reload_running() {
   pgrep -f "$RELOAD_PROC_PATTERN" >/dev/null 2>&1
 }
 
+# reload_argvs -> the argv of every running reload, one per line (overridable in tests). ps, not `pgrep -fl`: same
+# anchored pattern, but a prompt that spans lines can only match on its own first word.
+reload_argvs() { ps -axww -o command= | command grep -E "$RELOAD_PROC_PATTERN"; }
+
+# without_reloading (ids on stdin) -> the ids that no running reload is working on. Only that batch must wait for its reload
+# to end: the reload worker runs batches back to back, so "no reload at all" kept finished batches open for 14 hours (513, 515).
+without_reloading() {
+  local busy id
+  busy=" $(reload_argvs | sed -nE 's/.*batch reload +([0-9]+).*/\1/p' | tr '\n' ' ') "
+  while read -r id; do
+    [ -n "$id" ] || continue
+    case "$busy" in *" $id "*) ;; *) printf '%s\n' "$id" ;; esac
+  done
+}
+
 # consecutive-failure counter kept in a file: fail_count FILE ok|fail -> prints the new count
 fail_count() {
   local f="$1" n=0

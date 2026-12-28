@@ -54,7 +54,7 @@
 4. 할 일 고르기 (위에서 처음 맞는 것):
    1. **작업 지시서** `logs/fix_orders/pending/*.md` 중 의존 조건(`after_batch_done: 420` 등)을 만족한 가장 앞 번호
    2. 답이 온 판단이 걸린 배치(`fix-queue` 의 [answered])
-   3. **재적재가 끝난 배치 마무리**: 상태 `reloading` 이고 재적재 대기 0·실행 중 재적재 없음 → `mark-fixed`·`batch set done`
+   3. **재적재가 끝난 배치 마무리**: 상태 `reloading` 이고 재적재 대기 0·그 배치의 재적재가 실행 중이 아님(다른 배치의 재적재는 상관없음, 2026-12-28) → `mark-fixed`·`batch set done`
       (fixing 0 건이면 모델 없이 스크립트로 `done` 처리. 이것으로 ④ 해소)
    4. 새 배치: 우선순위 `데일리 장애 > 시총 상위·DQ3 > 열린 본문 이슈 > note 남은 누락`(`CLAUDE.md`), 같은 순위 안에서는 `fix-queue` 의 가장 큰 error_type 묶음
    5. 없으면 30분 대기

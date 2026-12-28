@@ -121,13 +121,12 @@ pick_job() {
   q="$(queue_json)" || return 2
   if id="$(answered_batch_ids "$q" | first_free "$STATE_DIR" answered)"; then
     JOB_KIND=answered; JOB_ARG="$id"; JOB_KEY="answered:$id"; JOB_NOTE="batch $id (답이 온 판단)"; return 0; fi
-  if ! reload_running; then
-    # a reload that ended with nothing to mark: close it without a model
-    id="$(finish_done_only_ids "$q" | head -1)"
-    if [ -n "$id" ]; then JOB_KIND=close; JOB_ARG="$id"; JOB_NOTE="batch $id (재적재 끝, 이슈 없음)"; return 0; fi
-    if id="$(finish_with_fixing_ids "$q" | first_free "$STATE_DIR" finish)"; then
-      JOB_KIND=finish; JOB_ARG="$id"; JOB_KEY="finish:$id"; JOB_NOTE="batch $id (재적재 끝, 마무리)"; return 0; fi
-  fi
+  # a finished batch is closed while OTHER batches reload; only the batch being reloaded right now waits
+  # a reload that ended with nothing to mark: close it without a model
+  id="$(finish_done_only_ids "$q" | without_reloading | head -1)"
+  if [ -n "$id" ]; then JOB_KIND=close; JOB_ARG="$id"; JOB_NOTE="batch $id (재적재 끝, 이슈 없음)"; return 0; fi
+  if id="$(finish_with_fixing_ids "$q" | without_reloading | first_free "$STATE_DIR" finish)"; then
+    JOB_KIND=finish; JOB_ARG="$id"; JOB_KEY="finish:$id"; JOB_NOTE="batch $id (재적재 끝, 마무리)"; return 0; fi
   # unassigned issues of all three scopes; the runner picks the group so that it can remember a blocked one
   if grp="$(new_groups "$q" | while read -r sc et n; do
               job_blocked "$STATE_DIR" "new:$sc:$et" || { printf '%s %s %s' "$sc" "$et" "$n"; break; }; done)" && [ -n "$grp" ]; then

@@ -155,6 +155,15 @@ def test_finished_reload_with_failed_filings_needs_a_session(tmp_path):
     assert sh(f"finish_with_fixing_ids '{q}'", tmp_path) == "1"
 
 
+def test_a_finished_batch_waits_only_for_its_own_reload(tmp_path):
+    # 2026-12-28: batches 513 and 515 stayed open for 14 hours because batch 519 was reloading
+    fake = "reload_argvs() { echo '/x/Python scripts/vq.py batch reload 519 --sd'; }\n"
+    assert sh(fake + "printf '513\\n519\\n51\\n' | without_reloading", tmp_path).split() == ["513", "51"]
+    assert sh("reload_argvs() { :; }\nprintf '513\\n519\\n' | without_reloading", tmp_path).split() == ["513", "519"]
+    runner = (ROOT / "scripts" / "fix_runner.sh").read_text(encoding="utf-8")
+    assert "if ! reload_running" not in runner and runner.count("| without_reloading |") == 2
+
+
 def test_queue_json_fails_when_one_scope_cannot_be_read(tmp_path):
     ok = """fake() { echo '{"batches":[],"groups":[{"error_type":"missing_row","n_issues":3}],"decisions":[]}'; }; VQ=(fake)\n"""
     out = json.loads(sh(ok + "queue_json", tmp_path))

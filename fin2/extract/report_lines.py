@@ -2845,6 +2845,7 @@ def _emit_note_lines(
                     and _note_scope.header_tail_is_period_banner(grid_rows[n_header - 1])):
                 n_header -= 1
             below_banner_labels = None          # R457: the column labels without a swallowed full-width '전기' row
+            opening_banner = None               # R467: that row's word, in force until the first current banner
             if n_header is None:
                 # 헤더 구간을 못 찾았다(데이터가 첫 행부터 시작 — 실전에서 드묾, `_table_has_
                 # data_rows` 게이트를 통과한 표는 항상 어딘가에 콤마금액 행이 있으므로
@@ -2882,6 +2883,8 @@ def _emit_note_lines(
                 note_rows = _grid_body_rows(table, grid_rows, n_header, offset, multiplier=1,
                                             no_dot_repair_cols=nm_cols,
                                             blank_first_label_fallback=True)
+                if below_banner_labels is not None:
+                    opening_banner = _note_scope.swallowed_prior_banner(grid_rows[:n_header], width, note_rows)  # R467
             # ★단위는 표 단위가 아니라 **열 단위**로 정한다(F1, 2026-07-31 — units.py).
             #   선언이 없어도 전사는 계속한다: value_won 은 비고 value_raw 에 원문이 남는다.
             #   표 자신의 선언이 없으면 **앞선 '선언 전용 표'** 에서만 상속한다(D1) —
@@ -2890,7 +2893,7 @@ def _emit_note_lines(
             rate_group_cols = frozenset(i for i, lbl in note_col_labels.items()                 # R458
                                         if _units.column_is_interest_rate_group(lbl))
             node_roles = _classify_positions(note_rows)
-            banner: str | None = None           # R417: the period banner row above the current row
+            banner: str | None = opening_banner  # R417: the period banner row above the current row
             balance_events = _note_scope.balance_block_events(                                  # R453
                 [(id(r), *m) for r in note_rows
                  if (m := _note_scope.balance_mark(r.account_name, r.raw_amounts)) is not None])

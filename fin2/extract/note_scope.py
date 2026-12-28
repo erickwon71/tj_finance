@@ -278,6 +278,28 @@ def is_full_width_prior_banner(grid_row, width: int) -> bool:
             and body_period_banner(first.text, ()) == 1)
 
 
+# R467 (2026-12-28, 지누스 20200814001876 separate table 34): under a '당반기' column header the table prints a full-width '전기말' row
+# (cost / accumulated amortisation at the prior period's end), then the '당반기' banner and the current movements. The header split takes
+# '전기말' as a header level, and every column path starts with the current word, so the prior block was loaded as current. The swallowed
+# word is the banner in force until the first current banner row (R411-c).
+_R467_SWALLOWED_PRIOR_BANNER_OPENS_BLOCK = True
+
+
+def swallowed_prior_banner(header_rows, width: int, body_rows) -> str | None:
+    """R467 - the full-width prior-period word the header split swallowed, when a current banner row follows in the body.
+    `header_rows` = the grid rows of the header, `body_rows` = the extracted rows (account_name, raw_amounts). None otherwise: with
+    no current banner nothing says where the prior block ends."""
+    if not _R467_SWALLOWED_PRIOR_BANNER_OPENS_BLOCK:
+        return None
+    word = next((r[0].text for r in reversed(list(header_rows)) if is_full_width_prior_banner(r, width)), None)
+    if word is None:
+        return None
+    ends = any(body_period_banner(r.account_name, r.raw_amounts) == 0
+               or prior_ending_banner(r.account_name, r.raw_amounts) is not None
+               for r in body_rows if r.account_name)
+    return word if ends else None
+
+
 _R417D_PRIOR_COLUMN_KEEPS = True
 _BARE_PRIOR_LEAD = re.compile(r"^(?:전전?기|전분기|전반기|직전기)(?:말|초)?$")
 

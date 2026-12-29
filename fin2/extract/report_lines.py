@@ -2922,7 +2922,7 @@ _R370_NOTE_FX_AMOUNTS = True
 
 def _emit_note_lines(
     root, *, emit, corp_code, rcept_no, report_fiscal_year, report_fiscal_period, emit_fx=None,
-    body_table_ids=None, emit_mark=None,
+    body_table_ids=None, emit_mark=None, emit_prior_column=None,
 ) -> None:
     """주석 섹션(연결/별도) 표를 tree 로 전사한다 — **본문과 동일 원칙**(충실전사·판단 없음).
 
@@ -3030,6 +3030,9 @@ def _emit_note_lines(
                                             blank_label_rows=blank_rows)
                 if below_banner_labels is not None:
                     opening_banner = _note_scope.swallowed_prior_banner(grid_rows[:n_header], width, note_rows)  # R467
+            if emit_prior_column is not None:                                                  # R488
+                for _col in _note_scope.prior_columns_under_current_header(note_col_labels):
+                    emit_prior_column((basis, table_seq, _col))
             # ★단위는 표 단위가 아니라 **열 단위**로 정한다(F1, 2026-07-31 — units.py).
             #   선언이 없어도 전사는 계속한다: value_won 은 비고 value_raw 에 원문이 남는다.
             #   표 자신의 선언이 없으면 **앞선 '선언 전용 표'** 에서만 상속한다(D1) —
@@ -3555,6 +3558,7 @@ def _extract_report_lines_impl(
             root, emit=lines.append, corp_code=corp_code, rcept_no=rcept_no,
             report_fiscal_year=report_fiscal_year, report_fiscal_period=report_fiscal_period,
             emit_fx=lines.note_fx.append, emit_mark=lines.note_row_marks.append,
+            emit_prior_column=lines.note_prior_columns.add,
             body_table_ids={id(t) for tws in groups.values() for t, _u, _k in tws},
         )
         # R411: current-period cells and non-policy notes only (reading scope, no value change)

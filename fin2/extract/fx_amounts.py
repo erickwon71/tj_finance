@@ -90,6 +90,8 @@ class ReportLineList(list):
         self.note_row_marks: list[tuple] = []
         # R462: {(basis, table_seq): term number} of the note tables whose '제 N(전) 기' column may be the misprinted current one
         self.note_term_guards: dict[tuple, int] = {}
+        # R488: (basis, table_seq, col_index) of the note columns that are the prior half of a '당기말 | 전기말' pair under a current header
+        self.note_prior_columns: set[tuple] = set()
 
 
 def _norm(raw: str | None) -> str:

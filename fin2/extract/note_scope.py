@@ -303,15 +303,40 @@ def is_full_width_prior_banner(grid_row, width: int) -> bool:
 _R467_SWALLOWED_PRIOR_BANNER_OPENS_BLOCK = True
 
 
+# R488-b (2026-12-30, 서원 20241114000798 separate table 13): the column header is followed by a full-width '당분기말:' row, item rows that print
+# no amount, then the full-width '전기말:' row and the prior amounts. The header split takes everything down to '전기말:' as header levels, so
+# the paths read '유동자산>당분기말:>전기말:' and the prior rows were loaded as current. The empty current block above proves that '전기말:' is
+# the second block of the table: it stays in force to the next current banner, or to the end of the table when there is none.
+_R488B_EMPTY_CURRENT_BLOCK = True
+
+
+def _empty_current_block_above(rows, width: int) -> bool:
+    """R488-b - True when a full-width current-period banner stands below the column header row (a row of two or more cells). A '당기' line
+    ABOVE the column header is a title of the whole table and proves nothing."""
+    if not _R488B_EMPTY_CURRENT_BLOCK:
+        return False
+    seen_columns = False
+    for r in rows:
+        own = [c for c in r if not c.inherited]
+        if seen_columns and len(own) == 1 and own[0].colspan >= width > 1 and body_period_banner(own[0].text, ()) == 0:
+            return True
+        seen_columns = seen_columns or len(own) > 1
+    return False
+
+
 def swallowed_prior_banner(header_rows, width: int, body_rows) -> str | None:
     """R467 - the full-width prior-period word the header split swallowed, when a current banner row follows in the body.
     `header_rows` = the grid rows of the header, `body_rows` = the extracted rows (account_name, raw_amounts). None otherwise: with
     no current banner nothing says where the prior block ends."""
     if not _R467_SWALLOWED_PRIOR_BANNER_OPENS_BLOCK:
         return None
-    word = next((r[0].text for r in reversed(list(header_rows)) if is_full_width_prior_banner(r, width)), None)
-    if word is None:
+    header_rows = list(header_rows)
+    at = next((i for i in reversed(range(len(header_rows))) if is_full_width_prior_banner(header_rows[i], width)), None)
+    if at is None:
         return None
+    word = header_rows[at][0].text
+    if _empty_current_block_above(header_rows[:at], width):
+        return word                                     # R488-b
     ends = any(body_period_banner(r.account_name, r.raw_amounts) == 0
                or prior_ending_banner(r.account_name, r.raw_amounts) is not None
                for r in body_rows if r.account_name)
@@ -367,6 +392,63 @@ def paired_prior_term_column(header_label: str | None, sibling_labels) -> bool:
     """R472 - True when the column names the prior period by a fiscal term and another column of the table names the current term."""
     return (_R472_PAIRED_PRIOR_TERM_COLUMN_KEEPS and _prior_term_at(list(_segments(header_label))) is not None
             and any(names_current_term(l) for l in sibling_labels))
+
+
+# R488 (2026-12-30, 조일알미늄 20220317000830 separate table 75): the group header itself is a period word ('당기말' over '채권 | 채무') and each group
+# prints the pair '당기말 | 전기말' below it. `period_rank` lets the first period word of the path win, so '당기말>채권>전기말' was loaded as current.
+# One label cannot tell this from an opening balance ('당기 > 전기말 | 증가 | 감소 | 당기말'), the neighbouring column can: the prior word is a
+# column header of its own when the column right BEFORE it is the current half of the pair under the same parent.
+_R488_PAIR_UNDER_CURRENT_HEADER = True
+
+
+def _is_prior_head(seg: str) -> bool:
+    return bool(_BARE_PRIOR_LEAD.match(seg) or _PRIOR_TERM_SEG.match(seg))
+
+
+def _is_current_head(seg: str) -> bool:
+    return bool(_BARE_CURRENT_WORD.match(seg) or _CUR_TERM_SEG.match(seg))
+
+
+def prior_columns_under_current_header(col_labels) -> set:
+    """R488 - column indexes whose path starts its periods with a current word but which are the prior half of a printed
+    '당기말 | 전기말' pair. `col_labels` = {column index: path} of ONE table, columns without amounts included. Shared with
+    `machine_note._prior_columns`.
+
+    Not read when the table also has a bare prior group beside the current one ('당분기 > 3/4분기 | 전분기', '전분기 > …'): there the inner
+    word is no period (cumulative columns, swapped header cells)."""
+    if not _R488_PAIR_UNDER_CURRENT_HEADER:
+        return set()
+    paths: dict = {}
+    for i, label in sorted((col_labels or {}).items()):
+        segs: list = []
+        for s in _segments(label):
+            if not segs or segs[-1] != s:               # '당기말>당기말' is stored as one level
+                segs.append(s)
+        paths[i] = segs
+    out: set = set()
+    order = list(paths)
+    pos = 0
+    while pos < len(order):
+        segs = paths[order[pos]]
+        lead = next((k for k, s in enumerate(segs) if _word_rank([s]) is not None or _is_prior_head(s) or _is_current_head(s)), None)
+        at = (next((k for k in range(lead + 1, len(segs)) if _is_prior_head(segs[k])), None)
+              if lead is not None and not _is_prior_head(segs[lead]) and _word_rank([segs[lead]]) != 1 else None)
+        if at is None:
+            pos += 1
+            continue
+        end = pos                                        # the run of columns under this prior word
+        while end < len(order) and paths[order[end]][:at + 1] == segs[:at + 1]:
+            end += 1
+        run, parent = order[pos:end], segs[:at]
+        tails = [paths[i][at + 1:] for i in run]
+        prior_group = any(len(p) > lead and p[:lead] == segs[:lead] and _is_prior_head(p[lead]) for p in paths.values())
+        before = paths[order[pos - 1]] if pos else []
+        if not prior_group and before[:at] == parent and (
+                (len(before) > at and _is_current_head(before[at]))
+                or (_is_current_head(parent[-1]) and before[at:] in tails)):
+            out.update(run)
+        pos = end
+    return out
 
 
 def banner_col_label(banner: str | None, header_label: str | None, sibling_labels=()) -> str | None:
@@ -851,6 +933,7 @@ def scope_extracted_lines(lines) -> int:
     kept = []
     prior_rows = prior_row_block_keys(lines)
     guards = _term_guards(lines)                       # R462
+    paired = getattr(lines, "note_prior_columns", None) or ()        # R488
     if hasattr(lines, "note_term_guards"):
         lines.note_term_guards = guards
     for l in lines:
@@ -864,7 +947,8 @@ def scope_extracted_lines(lines) -> int:
             policy_tables.add((l.basis, l.table_seq))
             drop += 1
             continue
-        if _R411_PRIOR_COLUMNS and is_prior_period_label(l.col_label, guards.get((l.basis, l.table_seq))):
+        if _R411_PRIOR_COLUMNS and ((l.basis, l.table_seq, l.col_index) in paired
+                                    or is_prior_period_label(l.col_label, guards.get((l.basis, l.table_seq)))):
             prior_cols.add((l.basis, l.table_seq, l.col_index))
             drop += 1
             continue

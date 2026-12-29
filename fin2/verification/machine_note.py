@@ -187,7 +187,9 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn99"
+TOOL_VERSION = "mn100"
+# mn100 (2026-12-30, R488): a '당기말 | 전기말' pair under a header that is itself a current word ('당기말>채권>전기말') is read with the
+# loader's table-level test, so the prior column is prior on the source side as well.
 # mn99 (2026-12-29, note extra_table, 금강철강 20220812000643 table 143): mn24 left EVERY blank-first-cell row out of the
 # superset reading, also the rows the loader does load (R295 text in the label area, R295-b '합 계' in a value cell). The
 # totals of a share-count table were then missing from the source side, the table shared too little with the stored one
@@ -1108,7 +1110,7 @@ def _prior_columns(grid, current_no: int | None = None) -> set:
     'missing', never toward hiding a cell)."""
     if not _MN32_DROP_PRIOR_COLUMNS or not grid:
         return set()
-    from fin2.extract.note_scope import period_rank, term_guard
+    from fin2.extract.note_scope import period_rank, prior_columns_under_current_header, term_guard
     head = []
     for i, row in enumerate(grid[:_MN32_MAX_HEADER_ROWS]):
         # mn91: a first line holding one number copied across the whole width ('28,319,738,027', 광명전기 20151113000313
@@ -1143,7 +1145,8 @@ def _prior_columns(grid, current_no: int | None = None) -> set:
     if _MN87_BREAK_IN_HEADER_IS_SPACE:      # mn87: '&cr;전   기   말' (네패스 20190814001975 table 135) names the prior period
         paths = [p.replace("&cr;", " ") for p in paths]
     guard = term_guard(paths, current_no)                # mn79 / R462: a current column misprinted as '(전)'
-    return {col for col, path in enumerate(paths) if period_rank(path, guard) == 1}
+    return ({col for col, path in enumerate(paths) if period_rank(path, guard) == 1}
+            | prior_columns_under_current_header(dict(enumerate(paths))))                # mn100
 
 
 _R416_LEGACY_SOURCE = True          # mn33 / R416 switch (off = the section TITLE test alone, as before)

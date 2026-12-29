@@ -187,7 +187,11 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn97"
+TOOL_VERSION = "mn98"
+# mn98 (2026-12-29, note extra_row, 네패스 20210322001190 separate/consolidated): the loader stores the first line of a stacked
+# valuation-input cell ('50,800원&cr;65.66%&cr;...', R427-b) while mn63 (c) reads the source cell as no amount, so the stored
+# amount was an extra cell. The first line only clears an equal extra DB cell of the paired table, so the rule adds no finding.
+_MN98_STACKED_INPUT_TWIN = True
 # mn97 (2026-12-29, R471-c): '제44(분)기' is a bare fiscal term too (shared `note_scope._BARE_TERM_HEAD`), so the blocks of
 # the older terms below it are prior on the source side as well.
 # mn96 (2026-12-29, note missing_row, DL 20230317000003 separate table 98): a disposition statement prints the whole
@@ -1328,6 +1332,10 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
                             continue
                     if v is None and _MN77_SAME_MULTI_PRINT and _multi_print(cell):
                         st.multi_prints.add(_multi_print(cell))
+                    if v is None and _MN98_STACKED_INPUT_TWIN and not copies and _STACKED_INPUT_CELL.match(cell):
+                        first_line = _read_source_cell(re.split(r"&cr;|\n", cell, maxsplit=1)[0].strip())
+                        if first_line is not None and abs(first_line) >= MIN_AMOUNT:
+                            st.pershare_valueset[first_line] += 1      # mn98: cleared like a mn43 twin
                     if v is None or abs(v) < MIN_AMOUNT or _per_share_label_skipped(ps_label):
                         if v is not None and abs(v) >= MIN_AMOUNT and not copies:
                             st.pershare_valueset[v] += 1      # mn43

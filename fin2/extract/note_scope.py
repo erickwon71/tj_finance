@@ -588,6 +588,29 @@ def held_at_prior_end(label: str | None) -> bool:
     return _R453B_HELD_AT_PRIOR_END and bool(_HELD_AT_PRIOR_END.match(re.sub(r"\s+", "", label or "")))
 
 
+# R482 (2026-12-29, JYP Ent. 20200330003245 table 135): the prior-year share table prints '2018-01-01 | 전기초' / movements /
+# '2018-12-31 | 전기말' / '합계'. Behind a date column '전기말' is no exact marker (R453: BLOCK_ONLY_ROW), so the block closed
+# above '합계' and the prior total was stored as a current figure. The total closes the prior table only when the table has
+# nothing current: it opens with the '전기초' row and only '합계' rows follow the end balance.
+_R482_PRIOR_TOTAL_CLOSES_BLOCK = True
+
+
+def prior_table_totals(keys, kinds, events, labels) -> set:
+    """R482 - the '합계' rows under the end balance of a table that prints the prior period only. `keys` = the row keys of ONE
+    table in row order, `kinds` = {key: balance kind}, `events` = {key: R453 event}, `labels` = {key: label}."""
+    if not _R482_PRIOR_TOTAL_CLOSES_BLOCK or not keys or events.get(keys[0]) != BLOCK_OPEN:
+        return set()
+    if any(k in (CURRENT_OPEN, CURRENT_END) for k in kinds.values()):
+        return set()
+    ends = [i for i, key in enumerate(keys) if events.get(key) == BLOCK_ONLY_ROW and kinds.get(key) == PRIOR_END]
+    if not ends:
+        return set()
+    below = keys[ends[-1] + 1:]
+    if not below or not all(re.sub(r"\s+", "", labels.get(key) or "").startswith("합계") for key in below):
+        return set()
+    return set(below)
+
+
 def balance_mark(label: str | None, raw_amounts):
     """R453 - the mark the extractor hands over for a balance row, None for any other row."""
     kind = balance_row_kind(label)
@@ -665,11 +688,13 @@ def prior_row_block_keys(lines, marks=None) -> set:
     marker: dict = {}
     held: set = set()                                  # R453-b
     terms: dict = {}                                   # R471: {table: [(key, first label, rest)]}
+    labels: dict = {}                                  # R482
     for l in lines:
         if getattr(l, "statement", None) != "note" or getattr(l, "row_order", None) is None:
             continue
         key = (l.basis, l.table_seq, l.row_order)
         if key not in marker:
+            labels[key] = getattr(l, "label_raw", None)
             marker[key] = row_marker(getattr(l, "label_raw", None))
             head, _, rest = (getattr(l, "label_raw", None) or "").partition(">")
             terms.setdefault(key[:2], []).append((key, head, rest))
@@ -728,6 +753,9 @@ def prior_row_block_keys(lines, marks=None) -> set:
             continue
         if state.get(tab) or (after_only.get(tab) and key in held):
             out.add(key)
+    for tab, seq in balance.items():                   # R482
+        keys = [k for k in ordered if (k[0], k[1]) == tab]
+        out |= prior_table_totals(keys, {s[0]: s[1] for s in seq}, events, labels)
     return out
 
 

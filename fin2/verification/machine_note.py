@@ -187,7 +187,11 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn93"
+TOOL_VERSION = "mn94"
+# mn94 (2026-12-29, note extra_table, KB금융 20180515001957 table 277): the qualifier strip of mn53 read the zero balance row
+# '전기말(기업회계기준서 제1109호 반영전) | -' as a prior banner and dropped the current adjustment rows below it. A printed dash
+# is a value: the loader (body_period_banner) takes no row with any amount text for a banner.
+_MN94_DASH_ROW_IS_NO_QUALIFIED_MARKER = True
 # mn93 (2026-12-29, note extra_table, 이마트 20190515000734 table 31): see _is_mixed_period_header
 _MN93_MIXED_PERIOD_HEADER = True
 # mn92 (2026-12-29, note missing_row): four row shapes the loader drops as prior period (R411-c / R417) but the machine kept
@@ -498,7 +502,9 @@ def _prior_block_rows(grid) -> set:
         # mn53 (20200330004464 table 18): the loader reads a short amount-free row as a period banner, so '전기말(재작성된 금액):'
         # opens the prior block there too; the exact-word test missed it and the block's amounts were reported as missing cells
         if (_MN53_QUALIFIED_MARKER and lead not in _PRIOR_MARKS and lead not in _CURRENT_MARKS
-                and not any(_read_source_cell(c) is not None for c in row[1:])):
+                and not any(_read_source_cell(c) is not None for c in row[1:])
+                and not (_MN94_DASH_ROW_IS_NO_QUALIFIED_MARKER         # mn94: '-' beside the label is a printed value
+                         and any(c != row[0] and _DASH_CELL.match(re.sub(r"\s+", "", c or "")) for c in row[1:]))):
             q = re.sub(r"\([^()]*\)$", "", lead)
             if q != lead and q:
                 lead = q

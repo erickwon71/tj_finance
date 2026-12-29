@@ -2420,8 +2420,8 @@ def _without_item_names(labels: list) -> list:
 # year not before the filing's own, that only dates an event ('전기 중 발생한 사업결합', the item may still be a current one) or that tells an
 # accounting transition ('전기말에 공시된 운용리스약정') is not read. (b) a caption of several prior words ('<전기말 및 전분기>'), with
 # '계속' / '누적' / '3개월', or behind a mark R440 does not know ('ⅱ) 전기말', '15-2. 전기말').
-# OFF until the user approves the backfill (over 20,000 filings, irreversible decision).
-_R477_PRIOR_CAPTION_SENTENCE = False
+# ON since 2026-12-29 (decision #24, backfill over 20,000 filings).
+_R477_PRIOR_CAPTION_SENTENCE = True
 _CAP_ANY_UNIT = r"[<\[(（]?[^()<>\[\]]{0,12}단\s*위\s*[:：]?[^()<>\[\]]*[>\])）]"
 _CAP_TAIL_UNITS = re.compile(rf"(?:\s*{_CAP_ANY_UNIT})+\s*\.?\s*$")
 _CAP_SENTENCE_MARK = (r"(?:(?:\(\s*(?:\d{1,2}|[가-하])\s*\)|\d{1,2}(?:\s*[-.]\s*\d{1,2})*\s*[.)]?|[가-하]\s*[.)]|[a-z]\s*\)|[ivx]+\s*\)"

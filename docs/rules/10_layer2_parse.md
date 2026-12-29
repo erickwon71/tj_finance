@@ -8776,12 +8776,12 @@ Q1 은 3개월 컨텍스트와 누적 컨텍스트의 기간이 같고 FY 는 3�
 > **측정(2026-12-29)** note_lines 에서 `적수`·`일수`·`주식수` 열의 저장 행이 모두 `합계` 인 표를 골라(42표·22필링, 모두 JYP Ent.) 켬/끔 재추출: **주석 칸 −83 / +0**. 다른 열 이름의 표는 재지 않았다.
 > **코드·테스트** `fin2/tests/test_r482_prior_table_total.py`. **데일리** `extract_report_lines` 안이라 `collect_new.py` 두 call site 가 같은 코드를 쓴다(추가 배선 없음). **소급** note 재적재 22필링.
 
-## R483. 당기 변동표를 여는 값 없는 `전기말` 줄은 전기 안내줄이 아니다 (2026-12-29, 적용 계층: 2 — 읽기·적재 범위)
+## R484. 당기 변동표를 여는 값 없는 `전기말` 줄은 전기 안내줄이 아니다 (2026-12-29, 적용 계층: 2 — 읽기·적재 범위)
 
-> **상태** 유효 · **적용 계층** 2 · `fin2/extract/note_scope.py::movement_opening_row`(스위치 `_R483_MOVEMENT_OPENING_IS_NO_BANNER`)·`report_lines.py` note 행 루프. R417·R421 보완
+> **상태** 유효 · **적용 계층** 2 · `fin2/extract/note_scope.py::movement_opening_row`(스위치 `_R484_MOVEMENT_OPENING_IS_NO_BANNER`)·`report_lines.py` note 행 루프. R417·R421 보완
 >
 > **증상** 애경산업 20191114000566 사용권자산·리스부채 변동표(`전기말`(값 없음) / `기준서도입효과` / `당기초` / 증감 / `당분기말`)에서 `기준서도입효과` 행(연결·별도 각 5칸)이 적재되지 않았다. R421 은 이 표를 당기 변동표로 보지만, 본문 안내줄 경로(R417)가 값 없는 `전기말` 을 전기 안내줄로 읽어 `당기초` 전까지의 행을 열 라벨로 버렸다.
 > **규칙** 다음을 모두 만족하면 첫 줄은 안내줄이 아니다(행도 만들지 않는다). ① 표의 표지 행이 첫 행과 마지막 행 둘뿐이고 행이 3개 이상이다. ② 첫 행이 `전기말`·`전분기말`·`전반기말`·`직전기말` 이고 값이 없다. ③ 마지막 행이 당기 표지이고 값이 있다. `전기` 로 시작하는 표는 진짜 전기 블록일 수 있어 해당하지 않는다.
 > **R0-2** 적재 범위만 바꾼다. 값·라벨·단위는 그대로다.
 > **검증 기계** `machine_note`(mn50)가 이미 이 표를 당기 변동표로 읽는다(변경 없음).
-> **코드·테스트** `fin2/tests/test_r483_movement_opening_is_no_banner.py`. **데일리** `extract_report_lines` 안이라 `collect_new.py` 두 call site 가 같은 코드를 쓴다(추가 배선 없음).
+> **코드·테스트** `fin2/tests/test_r484_movement_opening_is_no_banner.py`. **데일리** `extract_report_lines` 안이라 `collect_new.py` 두 call site 가 같은 코드를 쓴다(추가 배선 없음).

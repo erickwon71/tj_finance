@@ -1,4 +1,4 @@
-"""R483 - the value-less '전기말' row that opens a current-period movement table is no prior banner."""
+"""R484 - the value-less '전기말' row that opens a current-period movement table is no prior banner."""
 import pytest
 
 from fin2.extract import note_scope as ns
@@ -35,5 +35,5 @@ def test_other_layouts_keep_the_banner(rows):
 
 
 def test_switch_off(monkeypatch):
-    monkeypatch.setattr(ns, "_R483_MOVEMENT_OPENING_IS_NO_BANNER", False)
+    monkeypatch.setattr(ns, "_R484_MOVEMENT_OPENING_IS_NO_BANNER", False)
     assert ns.movement_opening_row(_LEASE) is None

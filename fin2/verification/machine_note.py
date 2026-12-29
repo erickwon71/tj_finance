@@ -187,7 +187,12 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn98"
+TOOL_VERSION = "mn99"
+# mn99 (2026-12-29, note extra_table, 금강철강 20220812000643 table 143): mn24 left EVERY blank-first-cell row out of the
+# superset reading, also the rows the loader does load (R295 text in the label area, R295-b '합 계' in a value cell). The
+# totals of a share-count table were then missing from the source side, the table shared too little with the stored one
+# and was reported as extra_table. The superset reading now drops only the rows `_blank_label_flags` says the loader drops.
+_MN99_LOADED_BLANK_FIRST_ROW = True
 # mn98 (2026-12-29, note extra_row, 네패스 20210322001190 separate/consolidated): the loader stores the first line of a stacked
 # valuation-input cell ('50,800원&cr;65.66%&cr;...', R427-b) while mn63 (c) reads the source cell as no amount, so the stored
 # amount was an extra cell. The first line only clears an equal extra DB cell of the paired table, so the rule adds no finding.
@@ -1266,7 +1271,8 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
                     continue                             # mn34 (a): 전기 row block, the loader keeps 당기 only (R411)
                 # mn24: the loader drops a row whose own label cell is empty (user decision 2026-11-06:
                 # per-bank detail rows under a blank '구분' cell are not loaded)
-                if _MN24_BLANK_LABEL and copies and row and not row[0] and any(row[1:]):
+                if (_MN24_BLANK_LABEL and copies and row and not row[0] and any(row[1:])
+                        and not (_MN99_LOADED_BLANK_FIRST_ROW and flags_ok and not blank_flags[row_no])):
                     continue
                 blank_row = bool(flags_ok and blank_flags[row_no])        # mn31 / R375
                 # mn22: a cell the loader reads as an amount ('1,500,000 USD 4,000,000') is no label

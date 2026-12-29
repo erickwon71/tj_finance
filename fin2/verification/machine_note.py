@@ -187,7 +187,9 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn92"
+TOOL_VERSION = "mn93"
+# mn93 (2026-12-29, note extra_table, 이마트 20190515000734 table 31): see _is_mixed_period_header
+_MN93_MIXED_PERIOD_HEADER = True
 # mn92 (2026-12-29, note missing_row): four row shapes the loader drops as prior period (R411-c / R417) but the machine kept
 # as current, so their amounts were reported missing.
 # (a) 링크제니시스 20170330001660 table 47: a balance row with share counts ('2015.01.01(전기초) | 37,689주') was taken for a row
@@ -447,6 +449,19 @@ def _repeated_header_banner(grid, i: int) -> int | None:
     return None if mark is None else int(mark == 1)
 
 
+def _is_mixed_period_header(grid, i: int) -> bool:
+    """mn93 (이마트 20190515000734 consolidated table 31) - the second header row of a two-level header, printed under company
+    names ('' | 전기말 | 당분기말 | 전기말 | ...): the own grid leaves the rowspan-covered label cell blank, so the row led with a
+    prior word and every data row below became a prior block. A row above every amount whose printed cells are all period
+    words, naming BOTH the current and the prior period, names the columns."""
+    words = [re.sub(r"[\s:：]+", "", c.replace("&cr;", "")) for c in grid[i] if c and c.strip()]
+    if len(words) < 2 or any(w not in _PRIOR_MARKS and w not in _CURRENT_MARKS for w in words):
+        return False
+    if not (any(w in _PRIOR_MARKS for w in words) and any(w in _CURRENT_MARKS for w in words)):
+        return False
+    return not any(_read_source_cell(c) is not None for r in grid[:i] for c in r[1:])
+
+
 def _prior_block_rows(grid) -> set:
     """mn34 (a) - indices of the rows that belong to a prior-period row block: from a row whose leading cell is a
     prior-period marker (exact word, so '전기말 잔액' is no marker) until the next current-period marker. The
@@ -532,6 +547,8 @@ def _prior_block_rows(grid) -> set:
                 marks_skip = False
         else:
             marks_skip = False
+        if not marks_skip and _MN93_MIXED_PERIOD_HEADER and _is_mixed_period_header(grid, i):
+            marks_skip = True
         if marks_skip:
             pass
         elif lead in _PRIOR_MARKS or banner == 1:

@@ -3359,6 +3359,11 @@ def _is_sign_neutral_label(label: str | None) -> bool:
     return bool(label) and ("이익" in label or "손익" in label)
 
 
+def _is_inverted_sign_label(label: str | None) -> bool:
+    """'…손실(이익)': loss written first, so a positive figure means a loss."""
+    return bool(label) and "손실(이익" in re.sub(r"\s+", "", label)
+
+
 def _neutral_values(cands: dict, canon: str) -> set[int]:
     return {r["value"] for r in cands.get(canon) or ()
             if r.get("value") is not None and _is_sign_neutral_label(r.get("label_raw"))
@@ -3377,6 +3382,13 @@ def _resolve_stale_loss_profit(cands: dict, confirmed: dict) -> None:
         return any(r.get("value") == value and r.get("loss_flipped") for r in cands.get(canon) or ())
 
     if not flipped("is.net_income", ni):
+        return
+    # a filing that writes any of these loss-first prints its signs inverted (00587925 2012FY: the loss as
+    # a positive, a 10억 OCI gain as a negative under '기타포괄손실(이익)', so TCI - OCI "proved" a profit)
+    if any(_is_inverted_sign_label(r.get("label_raw"))
+           for canon in ("is.ebt", "is.net_income", "is.oci", "is.total_comprehensive_income",
+                         "is.controlling_ni", "is.noncontrolling_ni")
+           for r in cands.get(canon) or ()):
         return
     profit = -ni
     pairs = [(t - o, o) for t in _neutral_values(cands, "is.total_comprehensive_income")

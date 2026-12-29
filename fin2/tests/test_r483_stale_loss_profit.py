@@ -66,3 +66,11 @@ def test_ebt_that_cannot_close_leaves_everything():
     c = _run(ebt=(500, "법인세비용차감전순손실"), net_income=(100, "당기순손실"),
              oci=(10, "기타포괄손익"), total_comprehensive_income=(110, "총포괄손익"))
     assert c["is.net_income"] == -100
+
+
+def test_inverted_sign_filing_is_left_alone():
+    # 00587925 2012FY (백만원): the loss printed positive, the OCI gain negative under '손실(이익)'
+    c = _run(ebt=(3004, "법인세비용차감전순손실"), tax_expense=(-284, "법인세비용(수익)"),
+             net_income=(2720, "당기순손실"), oci=(-1007, "기타포괄손실(이익)"),
+             total_comprehensive_income=(1713, "총포괄이익(손실)"))
+    assert c["is.net_income"] == -2720

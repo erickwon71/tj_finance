@@ -187,7 +187,10 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn89"
+TOOL_VERSION = "mn90"
+# mn90 (2026-12-29, order 0023, 우진플라임 20140530000185 table 129): the inner stack of mn86 with a year-shaped line ('54,696&cr;2,039&cr;
+# 5,187&cr;583&cr;363') was not split, so the rows the loader now stores (R478) were reported as extra. Same line test as mn48.
+# A one-line amount beside the stack (20170330000872 table 30) no longer blocks the split either; the loader keeps it on the base row.
 # mn89 (2026-12-29, order 0020): mirrors R476 - a header row repeated below amount rows with a header word, a year or the corner text
 # as its label and only period words beside it ('구분 | 전기말', '2013년 | 전기 | 전기말') opens / closes the prior block.
 _MN89_REPEATED_PERIOD_HEADER = True
@@ -688,6 +691,7 @@ def _stacked_lines(row, label: str):
 
 
 _MN86_INNER_LABEL_STACK = True
+_MN90_INNER_NUMLIKE = True
 
 
 def _inner_stacked_lines(row):
@@ -696,6 +700,7 @@ def _inner_stacked_lines(row):
     Narrow shape: every cell that prints an amount has the same n >= 3 lines, all of them amounts, and a text cell
     before them has exactly n non-empty lines. Cells with another line count are wrapped text."""
     amount_cols, n, first = [], 0, None
+    single = []          # mn90: one-line amounts beside the stack ('9,628,608' | '기업구매자금&cr;무역금융&cr;…') stay on the row's own label (R296-c)
     for col, cell in enumerate(row):
         if not cell:
             continue
@@ -703,7 +708,13 @@ def _inner_stacked_lines(row):
         read = [_read_source_cell(x) if x else None for x in lines]
         if all(v is None or v == mc._EMPTY for v in read):
             continue
-        if len(lines) < 3 or (n and len(lines) != n) or any(v is None for v in read):
+        printed = [x for x in lines if x]
+        if _MN90_INNER_NUMLIKE and len(printed) == 1:        # also padded with blank lines: '&cr;9,798,593&cr;'
+            single.append((col, printed[0]))
+            continue
+        # mn90: '2,039' reads as a year (None) but is a number-shaped line of the stack, as in mn48
+        if len(lines) < 3 or (n and len(lines) != n) or any(
+                v is None and not (_MN90_INNER_NUMLIKE and _NUMLIKE_LINE.match(x)) for x, v in zip(lines, read)):
             return None
         n, first = len(lines), col if first is None else first
         amount_cols.append((col, lines))
@@ -712,7 +723,8 @@ def _inner_stacked_lines(row):
     for col in range(first - 1, -1, -1):
         labs = [x.strip() for x in (row[col] or "").split(_CR)]
         if len(labs) == n and all(labs):
-            return [(labs[j], [(c, ls[j]) for c, ls in amount_cols]) for j in range(n)]
+            base = [(next((c for c in row if c), ""), single)] if single else []
+            return base + [(labs[j], [(c, ls[j]) for c, ls in amount_cols]) for j in range(n)]
     return None
 
 

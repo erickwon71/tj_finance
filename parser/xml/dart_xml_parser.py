@@ -419,6 +419,12 @@ def _r432c_res():
 
 _R432C_MARKER, _R432C_OPENER, _R432C_STMT = _r432c_res()
 
+# R432-d (2026-12-29): R432-c looked for '1. …' anywhere after the cash flow title, also past the end of 'XI. 재무제표 등'. 우진플라임
+# 20140530000185 has no '1. …' paragraph there, so the region opened in 'XII. 부속명세서' and no note table was inside it. The opener is
+# searched only up to the next section element and may carry any note number 1..10, like the element-level reader (R416-c2).
+_R432D_OPENER_IN_SECTION = True
+_R432D_OPENER = re.compile(_R432C_OPENER.pattern.replace(rb"*1\s*(?:", rb"*(?:10|[1-9])\s*(?:"), re.DOTALL)
+
 
 def _note_section_starts(raw: bytes) -> tuple[list[int], list[bool]]:
     """Start offsets of the SECTION-1/2 elements and whether each is a note section (title has '주석').
@@ -434,7 +440,12 @@ def _note_section_starts(raw: bytes) -> tuple[list[int], list[bool]]:
             extra = [m.start() for m in _R432C_MARKER.finditer(raw)]
             if not extra:
                 sm = _R432C_STMT.search(raw)
-                om = _R432C_OPENER.search(raw, sm.end()) if sm else None
+                if _R432D_OPENER_IN_SECTION:
+                    # R432-d: the notes follow the statements inside the SAME section
+                    end = next((p0 for p0 in pos if sm and p0 > sm.end()), len(raw))
+                    om = _R432D_OPENER.search(raw, sm.end(), end) if sm else None
+                else:
+                    om = _R432C_OPENER.search(raw, sm.end()) if sm else None
                 extra = [om.start()] if om else []
         if extra:
             merged = sorted([(p0, n0) for p0, n0 in zip(pos, is_note)] + [(x, True) for x in extra])
@@ -449,6 +460,19 @@ _NESTED_TAG = re.compile(rb"<(?![\x80-\xff])" if _R432B_PRINTED_ANGLE_TEXT else 
 #   wrapped cell used to keep the whole row from being split by line, e.g. 20180330000152 table 54).
 _R296D_PLAIN_SPAN = True
 _NESTED_TAG_NO_SPAN = re.compile(rb"<(?!/?SPAN\b)(?![\x80-\xff])" if _R432B_PRINTED_ANGLE_TEXT else rb"<(?!/?SPAN\b)")
+
+
+# R478 (2026-12-29): the first cell of an R296-c row may itself be wrapped over fewer lines than the stack ('제23기&cr;1분기' next to
+# '매출채권&cr;미수금&cr;선급금&cr;장기성매출채권&cr;보증금' | '776&cr;6&cr;1&cr;231&cr;10', 우진플라임 20140530000185 table 129). R296-c asked
+# for a ONE-line first cell, so the row was left alone and R224 glued the lines into 7,766,123,110.
+_R478_WRAPPED_FIRST_CELL = True
+
+
+def _is_wrapped_first_cell(cells: list, k: int) -> bool:
+    """R478: every non-empty line of the first cell is text (no amount) and the row has a taller stack to its right."""
+    lines = [x.strip() for x in cells[0].split(b"&cr;")]
+    return (k > 1 and any(lines) and not any(x and _R304_AMOUNT_LINE.fullmatch(x) for x in lines)
+            and max(c.count(b"&cr;") + 1 for c in cells[1:]) > k)
 
 
 def _mark_stacked_value_cells(tr: bytes, cells: list) -> bytes:
@@ -501,7 +525,9 @@ def _mark_stacked_rows(raw: bytes) -> bytes:
         k = cells[0].count(b"&cr;") + 1
         if k == 1 and _R296C_STACKED_VALUE_CELLS:
             return _mark_stacked_value_cells(tr, cells)
-        if k < (2 if _R304_TWO_LINES else 3) or not cells[0].replace(b"&cr;", b"").strip():
+        if _R478_WRAPPED_FIRST_CELL and _R296C_STACKED_VALUE_CELLS and _is_wrapped_first_cell(cells, k):
+            return _mark_stacked_value_cells(tr, cells)
+        if k <(2 if _R304_TWO_LINES else 3) or not cells[0].replace(b"&cr;", b"").strip():
             return tr
         if k == 2:
             # R304: a two-line row is split only when it is plainly two logical rows: both label lines print

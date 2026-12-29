@@ -49,8 +49,9 @@ from sqlalchemy import text
 
 from collector.db import get_session
 from diag_calendar_orphans import _ORPHAN_PRED   # scripts/ 는 실행 시 sys.path[0]
+from fin2.extract import units
 
-# 각 어서션: name / sev(ERROR|WARN) / desc / count SQL / sample SQL(선택)
+# Each check: name / sev(ERROR|WARN) / desc / count SQL + optional sample SQL, or func(session) -> (count, sample rows)
 CHECKS: list[dict] = [
     {
         "name": "future_period_std",
@@ -523,41 +524,9 @@ CHECKS: list[dict] = [
         "sev": "ERROR",
         "sev_note": "재적재(2026-07-31) 후 0 확인 → ERROR 승격",
         "desc": "비금액 열(이자율·지분율·주식수·외화)인데 value_won 이 채워진 행 — 단위 오적용",
-        # ★판정 규칙은 **로더와 같아야** 한다(fin2/extract/units.py). 초판은 2026-07-30 측정용
-        #   정의(맨 % + 선언 접두 포함)를 그대로 써서, 재적재 후에도 2,401 행을 위반으로 셌다.
-        #   전부 원문 대조로 **의도해서 제외한** 거짓양성 3종이었다:
-        #     · '(단위: 천원, 천USD)>실행금액' — 'USD' 는 **표의 선언**이지 그 열의 성격이 아니다
-        #     · '전기말>10% 상승시'            — 환위험 시나리오 열. 값은 천원 금액이다
-        #     · '…>지분100%를 취득'            — 문장 속 '%'
-        #   그래서 여기서도 ① '단위' 가 든 단(segment)을 걷어내고 ② '%' 는 단위로 쓰인 때만 본다.
-        #   ③ R292(2026-11-18 동기화): '환율변동'·'환율변동효과'·'환산차이' 는 금액 열 이름이다. 로더
-        #     (`units._FX_AMOUNT_WORDS_RE`)는 이 낱말을 지우고 표지를 보는데 여기는 안 지워서 '율' 에
-        #     걸렸다 — 11-16 분기 마감 필링이 최근 200건을 채우자 331행 전부가 이 거짓양성이었다.
-        "count": """
-            WITH x AS (
-              SELECT n.value_won,
-                     regexp_replace(regexp_replace(n.col_label, '(^|>)[^>]*단위[^>]*', '', 'g'),
-                                    '환율\s*(변동|효과|차이|조정|평가)(\s*효과)?|환산\s*(차이|손익)', '', 'g') AS lbl
-              FROM note_lines n
-              WHERE n.rcept_no IN (SELECT rcept_no FROM filings ORDER BY rcept_no DESC LIMIT 200)
-                AND n.value_won IS NOT NULL AND n.col_label IS NOT NULL)
-            SELECT count(*) FROM x
-            WHERE lbl ~ '(\(\s*%\s*\)|%\s*(>|$)|율|률|비율|주당|수량|주수|배수|USD|EUR|JPY'
-                        '|외화|주식수|소유주식|보유주식|발행주식|의결권|일수|적수|천주|백만주'
-                        '|인원|건수|톤)'
-        """,
-        "sample": """
-            WITH x AS (
-              SELECT n.rcept_no, n.col_label, n.label_raw, n.value_won,
-                     regexp_replace(regexp_replace(n.col_label, '(^|>)[^>]*단위[^>]*', '', 'g'),
-                                    '환율\s*(변동|효과|차이|조정|평가)(\s*효과)?|환산\s*(차이|손익)', '', 'g') AS lbl
-              FROM note_lines n
-              WHERE n.rcept_no IN (SELECT rcept_no FROM filings ORDER BY rcept_no DESC LIMIT 200)
-                AND n.value_won IS NOT NULL AND n.col_label IS NOT NULL)
-            SELECT rcept_no, col_label, label_raw, value_won FROM x
-            WHERE lbl ~ '(\(\s*%\s*\)|%\s*(>|$)|율|률|비율|주당|USD|주식수)'
-            ORDER BY abs(value_won) DESC LIMIT 10
-        """,
+        # The non-money rule is the loader's own (fin2/extract/units.py): a SQL copy of it drifted
+        # every time a loader rule changed (R292, R428, R441, R458, R473).
+        "func": lambda session: check_unit_contamination(session),
     },
     {
         "name": "daily_body_load",
@@ -677,6 +646,50 @@ _DEADLINE_DAYS_BY_QUARTER = {1: 45, 2: 45, 3: 45, 4: 90}   # Q1/반기/Q3=45일,
 _GRACE_DAYS = 15                                            # 정정·DART 처리 지연 여유(오탐 방지)
 
 
+_RECENT_NOTE_FILINGS = "SELECT rcept_no FROM filings ORDER BY rcept_no DESC LIMIT 200"
+
+
+def contaminated_rows(rows, rate_printed_cols: set[tuple]) -> list:
+    """Loaded note rows that the current loader rules would not give a value_won.
+
+    `rows` carry rcept_no, table_seq, col_index, col_label, unit_source, adecimal;
+    `rate_printed_cols` holds the (rcept_no, table_seq, col_index) that print a rate in some cell.
+    """
+    out = []
+    for r in rows:
+        if not units.column_is_non_money(r.col_label):
+            continue
+        # R439: the cell prints its own '원', so it is loaded although the column is non-monetary
+        if r.unit_source == units.SRC_NON_MONEY and r.adecimal == 0:
+            continue
+        # R473: '이자율' is the only mark and the column prints amounts, not rates
+        if (units.column_mark_is_rate_word_only(r.col_label)
+                and (r.rcept_no, r.table_seq, r.col_index) not in rate_printed_cols):
+            continue
+        out.append(r)
+    return out
+
+
+def check_unit_contamination(session) -> tuple[int, list[tuple]]:
+    labels = session.execute(text(
+        f"SELECT DISTINCT col_label FROM note_lines WHERE rcept_no IN ({_RECENT_NOTE_FILINGS}) "
+        "AND value_won IS NOT NULL AND col_label IS NOT NULL")).scalars().all()
+    suspects = [x for x in labels if units.column_is_non_money(x)]
+    if not suspects:
+        return 0, []
+    params = {"labels": suspects}
+    rows = session.execute(text(
+        "SELECT rcept_no, table_seq, col_index, col_label, label_raw, value_won, unit_source, adecimal "
+        f"FROM note_lines WHERE rcept_no IN ({_RECENT_NOTE_FILINGS}) "
+        "AND value_won IS NOT NULL AND col_label = ANY(:labels)"), params).fetchall()
+    rate_printed = {tuple(r) for r in session.execute(text(
+        "SELECT DISTINCT rcept_no, table_seq, col_index FROM note_lines "
+        f"WHERE rcept_no IN ({_RECENT_NOTE_FILINGS}) AND col_label = ANY(:labels) "
+        r"AND value_raw ~ '[%％]|[0-9]\.[0-9]'"), params)}
+    bad = sorted(contaminated_rows(rows, rate_printed), key=lambda r: -abs(r.value_won))
+    return len(bad), [(r.rcept_no, r.col_label, r.label_raw, r.value_won) for r in bad[:10]]
+
+
 def _add_months(y: int, m: int, n: int) -> tuple[int, int]:
     total = y * 12 + (m - 1) + n
     return total // 12, total % 12 + 1
@@ -751,8 +764,12 @@ def main() -> None:
     print("===== DQ 어서션 =====")
     with get_session() as s:
         for chk in CHECKS:
+            sample_rows = None
             try:
-                cnt = s.execute(text(chk["count"])).scalar() or 0
+                if "func" in chk:
+                    cnt, sample_rows = chk["func"](s)
+                else:
+                    cnt = s.execute(text(chk["count"])).scalar() or 0
             except Exception as exc:  # noqa: BLE001
                 # 레거시 테이블이 드롭되면(예 extended_financials, P5 컷오버) 어서션 하나
                 # 때문에 **나머지 전부가 안 돈다**. 건너뛰고 계속한다(2026-07-31 실측 사고).
@@ -767,8 +784,10 @@ def main() -> None:
                     n_error_viol += 1
                 else:
                     n_warn_viol += 1
-                if args.sample and chk.get("sample"):
-                    for r in s.execute(text(chk["sample"])).fetchall():
+                if args.sample:
+                    if sample_rows is None and chk.get("sample"):
+                        sample_rows = s.execute(text(chk["sample"])).fetchall()
+                    for r in sample_rows or []:
                         print(f"        {tuple(r)}")
 
         n_stale, stale_sample = check_completeness(s)

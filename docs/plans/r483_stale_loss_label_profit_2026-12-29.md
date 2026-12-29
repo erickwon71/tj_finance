@@ -1,6 +1,6 @@
 # R483 design: a loss-only net income label printed over a profit (2026-12-29)
 
-Status: **design only, not implemented.** Applies to layer 3 (mapping). Layer 2 keeps the printed values (R0-2).
+Status: **implemented 2026-12-29** (R483; 10 of the 11 rows fixed, 00128111 2015H1 left as is). Applies to layer 3 (mapping). Layer 2 keeps the printed values (R0-2).
 
 ## 문제
 

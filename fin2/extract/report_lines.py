@@ -24,7 +24,7 @@ table_title 은 여기서 산출한다.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
@@ -2580,6 +2580,24 @@ def _value_area_total_label(physical, offset: int) -> str:
     return ""
 
 
+# R479 (2026-12-29)
+_R479_MERGED_LABEL_AMOUNT = True
+_R479_GROUPED_AMOUNT = re.compile(r"^(?:\(\s*\d{1,3}(?:,\d{3})+\s*\)|[-△]?\s*\d{1,3}(?:,\d{3})+)$")
+
+
+def _merged_label_amount_cell(cell, row, offset: int):
+    """R479: `cell` when it prints a comma-grouped amount, starts inside the label area (never in column 0),
+    ends exactly on the first amount column, and a text cell to its left names the row; else None."""
+    if not (0 < cell.grid_col < offset and cell.grid_col + cell.colspan == offset + 1):
+        return None
+    if not _R479_GROUPED_AMOUNT.match(cell.text.strip()):
+        return None
+    left = [c.text.strip() for c in row if c.grid_col < cell.grid_col and c.text.strip()]
+    if not left or any(_R479_GROUPED_AMOUNT.match(t) for t in left):
+        return None
+    return cell
+
+
 def _grid_body_rows(
     table, grid_rows, n_header: int, offset: int, *,
     multiplier: int = 1, allow_date_label: bool = False, keep_header_rows: bool = True,
@@ -2643,6 +2661,12 @@ def _grid_body_rows(
         if not physical:
             continue                        # ROWSPAN 이 이 행 전체를 흡수(자기 물리 셀 없음)
 
+        # R479 (notes only): a printed amount cell that starts in the label area and ends exactly on the first
+        # amount column (KRW amount merged over 'currency | amount': ROWSPAN 'KEB하나은행' | COLSPAN=2 '1,377,561')
+        # is the value of that column, not a label. The label is what the cells to its left print (ROWSPAN carry).
+        merged_amount = None
+        if _R479_MERGED_LABEL_AMOUNT and blank_first_label_fallback:
+            merged_amount = _merged_label_amount_cell(physical[0], row, offset)
         # ★R166(2026-09-23, 설계 개정 R166-c) — **라벨 칸이 ROWSPAN 으로 이어지는
         #   두 번째 물리행**의 값이 통째로 버려졌다. 그 행에는 자기 라벨 칸이 없어
         #   `physical[0]` 이 첫 **금액** 칸이 되고, 그 텍스트가 비면 아래
@@ -2668,7 +2692,11 @@ def _grid_body_rows(
         #   20230814001921(camp_run 발견·화면대조로 렌더 괴리 아님 확인).
         is_continuation = (offset > 0
                            and not any(c.grid_col < offset for c in physical))
-        if is_continuation:
+        if merged_amount is not None:
+            is_continuation = True                  # no own label cell: same handling as a ROWSPAN second row
+            label = ">".join(c.text.strip() for c in row
+                             if c.grid_col < merged_amount.grid_col and c.text.strip())
+        elif is_continuation:
             label = next((c.text for c in row
                           if c.grid_col < offset and c.text.strip()), "")
             if continuation_own_label and _R284_CONTINUATION_ROW_OWN_LABEL and last_own_label_cols:
@@ -2743,6 +2771,8 @@ def _grid_body_rows(
         #   `physical[1:]` 로 자르면 그 값을 잃는다.
         value_cells = [c for c in (physical if is_continuation else physical[1:])
                        if c.grid_col >= offset]
+        if merged_amount is not None:
+            value_cells = [replace(merged_amount, grid_col=offset, colspan=1)] + value_cells
         max_idx = max((c.grid_col - offset for c in value_cells), default=-1)
         sub = (_stacked_subrows(label, value_cells, offset)
                if (_STACK in label and not is_continuation and len(label_region_cells) == 1) else None)

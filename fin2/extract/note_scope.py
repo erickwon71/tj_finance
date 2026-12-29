@@ -444,6 +444,23 @@ def bracketed_current_banner(label: str | None, amounts) -> str | None:
     return word if _CLOSING_BANNER.match(word) else None
 
 
+# R480 (2026-12-29, JYP Ent. 20190814000760 consolidated table 50): the current block of an option exercise table opens with
+# the row '당반기 | - | - | - | -'. A cell printing only a dash counts as printed text for R417, so the row was no banner and the
+# '전기' banner above it ran to the end of the table: every current row was dropped as prior. An exact current-period marker row
+# whose cells are all dashes ends the prior banner. It only ends one, as R455.
+_R480_DASH_CURRENT_MARKER_ENDS_BANNER = True
+_DASH_ONLY = re.compile(r"[\s\-‐‑‒–—―－ㅡ]*")
+
+
+def dash_current_marker(label: str | None, amounts) -> str | None:
+    """R480 - the word of an exact current-period marker row ('당반기') that prints only dashes, else None."""
+    cells = [(a or "").strip() for a in (amounts or ())]
+    if not _R480_DASH_CURRENT_MARKER_ENDS_BANNER or not any(cells) or not all(_DASH_ONLY.fullmatch(c) for c in cells):
+        return None
+    word = re.sub(r"\s+", "", label or "").rstrip(":：")
+    return word if word in CURRENT_ROW_MARKS else None
+
+
 def prior_ending_banner(label: str | None, amounts) -> str | None:
     """R455 / R462 - the current-period word of an amount-free row that ends a prior banner above it: '<당기>' or '제 52(당) 기'."""
     if not any((a or "").strip() for a in (amounts or ())):

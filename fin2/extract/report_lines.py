@@ -3043,6 +3043,11 @@ def _emit_note_lines(
                     # R455: '<당기>' ends the '<전기>' banner above it (R462: '제 52(당) 기' the '제 51(전) 기' one)
                     banner = _note_scope.banner_after_bracketed_current(_cur, banner, note_col_labels.values())
                     continue                    # no amount in the row: nothing to emit either way
+                elif (banner is not None and _note_scope.period_rank(banner) == 1
+                      and (_cur := _note_scope.dash_current_marker(row.account_name, row.raw_amounts)) is not None):
+                    # R480: '당반기 | - | - | -' ends the '전기' banner above it
+                    banner = _note_scope.banner_after_bracketed_current(_cur, banner, note_col_labels.values())
+                    continue                    # dashes only: nothing to emit
                 elif _note_scope.body_period_banner(row.account_name, row.raw_amounts) is not None:
                     banner = row.account_name
                     continue                    # a banner prints no amount: no row to emit either way

@@ -2381,6 +2381,37 @@ def _prior_caption_term(table, current_no) -> str | None:
     return None if no is not None and cur is not None and no >= cur else "전기"
 
 
+# R481 (2026-12-29, 대우건설 20220321000645 separate '① 2021년' / '② 2020년'): a sibling pair captioned by the bare year. The table
+# captioned with the year before the filing's own, behind a numbering mark, is the prior-period table when an earlier table nearby
+# with the same column header is captioned with the filing's own year.
+_R481_PRIOR_YEAR_CAPTION = True
+_CAP_YEAR = re.compile(rf"{_CAP_MARK}\s*(?:[<\[（(「]\s*)?((?:19|20)\d\d)\s*년(?:\s*도)?(?:\s*(?:[1-4]\s*분\s*기|반\s*기))?"
+                       rf"(?:\s*[>\]）)」])?\s*{_CAP_UNIT}")
+
+
+def _caption_year(table) -> int | None:
+    """R481: the year of a bare numbered year caption that ends the text above the table ('② 2020년'), or None."""
+    m = _CAP_YEAR.search(_lead_text(table))
+    return int(m.group(1)) if m else None
+
+
+def _prior_year_caption(year, labels: dict, earlier: list, body_rows, fiscal_year: int | None) -> str | None:
+    """R481: '전기' when the table is captioned with the previous year and one of the last tables before it, with the same column header,
+    is captioned with the filing's own year. `earlier` = [(caption year, column labels)] of the tables loaded so far."""
+    if not _R481_PRIOR_YEAR_CAPTION or fiscal_year is None or year != fiscal_year - 1 or not labels:
+        return None
+    if not any(y == fiscal_year and lb == labels for y, lb in earlier[-3:]):
+        return None
+    if _header_blocks_prior_caption(labels.values()) or any(
+            int(y) >= fiscal_year for l in labels.values() for y in re.findall(r"(?<!\d)20\d\d(?!\d)", l or "")):
+        return None
+    for row in body_rows:
+        own = next((c.text for c in row if not c.inherited and c.text.strip()), "")
+        if _note_scope.row_marker(own) == 0 or _note_scope.names_current_term(own):
+            return None
+    return "전기"
+
+
 # R459 (2026-12-27, HLB바이오스텝 20230515002065 table 66): a table named prior by the line above it (R419-b/R440) is prior
 # in every value column: the word also leads the columns that print no header of their own (they were loaded as current).
 _R459_PRIOR_TABLE_WHOLE = True
@@ -2918,6 +2949,7 @@ def _emit_note_lines(
     current_no = functools.lru_cache(maxsize=None)(lambda: _filing_term_no(sec_tables))        # R464
     caption_current_no = functools.lru_cache(maxsize=None)(lambda: _filing_term_no(sec_tables, captions=True))     # R465
     for sec_kind, basis in ((SEC_CONSOL_NOTE, "consolidated"), (SEC_SEP_NOTE, "separate")):
+        year_captions: list = []               # R481: (caption year, column labels) of the earlier tables of this section
         for table_seq, (table, note_title) in enumerate(sec_tables.get(sec_kind, [])):
             # ★게이트 완화(사용자 결정 D4, 2026-07-31): 콤마 금액 행 **1 개**면 전사한다.
             #   기본값 2 는 '16. 결손금'(2셀)·'담보설정금액'(1셀)·'특수관계자 자금거래'(1셀)
@@ -2965,6 +2997,10 @@ def _emit_note_lines(
                 note_col_labels = _label_dict_from_header(
                     grid_rows[:n_header], n_header, offset, width)
                 _lead = _prior_lead_line(table) if _R419_CORNER_PRIOR_WORD else None
+                _year = _caption_year(table)                                       # R481
+                if not _lead:
+                    _lead = _prior_year_caption(_year, note_col_labels, year_captions, grid_rows[n_header:], report_fiscal_year)
+                year_captions.append((_year, dict(note_col_labels)))
                 if (not _lead and _R440_PRIOR_CAPTION_LINE and note_col_labels
                         and not _header_blocks_prior_caption(note_col_labels.values())):
                     _lead = _prior_caption_word(table)    # R440: '나. 전기' / '② 전분기' / '(전기)' ends the paragraph above

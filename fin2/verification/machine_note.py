@@ -187,7 +187,22 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn91"
+TOOL_VERSION = "mn92"
+# mn92 (2026-12-29, note missing_row): four row shapes the loader drops as prior period (R411-c / R417) but the machine kept
+# as current, so their amounts were reported missing.
+# (a) 링크제니시스 20170330001660 table 47: a balance row with share counts ('2015.01.01(전기초) | 37,689주') was taken for a row
+#     with an item label of its own, so no '전기초'/'전기말' balance block was read.
+# (b) 셀트리온제약 20160513005093 table 47: full-width banners '전기' ... '당기'; a '당기말' row inside the prior block closed it.
+# (c) 셀리드 20230811001735 table 63: a full-width banner '전기초 결손금에 미치는 영향' opens a prior block.
+# (d) 삼영이엔씨 20160330001248 table 69: a stacked '전기말&cr;취득' row below the stacked '당기말&cr;취득' row is the prior block.
+_MN92_SHARE_COUNT_CELL = True
+_MN92_BANNER_SPANS = True
+_MN92_PRIOR_OPENING_BANNER = True
+_MN92_STACKED_PRIOR_END = True
+_SHARE_COUNT_CELL = re.compile(r"\(?-?\d{1,3}(?:,\d{3})*\)?\s*주")
+_PRIOR_OPENING_BANNER = re.compile(r"^전(?:기|분기|반기)초.*영향$")   # an effect sub-heading; balance words are none
+_CURRENT_LEAD = re.compile(r"^[<\[(（]?당(?:기|[1-4]?분기|반기)")
+_FOOTNOTE_MARK = re.compile(r"\(\s*(?:주|\*)\s*\d*(?:\s*,\s*\d+)*\s*\)")
 # mn91 (2026-12-29, note missing_row): the header collection of _prior_columns stopped too early, so the 전기 column was read
 # as current and reported as missing: (a) a period-word stub copied by rowspan ('당기말 | 당반기말 | 전기말') was taken for a
 # body marker row (mn50), (b) a full-width title number on the first line ended the header before it began.
@@ -536,7 +551,55 @@ def _prior_block_rows(grid) -> set:
         return {marks[0][0]}
     if _MN70_BALANCE_ROWS:
         out = _apply_balance_rows(grid, marks, out)
-    return out | _bracketed_prior_spans(grid)
+    return out | _bracketed_prior_spans(grid) | _banner_prior_spans(grid) | _stacked_prior_end_rows(grid)
+
+
+def _lone_word(row) -> str | None:
+    """mn92 - the text (spaces and trailing colon removed) of a row that prints its first cell only, else None."""
+    if not row or not (row[0] or "").strip() or any(c and c.strip() and c != row[0] for c in row[1:]):
+        return None
+    return re.sub(_MARKER_TAIL, "", re.sub(r"\s+|&cr;", "", row[0]))
+
+
+def _banner_prior_spans(grid) -> set:
+    """mn92 (b) - rows from a lone prior banner ('전기', '전기초 결손금에 미치는 영향') to the next lone current banner ('당기').
+    A '당기말' row WITH amounts inside the span is the prior block's end balance. An exact-word span needs its closing
+    banner; the '전기초 …' sub-heading runs to the closing banner or to the end of the table."""
+    out: set = set()
+    start, open_ended = None, False
+    for i, row in enumerate(grid):
+        word = _lone_word(row)
+        if word is None:
+            continue
+        opening = bool(_MN92_PRIOR_OPENING_BANNER and _PRIOR_OPENING_BANNER.match(word)
+                       and _body_period_banner(word, ()) == 1)
+        if start is None and (opening or (_MN92_BANNER_SPANS and word in _PRIOR_MARKS)):
+            start, open_ended = i, opening
+        elif start is not None and _CURRENT_LEAD.match(word):   # '당기', '당기초', '당기 변동액' all end the block
+            out.update(range(start, i))
+            start, open_ended = None, False
+    if start is not None and open_ended:
+        out.update(range(start, len(grid)))
+    return out
+
+
+def _stacked_prior_end_rows(grid) -> set:
+    """mn92 (d) - a stacked row whose first line is a prior END word ('전기말&cr;취득&cr;기타증감') below a stacked row whose
+    first line is a current END word: the loader splits it and drops every line as the prior block."""
+    out: set = set()
+    if not _MN92_STACKED_PRIOR_END:
+        return out
+    current_seen = False
+    for i, row in enumerate(grid):
+        if not row or "&cr;" not in (row[0] or ""):
+            continue
+        lines = [re.sub(r"\s+", "", x) for x in row[0].split("&cr;")]
+        if lines[0] in _CURRENT_MARKS and lines[0].endswith("말"):
+            current_seen = True
+        elif (current_seen and lines[0] in _PRIOR_MARKS and lines[0].endswith("말")
+              and not any(x in _CURRENT_MARKS for x in lines[1:])):
+            out.add(i)
+    return out
 
 
 # mn72 (c, 20221110000069 consolidated table 162): the last row of the '<전기>' block is printed '당기말' (with amounts). The loader's banner runs
@@ -598,8 +661,11 @@ def _balance_seq(grid) -> list:
         if kind is None:
             continue
         rest = cells[1:]
-        printed = [c for c in rest if _read_source_cell(c) is not None or _DASH_CELL.match(re.sub(r"\s+", "", c))]
+        printed = [c for c in rest if _read_source_cell(c) is not None or _DASH_CELL.match(re.sub(r"\s+", "", c))
+                   or (_MN92_SHARE_COUNT_CELL and _SHARE_COUNT_CELL.fullmatch(c.strip()))]     # mn92 (a)
         other = [c for c in rest if c not in printed]
+        if _MN92_SHARE_COUNT_CELL and printed:                  # mn92 (a): a footnote mark '(주1)' is no item label
+            other = [c for c in other if not _FOOTNOTE_MARK.fullmatch(c.strip())]
         if _MN83_DATE_COLUMN_BALANCE and printed:               # mn83 (b)
             other = [c for c in other if not (ns._DATE_TEXT.fullmatch(re.sub(r"\s+", "", c))
                                               or _CARRY_WORD.match(re.sub(r"\s+", "", c)))]

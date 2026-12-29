@@ -11,6 +11,14 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).parent.parent
 load_dotenv(BASE_DIR / ".env")
 
+# On macOS a forked child that connects through libpq can abort (SIGABRT,
+# "crashed on child side of fork pre-exec") on two paths that reach Foundation:
+# - the Kerberos ticket probe; the local DB does not use GSSAPI
+# - the message locale lookup, when no locale variable is set (launchd jobs)
+# An explicit environment or .env value still wins.
+os.environ.setdefault("PGGSSENCMODE", "disable")
+os.environ.setdefault("LC_MESSAGES", "C")
+
 # ── 경로 설정 ──────────────────────────────────────────
 RAW_REPORT_DIR = BASE_DIR / "raw_report"   # PDF 저장 루트(심링크 → PRIMARY_ROOT)
 LOG_DIR        = BASE_DIR / "logs"          # 로그 파일

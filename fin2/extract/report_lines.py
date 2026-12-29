@@ -2399,13 +2399,81 @@ _ITEM_NAME_TAIL = (r"\s*(?:기|[1-4]?\s*분\s*기|반\s*기)\s*(?:순\s*손\s*�
                    r"|총\s*포\s*괄|손\s*익|이\s*익(?!\s*잉\s*여)|손\s*실(?!\s*충\s*당)|법\s*인\s*세|근\s*무\s*원\s*가)")
 _CURRENT_ITEM_NAME = re.compile("당" + _ITEM_NAME_TAIL)
 _PRIOR_ITEM_NAME = re.compile("전" + _ITEM_NAME_TAIL)
+# R477 (c): '당기공사수익금액' (동아제약 20170331004143 consolidated table 125, under '② 전기') is an item name too
+_WORK_NAME_TAIL = r"\s*(?:기|분\s*기|반\s*기)\s*공\s*사\s*(?:수\s*익|원\s*가|이\s*익|손\s*익|손\s*실)"
+_CURRENT_WORK_NAME = re.compile("당" + _WORK_NAME_TAIL)
+_PRIOR_WORK_NAME = re.compile("전" + _WORK_NAME_TAIL)
 
 
 def _without_item_names(labels: list) -> list:
     """R466: the labels without the 당기 of item names; unchanged when the header also prints such a name for the prior period."""
     if not _R466_ITEM_NAME_IS_NO_PERIOD or any(_PRIOR_ITEM_NAME.search(l or "") for l in labels):
         return labels
-    return [_CURRENT_ITEM_NAME.sub("손익", l or "") for l in labels]
+    labels = [_CURRENT_ITEM_NAME.sub("손익", l or "") for l in labels]
+    if _R477_PRIOR_CAPTION_SENTENCE and not any(_PRIOR_WORK_NAME.search(l) for l in labels):
+        labels = [_CURRENT_WORK_NAME.sub("공사", l) for l in labels]         # R477 (c)
+    return labels
+
+
+# R477 (2026-12-29, 판타지오 20200515002440 separate table 33 '(3) 전기 중 투자부동산의 증감내역은 다음과 같습니다.'): (a) the LAST sentence above
+# the table opens (behind its numbering mark) with a prior period and introduces the table. A sentence that also names the current period or a
+# year not before the filing's own, that only dates an event ('전기 중 발생한 사업결합', the item may still be a current one) or that tells an
+# accounting transition ('전기말에 공시된 운용리스약정') is not read. (b) a caption of several prior words ('<전기말 및 전분기>'), with
+# '계속' / '누적' / '3개월', or behind a mark R440 does not know ('ⅱ) 전기말', '15-2. 전기말').
+# OFF until the user approves the backfill (over 20,000 filings, irreversible decision).
+_R477_PRIOR_CAPTION_SENTENCE = False
+_CAP_ANY_UNIT = r"[<\[(（]?[^()<>\[\]]{0,12}단\s*위\s*[:：]?[^()<>\[\]]*[>\])）]"
+_CAP_TAIL_UNITS = re.compile(rf"(?:\s*{_CAP_ANY_UNIT})+\s*\.?\s*$")
+_CAP_SENTENCE_MARK = (r"(?:(?:\(\s*(?:\d{1,2}|[가-하])\s*\)|\d{1,2}(?:\s*[-.]\s*\d{1,2})*\s*[.)]?|[가-하]\s*[.)]|[a-z]\s*\)|[ivx]+\s*\)"
+                      r"|[\u2160-\u217f]\s*[.)]?|[\u2460-\u24ff\u3200-\u327f]|[-\u2022\u00b7\u318d])\s*)*")
+_CAP_SENTENCE = re.compile(
+    rf"^{_CAP_SENTENCE_MARK}(?:전\s*전?\s*기|전\s*분\s*기|전\s*반\s*기|직전\s*기)\s*"
+    r"(?:(?P<balance>말?\s*(?:현재|기준)(?![가-힣]))|(?:말\s*)?(?:중(?=\s)|동안|의(?=\s))).*"
+    r"(?:같\s*습니다|같다|같음|내역|내용|현황|명세|변동|증감)\s*[.:]?$")
+_CAP_CURRENT_IN_SENTENCE = re.compile(r"당\s*기|당\s*[1-4]?\s*분\s*기|당\s*반\s*기|당\s*해|당\s*년|\(\s*당|보고\s*기간|현재\s*(?:와|및)")
+_CAP_EVENT = re.compile(r"(?:한|된|받은|던)\s|사업\s*결합|합병|인수|발행|체결|분할|설립")
+_CAP_NO_EVENT = re.compile(r"(?:대한|관한|인한|중요한|(?:인식|발생)\s*(?:한|된))\s")       # '…에 대한', '전기 중 발생한 무형자산의 변동내역'
+_CAP_TRANSITION = re.compile(r"운용\s*리스|최초\s*적용|재\s*작성|오류|소급|이월|전환일|대비|비교|매출액의|이후")
+_CAP_WORDS = re.compile(
+    rf"(?P<word>{_CAP_WORD})(?:\s*(?:및|와|과|[,，/·])\s*{_CAP_WORD})*(?:\s*[,，]?\s*(?:계속\s*;?|누적|[369]\s*개월))?"
+    r"(?:\s*\(\s*(?:검토|감사)\s*받[^)]*\))?\s*[>\]）)」]?\s*$")
+
+
+def _last_sentence(txt: str) -> str:
+    return re.split(r"(?<=다)\s*\.\s*(?=\S)", _CAP_TAIL_UNITS.sub("", txt).strip())[-1]
+
+
+def _prior_caption_sentence(table, body_rows, labels, fiscal_year: int | None) -> str | None:
+    """R477: '전기' when the text above the table introduces it as a prior-period table, else None. The caller has already checked that the
+    header names no current period; a body row that is a current-period marker, or a header year of the filing, keeps the table too."""
+    if not _R477_PRIOR_CAPTION_SENTENCE:
+        return None
+    txt = _lead_text(table)
+    if "전" not in txt:
+        return None
+
+    def recent_year(t):
+        return fiscal_year is not None and any(int(y) >= fiscal_year for y in re.findall(r"(?<!\d)20\d\d(?!\d)", t or ""))
+
+    last = _last_sentence(txt)
+    m = _CAP_SENTENCE.match(last)
+    if m:
+        plain = _CURRENT_ITEM_NAME.sub("손익", last)
+        if (_CAP_CURRENT_IN_SENTENCE.search(plain) or _CAP_TRANSITION.search(plain) or recent_year(plain)
+                or (not m.group("balance") and _CAP_EVENT.search(_CAP_NO_EVENT.sub("", plain)))):
+            return None
+    else:
+        bare = _CAP_TAIL_UNITS.sub("", txt)
+        m = _CAP_WORDS.search(bare)
+        if m is None or not _CAP_TERM_HEAD.search(bare[:m.start()]) or _CAP_AFTER_CURRENT.search(bare[:m.start()]):
+            return None
+    if any(recent_year(l) for l in labels):
+        return None
+    for row in body_rows:
+        own = next((c.text for c in row if not c.inherited and c.text.strip()), "")
+        if _note_scope.row_marker(own) == 0 or _note_scope.names_current_term(own):
+            return None
+    return "전기"
 
 
 def _header_blocks_prior_caption(labels) -> bool:
@@ -2872,6 +2940,8 @@ def _emit_note_lines(
                     _lead = _prior_caption_word(table)    # R440: '나. 전기' / '② 전분기' / '(전기)' ends the paragraph above
                     if not _lead and _R465_CAPTION_FISCAL_TERM:
                         _lead = _prior_caption_term(table, caption_current_no)     # R465: '② 제 50(전) 기 3분기'
+                    if not _lead:                                                  # R477: '(2) 전기 중 … 변동내역은 다음과 같습니다.'
+                        _lead = _prior_caption_sentence(table, grid_rows[n_header:], note_col_labels.values(), report_fiscal_year)
                 if not _lead and _R419_CORNER_PRIOR_WORD and _R461_HEADERLESS_COLUMNS:
                     _lead = _corner_prior_word(grid_rows[:n_header], offset)     # R461 (a)
                 if not _lead and _R461_CORNER_WORD_WITH_STUB_HEADERS:

@@ -611,6 +611,31 @@ def term_block_marks(seq) -> dict:
     return {key: 0 if no == top else 1 for key, no, _ in found}
 
 
+# R476 (2026-12-29, 인포뱅크 20141128001754 consolidated table 12): the table prints its period words as a header row above each block
+# ('' | 당분기말 | … | 당분기 / rows / '' | 전기말 | … | 전기 / rows). The second header row sits in the body with a blank label cell, so it was
+# dropped as a spacer and the prior rows below it were stored under the '당분기말' columns. A body row whose label cell is blank, a
+# header word, a year or the header's own corner text, and whose other printed cells are ALL period words, is a repeated period
+# header: only prior words open a prior block (R411-c), a current word closes it. A row label ('취득시기') never counts.
+_R476_REPEATED_PERIOD_HEADER = True
+_HEADER_CORNER = re.compile(r"^(?:구분|과목|계정과목|항목|내역|내용|종류|회사명|회사|(?:19|20)\d\d년(?:도)?)$")
+
+
+def repeated_period_header(label: str | None, cells, corner_texts=()) -> int | None:
+    """R476 - 1 = the row opens a prior-period block, BANNER_CLOSE_MARK = it ends one, None = no repeated period header."""
+    if not _R476_REPEATED_PERIOD_HEADER:
+        return None
+    printed = [c for c in (re.sub(r"\s+", "", c or "") for c in cells) if c]
+    if not printed:
+        return None
+    word = re.sub(r"\s+", "", label or "")
+    if word and not _HEADER_CORNER.match(word) and word not in {re.sub(r"\s+", "", t or "") for t in corner_texts}:
+        return None
+    ranks = {body_period_banner(c, ()) for c in printed}
+    if None in ranks:
+        return None
+    return 1 if ranks == {1} else BANNER_CLOSE_MARK
+
+
 def prior_row_block_keys(lines, marks=None) -> set:
     """{(basis, table_seq, row_order)} of the note rows inside a prior-period row block (R411-c/d).
 

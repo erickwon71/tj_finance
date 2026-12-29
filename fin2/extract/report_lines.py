@@ -2518,6 +2518,7 @@ def _grid_body_rows(
     rcept_no: str | None = None, continuation_own_label: bool = False,
     no_dot_repair_cols: frozenset = frozenset(),
     blank_first_label_fallback: bool = False,
+    blank_label_rows: list | None = None,
 ) -> list[RowData]:
     """`expand_table_grid`의 본문(헤더 이후) 그리드 행을 `RowData`로 변환한다(R11) —
     주석(`_emit_note_lines`, T2.4)·SCE(`_emit_sce_lines`, T2.5) **공용**. T1.4가 "L 규칙은
@@ -2560,6 +2561,7 @@ def _grid_body_rows(
         keep_header_rows: False 면 `header_hint` 가 붙는 행을 **버린다**(옛 SCE 기본,
             `extract_rows(keep_header_rows=False 기본)`). True(주석 기본, F2)면 버리지 않고
             hint 만 기록한다.
+        blank_label_rows: R476 - 라벨이 비어 버리는 행의 (다음 행의 row_order, 칸 글) 을 여기에 남긴다.
     """
     trs = table_direct_rows(table)          # expand_table_grid 내부와 같은 순서(순수 함수)
     body_rows = grid_rows[n_header:]
@@ -2611,6 +2613,8 @@ def _grid_body_rows(
             if not label.strip() and blank_first_label_fallback:
                 label = _value_area_total_label(physical, offset)     # R295-b (notes only)
             if not label.strip():
+                if blank_label_rows is not None:
+                    blank_label_rows.append((row_order, [c.text for c in physical]))     # R476
                 continue                # 라벨을 복원할 수 없으면 종전대로 버린다
         else:
             label = physical[0].text
@@ -2646,6 +2650,8 @@ def _grid_body_rows(
                     and any(c.grid_col >= offset
                             and parse_amount(c.text.replace(_STACK, " "), multiplier) is not None
                             for c in physical[1:])):
+                if blank_label_rows is not None:
+                    blank_label_rows.append((row_order, [c.text for c in physical]))         # R476
                 continue
 
         # ★R135(2026-09-16) — 라벨 영역(grid_col < offset)에 물리 셀이 둘 이상인 행은
@@ -2846,6 +2852,7 @@ def _emit_note_lines(
                 n_header -= 1
             below_banner_labels = None          # R457: the column labels without a swallowed full-width '전기' row
             opening_banner = None               # R467: that row's word, in force until the first current banner
+            blank_rows: list = []               # R476: rows left out for their blank label
             if n_header is None:
                 # 헤더 구간을 못 찾았다(데이터가 첫 행부터 시작 — 실전에서 드묾, `_table_has_
                 # data_rows` 게이트를 통과한 표는 항상 어딘가에 콤마금액 행이 있으므로
@@ -2854,7 +2861,8 @@ def _emit_note_lines(
                 # 독립적으로 계속 값을 뽑았다(그 동작 보존). 표 전체를 본문으로, offset=0.
                 note_col_labels: dict[int, str] = {}
                 note_rows = _grid_body_rows(table, grid_rows, 0, 0, multiplier=1,
-                                            blank_first_label_fallback=True)
+                                            blank_first_label_fallback=True,
+                                            blank_label_rows=blank_rows)
             else:
                 note_col_labels = _label_dict_from_header(
                     grid_rows[:n_header], n_header, offset, width)
@@ -2882,7 +2890,8 @@ def _emit_note_lines(
                                     or _units.column_is_interest_rate_group(lbl))     # R458
                 note_rows = _grid_body_rows(table, grid_rows, n_header, offset, multiplier=1,
                                             no_dot_repair_cols=nm_cols,
-                                            blank_first_label_fallback=True)
+                                            blank_first_label_fallback=True,
+                                            blank_label_rows=blank_rows)
                 if below_banner_labels is not None:
                     opening_banner = _note_scope.swallowed_prior_banner(grid_rows[:n_header], width, note_rows)  # R467
             # ★단위는 표 단위가 아니라 **열 단위**로 정한다(F1, 2026-07-31 — units.py).
@@ -2901,9 +2910,20 @@ def _emit_note_lines(
             balance_events = _note_scope.balance_block_events(                                  # R453
                 [(id(r), *m) for r in note_rows
                  if (m := _note_scope.balance_mark(r.account_name, r.raw_amounts)) is not None])
+            corner_texts = [r[0].text for r in grid_rows[:n_header or 0] if r]                 # R476
+            period_headers = {at: m for at, texts in blank_rows
+                              if (m := _note_scope.repeated_period_header(None, texts)) is not None}
             for row in note_rows:
                 if not row.account_name:
                     continue
+                _ph = _note_scope.repeated_period_header(row.account_name, row.raw_amounts, corner_texts)
+                if _ph is None:
+                    _ph = period_headers.get(row.row_order)
+                if _ph is not None:                                                            # R476
+                    if emit_mark is not None and row.row_order is not None:
+                        emit_mark((basis, table_seq, row.row_order, _ph))
+                    if _ph != 1 and banner is not None and _note_scope.period_rank(banner) == 1:
+                        banner = None
                 if emit_mark is not None and row.row_order is not None:
                     _mk = _note_scope.row_marker(row.account_name)       # R411-d
                     if _mk is not None:

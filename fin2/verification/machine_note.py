@@ -187,7 +187,10 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn88"
+TOOL_VERSION = "mn89"
+# mn89 (2026-12-29, order 0020): mirrors R476 - a header row repeated below amount rows with a header word, a year or the corner text
+# as its label and only period words beside it ('구분 | 전기말', '2013년 | 전기 | 전기말') opens / closes the prior block.
+_MN89_REPEATED_PERIOD_HEADER = True
 # mn88 (2026-12-29, order 0019): current-period cells reported as extra although DB = original. (a) a number followed by a stray
 # mark ('86727,', '327,747 .', '(3,976,512)_', '8,695,8 08 &cr;===========') or printed '3700원/주' was read as no amount; the loader
 # reads it. (b) 일성건설 20191114001908 table 28: a '전기말' banner copied over every column but the last (blank) one stayed a header
@@ -408,6 +411,20 @@ def _term_row_marks(grid) -> dict:
     return ns.term_block_marks(seq)
 
 
+def _repeated_header_banner(grid, i: int) -> int | None:
+    """mn89 (R476) - 1 / 0 when row `i`, below an amount row, repeats the header with period words only; None otherwise."""
+    from fin2.extract import note_scope as ns
+    row = grid[i]
+    if len(row) < 2 or not (row[0] or "").strip():
+        return None
+    above = [any(_read_source_cell(c) is not None for c in r[1:]) for r in grid[:i]]
+    if not any(above):
+        return None
+    corner = [r[0].replace("&cr;", "") for r in grid[:above.index(True)] if r and r[0]]
+    mark = ns.repeated_period_header(row[0].replace("&cr;", ""), [c.replace("&cr;", "") for c in row[1:] if c and c != row[0]], corner)
+    return None if mark is None else int(mark == 1)
+
+
 def _prior_block_rows(grid) -> set:
     """mn34 (a) - indices of the rows that belong to a prior-period row block: from a row whose leading cell is a
     prior-period marker (exact word, so '전기말 잔액' is no marker) until the next current-period marker. The
@@ -474,6 +491,8 @@ def _prior_block_rows(grid) -> set:
                 banner = _term_banner(lead)                     # mn79
             if banner is None:
                 banner = terms.get(i)                           # mn80
+            if banner is None and _MN89_REPEATED_PERIOD_HEADER:
+                banner = _repeated_header_banner(grid, i)       # mn89
         # mn59 (2026-12-20, 노랑풍선 20250319000908 table 16): a header row whose label cell is rowspan-covered starts with
         # the period word ('전기 | 당기 | 해외사업환산차익 | 누 적'). Its other cells are header words, not amounts and not
         # blank, so it is no block marker; read as one it made every data row below a prior row and the table vanished

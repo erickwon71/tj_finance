@@ -187,7 +187,25 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn95"
+TOOL_VERSION = "mn96"
+# mn96 (2026-12-29, note missing_row, DL 20230317000003 separate table 98): a disposition statement prints the whole
+# appropriation stack in one label cell ('... 배당금 현금배당 주당배당금(률) : ...'). The DB side read the whole label as a
+# per-share row and skipped the stored dividend TOTAL, while the source side reads it line by line, so a stored amount
+# was reported as a missing cell. A dividend named BEFORE the first '주당' plus a value of 1억원 or more is a total: no
+# dividend per share is that large. The row stays skipped; its printed number (sign kept) only clears a missing cell of
+# the same amount, so the rule cannot add a finding.
+_MN96_DIVIDEND_TOTAL_UNDER_STACKED_LABEL = True
+_MN96_DIVIDEND_BEFORE_PER_SHARE = re.compile(r"^(?:(?!주당).)*배당.*주당배당", re.S)
+_MN96_MIN_TOTAL_WON = 100_000_000
+
+
+def _is_dividend_total_row(label: str, value_won) -> bool:
+    """mn96 - a stored dividend total whose stacked label also names the dividend per share."""
+    return bool(_MN96_DIVIDEND_TOTAL_UNDER_STACKED_LABEL and value_won is not None
+                and abs(value_won) >= _MN96_MIN_TOTAL_WON
+                and _MN96_DIVIDEND_BEFORE_PER_SHARE.search(re.sub(r"\s+", "", label or "")))
+
+
 # mn95 (2026-12-29, note extra_table, 삼성제약 20140515000282 tables 5-16): see _legacy_zone_tables
 _MN95_SENTENCE_IS_NO_MARKER = True
 # mn94 (2026-12-29, note extra_table, KB금융 20180515001957 table 277): the qualifier strip of mn53 read the zero balance row
@@ -1368,6 +1386,15 @@ def _skipped_amounts(r) -> set:
     return out | {-v for v in out}
 
 
+def _printed_with_unit(r) -> set:
+    """mn96 - the printed number of a stored value whose table unit was applied (24,969 million stored as 24,969,000,000)."""
+    scale = r.adecimal or 0
+    if scale >= 0:
+        return {int(r.value_won) * 10 ** scale}
+    q, rem = divmod(int(r.value_won), 10 ** (-scale))
+    return set() if rem else {q}
+
+
 def _take_skipped(skipped: list, src: int, label: str) -> bool:
     """mn68 - True (and the amount is used up) when a left-out DB cell of the table prints `src`."""
     inner = _inner_label(label)
@@ -1419,7 +1446,10 @@ def tables_from_rows(rows) -> list[DbTable]:
         # reported as a missing cell (EPS denominator rows of many companies)
         if _PER_SHARE.search(_inner) and not (_MN56_SHARE_COUNT_LABEL and _is_share_count_label(_inner)):      # mn21: innermost label only
             t.n_skipped += 1
-            t.skipped.append((_label_parts(r.label_raw), _skipped_amounts(r), _leading_amount(r)))
+            amounts = _skipped_amounts(r)
+            if _is_dividend_total_row(_inner, r.value_won):                                                  # mn96
+                amounts |= _printed_with_unit(r)
+            t.skipped.append((_label_parts(r.label_raw), amounts, _leading_amount(r)))
             continue
         if r.value_won is None:
             v = _read_db_raw(r.value_raw) if r.value_raw else None

@@ -49,6 +49,7 @@
 매 회차
 1. 정지 파일 `~/.claude/notify/STOP_FIX` 가 있으면 끝낸다.
 2. `git fetch && git merge --ff-only origin/main`. 실패하면(미커밋 변경 등) 알림 후 정지.
+   - 2026-12-29: push 하지 못한 로컬 커밋 때문에 갈라진 경우는 러너 셸이 `origin/main` 을 병합하고 전체 테스트를 통과하면 push 한다(`fix_lib.sh publish_diverged`). 세션 권한은 그대로다. 충돌·테스트 실패·push 실패는 HEAD 를 되돌리고 정지.
 3. 사용량 게이트: 5시간 ≥ 93% 또는 주간 ≥ 90%(`verification.kv` 값, 주간 리셋 근처 완화 `WEEKLY_RELAX_STEPS` 동일)면 리셋까지 대기.
    야간(22–08)에는 **하룻밤 fix 배치 1개**만 한다(`CLAUDE.md`). 데일리 장애 복구 지시서는 예외.
 4. 할 일 고르기 (위에서 처음 맞는 것):

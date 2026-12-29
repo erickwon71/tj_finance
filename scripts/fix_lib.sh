@@ -284,3 +284,23 @@ fail_count() {
   printf '%s' "$n" > "$f"
   printf '%s' "$n"
 }
+
+# ---- code sync -----------------------------------------------------------------------------------------------
+
+# publish_diverged TEST_CMD... -> 0 when local commits and origin/main were merged, passed the tests and were pushed.
+# A fix session may only fast-forward, so a push to main during its job strands its commits (batch 570, 2026-12-29).
+# The runner shell joins them, not the model: no session permission changes. Any failure restores the old HEAD.
+publish_diverged() {
+  local before attempt
+  git diff --quiet && git diff --cached --quiet || return 1
+  [ "$(git rev-list --count origin/main..HEAD 2>/dev/null || echo 0)" -gt 0 ] || return 1
+  before="$(git rev-parse HEAD)"
+  for attempt in 1 2 3; do   # main can move again while the tests run
+    git fetch -q origin main || return 1
+    if ! git merge --no-edit -q origin/main >/dev/null 2>&1; then git merge --abort 2>/dev/null; return 1; fi
+    if ! "$@"; then git reset -q --keep "$before"; return 1; fi
+    git push -q origin HEAD:main && return 0
+    git reset -q --keep "$before"
+  done
+  return 1
+}

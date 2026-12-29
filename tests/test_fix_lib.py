@@ -476,3 +476,55 @@ def test_unfinished_edits_are_set_aside_and_the_tree_is_clean(tmp_path):
     assert go("tree_dirty && echo dirty || echo clean") == "clean"
     go(f'git apply "{patch}"')
     assert (repo / "a.txt").read_text() == "two\n" and (repo / "b.txt").read_text() == "new\n"
+
+
+# ---- code sync --------------------------------------------------------------------------------------------------------
+
+def _git(cwd: Path, *args: str) -> str:
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=cwd,
+                          check=True, capture_output=True, text=True).stdout.strip()
+
+
+def _commit(repo: Path, name: str, text: str) -> None:
+    (repo / name).write_text(text, encoding="utf-8")
+    _git(repo, "add", name)
+    _git(repo, "commit", "-qm", name)
+
+
+def _diverged(tmp_path: Path, local_file: str, remote_file: str) -> tuple[Path, Path]:
+    """A worktree with one unpushed commit while origin/main has moved on."""
+    origin, work, other = tmp_path / "origin.git", tmp_path / "work", tmp_path / "other"
+    _git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
+    _git(tmp_path, "clone", "-q", str(origin), str(work))
+    _commit(work, "base.txt", "base\n")
+    _git(work, "push", "-q", "origin", "HEAD:main")
+    _git(tmp_path, "clone", "-q", str(origin), str(other))
+    _commit(other, remote_file, "remote\n")
+    _git(other, "push", "-q", "origin", "HEAD:main")
+    _commit(work, local_file, "local\n")
+    _git(work, "fetch", "-q", "origin")
+    return work, origin
+
+
+def _publish(work: Path, test_cmd: str) -> int:
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+    return subprocess.run(["bash", "-c", f'. "{LIB}"\npublish_diverged {test_cmd}'], cwd=work, env=env,
+                          capture_output=True, text=True).returncode
+
+
+def test_publish_diverged_merges_and_pushes(tmp_path):
+    work, origin = _diverged(tmp_path, "local.txt", "remote.txt")
+    assert _publish(work, "true") == 0
+    assert _git(origin, "rev-parse", "main") == _git(work, "rev-parse", "HEAD")
+    assert (work / "local.txt").exists() and (work / "remote.txt").exists()
+
+
+@pytest.mark.parametrize("remote_file, test_cmd", [("remote.txt", "false"), ("same.txt", "true")])
+def test_publish_diverged_restores_head_on_failing_test_or_conflict(tmp_path, remote_file, test_cmd):
+    work, origin = _diverged(tmp_path, "same.txt", remote_file)
+    head, pushed = _git(work, "rev-parse", "HEAD"), _git(origin, "rev-parse", "main")
+    assert _publish(work, test_cmd) == 1
+    assert _git(work, "rev-parse", "HEAD") == head
+    assert _git(origin, "rev-parse", "main") == pushed
+    assert _git(work, "status", "--porcelain") == ""

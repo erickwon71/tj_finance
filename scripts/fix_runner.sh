@@ -80,14 +80,24 @@ notify() {
 free_gb() { df -g /opt/homebrew/var 2>/dev/null | awk 'NR==2 {print $4}'; }
 prune_logs() { find "$LOG_ROOT" -type f -mtime +30 -not -name runs.tsv -delete 2>/dev/null; }
 
-# Fast-forward to origin/main; a failure (local changes, git lock) stops the runner instead of running old code.
-sync_code() {
+merge_tests() {
+  mkdir -p "$LOG_ROOT"
+  "$PY" -m pytest tests/ fin2/tests/ -q -p no:cacheprovider > "$LOG_ROOT/merge_tests.log" 2>&1
+}
+
+# Fast-forward to origin/main. Unpushed commits on a moved main are merged, tested and pushed (publish_diverged); anything
+# else that fails (local changes, git lock, conflict, failing test) stops the runner instead of running old code.
+sync_code() {  # $1 = --dry-run: never merge or push
   git fetch -q origin main || { fix_log "git fetch 실패 - 이번 회차는 현재 코드로 진행"; return 0; }
   if ! git merge --ff-only -q origin/main; then
     clear_dead_lock      # a dead or briefly held index.lock is not "local changes" (scripts/git_lock_lib.sh)
     if ! git merge --ff-only -q origin/main; then
-      fix_log "ff-only 실패: 워크트리에 로컬 커밋/변경이 있다 - 러너 정지"
-      notify "[fix 러너 정지] camp_err_review 코드 동기화(ff-only) 실패 - 로컬 변경 또는 git 락 확인 필요"
+      if [ "${1:-}" != "--dry-run" ] && publish_diverged merge_tests; then
+        fix_log "로컬 커밋과 origin/main 병합 - 테스트 통과, push 완료"
+        return 0
+      fi
+      fix_log "코드 동기화 실패(변경·락·충돌·테스트·push) - 러너 정지 (테스트 로그: $LOG_ROOT/merge_tests.log)"
+      notify "[fix 러너 정지] camp_err_review 코드 동기화 실패 - 로컬 변경, git 락, 병합 충돌 또는 테스트 확인 필요"
       exit 3
     fi
   fi
@@ -178,7 +188,7 @@ main() {
       continue
     fi
 
-    sync_code
+    sync_code "${1:-}"
     if [ "$(code_sum)" != "$SELF_SUM" ]; then
       fix_log "러너 스크립트가 갱신됨 - 새 버전으로 재시작"
       exec "$SELF" "$@"

@@ -3371,7 +3371,97 @@ def _neutral_values(cands: dict, canon: str) -> set[int]:
                      and any(w in r["label_raw"] for w in ("지배", "귀속", "주당")))}
 
 
-def _resolve_stale_loss_profit(cands: dict, confirmed: dict) -> None:
+# R483-b (2026-12-29): older filings have no OCI, so the proof above does not exist. The income statement
+# itself then has to prove the profit: operating income +/- the non-operating lines gives X (= EBT), and
+# X -/+ tax (+/- discontinued) closes on +P while no combination closes on -P.
+_R483B_ARITHMETIC_PROOF = True
+_R483B_INC_RE = re.compile(r"금융수익|금융이익|영업외수익|기타수익|기타영업외수익|기타이익|특별이익|기타영업외이익|이자수익")
+_R483B_EXP_RE = re.compile(r"금융비용|금융원가|영업외비용|기타비용|기타영업외비용|기타손실|특별손실|이자비용")
+_R483B_NET_RE = re.compile(
+    r".*(지분법|관계기업|종속기업|공동기업).*(손익|이익|손실)|(순금융|금융순|기타|기타영업외|영업외)(순)?(손익|이익|손실)(이익|손실)?")
+_R483B_SUBLINE_OF = {"이자수익": ("금융수익", "금융이익", "영업외수익"), "이자비용": ("금융비용", "금융원가", "영업외비용")}
+_R483B_OI_RE = re.compile(r"영업(이익|손실|손익)(이익|손실)?")
+_R483B_DISC_RE = re.compile(r"(세후)?중단(영업|사업)")
+
+
+def _r483b_core(label: str) -> str:
+    """Label without parentheses, spaces and the leading row number."""
+    bare = re.sub(r"\([^()]*\)|\s+", "", label or "")
+    return re.sub(r"^([IVXⅠ-ⅿ]+|\d+)[.．]?|[.．]", "", bare)
+
+
+def _r483b_nonop_sums(rows: list[dict]) -> list[list[int]]:
+    """The ways one table can nest its non-operating lines, each as a list of signed amounts."""
+    names = {_r483b_core(r["label_raw"]) for r in rows}
+    items: list[tuple[str, str, int]] = []
+    for r in rows:
+        core, label, value = _r483b_core(r["label_raw"]), r["label_raw"], r["value_won"]
+        if "주당" in label or "포괄" in core or names & set(_R483B_SUBLINE_OF.get(core, ())):
+            continue
+        if _R483B_INC_RE.fullmatch(core):
+            items.append(("inc", core, abs(value)))
+        elif _R483B_EXP_RE.fullmatch(core):
+            items.append(("exp", core, -abs(value)))
+        elif _R483B_NET_RE.fullmatch(core):
+            loss_only = _is_loss_only_label(label) and "손익" not in label
+            items.append(("net", core, -value if loss_only else value))
+
+    def family(core: str) -> str | None:
+        if "금융" in core:
+            return "금융"
+        if "영업외" in core and "기타" not in core:
+            return "영업외"
+        return "기타" if core.startswith("기타") else None
+
+    net_families = {family(c) for kind, c, _ in items if kind == "net"} - {None}
+    variants = [items,
+                [i for i in items if i[0] != "net"],
+                [i for i in items if i[0] == "net" or family(i[1]) not in net_families]]
+    return [[amount for _, _, amount in v] for v in variants if v]
+
+
+def _r483b_arithmetic_fit(rows: list[dict], period: str, confirmed: dict, profit: int, ebt_flipped: bool):
+    """(printed OI, chosen OI, EBT, tax) that close on +profit, or None when nothing or -profit closes."""
+    tables: dict[tuple, list[dict]] = defaultdict(list)
+    for r in rows:
+        if r["statement"] in ("IS", "CIS") and r.get("value_won") is not None:
+            tables[(r["statement"], r.get("table_seq"))].append(r)
+    if any(_is_inverted_sign_label(r["label_raw"]) for t in tables.values() for r in t):
+        return None
+
+    ebt, tax = confirmed["is.ebt"], confirmed.get("is.tax_expense") or 0
+    fit = None
+    for table in tables.values():
+        if period in ("H1", "Q3") and any(r.get("is_cumulative") for r in table):
+            table = [r for r in table if r.get("is_cumulative")]
+        oi_rows = [r for r in table if _R483B_OI_RE.fullmatch(_r483b_core(r["label_raw"]))]
+        if len({r["value_won"] for r in oi_rows}) != 1:
+            continue
+        printed = oi_rows[0]["value_won"]
+        # only a loss-only OI label may be stale
+        readable = {printed, -printed} if _is_loss_only_label(oi_rows[0]["label_raw"]) else {printed}
+        disc = confirmed.get("is.discontinued_ni") or next(
+            (r["value_won"] for r in table if _R483B_DISC_RE.match(_r483b_core(r["label_raw"]))), 0)
+        for nonop in _r483b_nonop_sums(table):
+            unit = next(u for u in (1_000_000, 1_000, 1) if all(v % u == 0 for v in nonop + [printed]))
+            tol = _R341_TOL if unit == 1 else 2 * unit
+            for oi in (printed, -printed):
+                total = oi + sum(nonop)
+                for t in (tax, -tax) if tax else (0,):
+                    for d in (0, disc, -disc):
+                        net = total - t + d
+                        if abs(net + profit) <= tol:
+                            return None
+                        if fit is None and oi in readable and abs(net - profit) <= tol:
+                            if abs(total - ebt) <= tol:
+                                fit = (printed, oi, ebt, t)
+                            elif ebt_flipped and abs(total + ebt) <= tol:
+                                fit = (printed, oi, -ebt, t)
+    return fit
+
+
+def _resolve_stale_loss_profit(cands: dict, confirmed: dict, rows: list[dict] | None = None,
+                               period: str = "FY") -> None:
     if not _R483_STALE_LOSS_PROFIT:
         return
     ni = confirmed.get("is.net_income")
@@ -3401,20 +3491,30 @@ def _resolve_stale_loss_profit(cands: dict, confirmed: dict) -> None:
     def proves(target: int) -> bool:
         return any(abs(total - target) <= _R341_TOL for total in proven)
 
-    if not proves(profit) or proves(-profit):
+    if proves(-profit):
         return
 
     ebt, tax = confirmed.get("is.ebt"), confirmed.get("is.tax_expense")
     if ebt is None:
         return
-    ebts = [ebt, -ebt] if flipped("is.ebt", ebt) else [ebt]
-    taxes = [tax, -tax] if tax else [0]
-    disc = confirmed.get("is.discontinued_ni") or 0
-    fits = [(e, t) for e in ebts for t in taxes
-            if any(abs(e - t + d - profit) <= _R341_TOL for d in (0, disc))]
-    if not fits:
-        return
-    new_ebt, new_tax = fits[0]          # unchanged values come first
+    if proves(profit):
+        ebts = [ebt, -ebt] if flipped("is.ebt", ebt) else [ebt]
+        taxes = [tax, -tax] if tax else [0]
+        disc = confirmed.get("is.discontinued_ni") or 0
+        fits = [(e, t) for e in ebts for t in taxes
+                if any(abs(e - t + d - profit) <= _R341_TOL for d in (0, disc))]
+        if not fits:
+            return
+        new_ebt, new_tax = fits[0]          # unchanged values come first
+    else:
+        if not (_R483B_ARITHMETIC_PROOF and rows):
+            return
+        fit = _r483b_arithmetic_fit(rows, period, confirmed, profit, flipped("is.ebt", ebt))
+        if fit is None:
+            return
+        printed, chosen, new_ebt, new_tax = fit
+        if chosen == printed and confirmed.get("is.operating_income") == -printed:
+            confirmed["is.operating_income"] = printed      # the '영업손실' label was stale too
     confirmed["is.net_income"] = profit
     confirmed["is.ebt"] = new_ebt
     if tax:
@@ -4502,7 +4602,10 @@ def combine_full(session, corp: str, fy: int, period: str, basis: str,
         nci = confirmed.get("is.noncontrolling_ni", 0)
         confirmed["is.net_income"] = confirmed["is.controlling_ni"] + nci
     _resolve_loose_ops_ni(loose_ops_ni, cands, confirmed)  # R353, before R341 so its target is known
-    _resolve_stale_loss_profit(cands, confirmed)  # R483, before R341 (net income is its anchor)
+    # R483-b reads the income statement itself, so only the merged-lines path can use it
+    is_rows = ([r for r in merged if r["basis"] == stale_basis]
+               if merged is not None and rcept_by_stmt is None and select_filing else None)
+    _resolve_stale_loss_profit(cands, confirmed, is_rows, period)  # R483, before R341 (NI is its anchor)
     _resolve_sign_identity(cands, confirmed)
     col: dict[str, int] = {}
     for canon, value in confirmed.items():

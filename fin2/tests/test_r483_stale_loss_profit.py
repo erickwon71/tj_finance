@@ -74,3 +74,57 @@ def test_inverted_sign_filing_is_left_alone():
              net_income=(2720, "당기순손실"), oci=(-1007, "기타포괄손실(이익)"),
              total_comprehensive_income=(1713, "총포괄이익(손실)"))
     assert c["is.net_income"] == -2720
+
+
+def _rows(*lines):
+    return [{"statement": "IS", "table_seq": 0, "label_raw": label, "value_won": value, "is_cumulative": False}
+            for label, value in lines]
+
+
+def _run_rows(lines, **canon):
+    cands = {f"is.{k}": [_c(f"is.{k}", *v)] for k, v in canon.items()}
+    confirmed, _ = combine._resolve(cands)
+    combine._resolve_stale_loss_profit(cands, confirmed, _rows(*lines))
+    return confirmed
+
+
+# 00365989 2006H1 (백만원): every label says loss, OI + non-operating = EBT only as a profit
+ARITH = [("Ⅴ.영업손실", 6436), ("Ⅵ.영업외수익", 2038), ("Ⅶ.영업외비용", 2666), ("법인세비용차감전순손실", 5808),
+         ("당기순손실", 5808)]
+ARITH_CANON = dict(operating_income=(6436, "영업손실"), ebt=(5808, "법인세비용차감전순손실"),
+                   net_income=(5808, "당기순손실"))
+
+
+def test_arithmetic_proves_a_profit_and_repairs_operating_income():
+    c = _run_rows(ARITH, **ARITH_CANON)
+    assert (c["is.operating_income"], c["is.ebt"], c["is.net_income"]) == (6436, 5808, 5808)
+
+
+def test_arithmetic_switch_off(monkeypatch):
+    monkeypatch.setattr(combine, "_R483B_ARITHMETIC_PROOF", False)
+    assert _run_rows(ARITH, **ARITH_CANON)["is.net_income"] == -5808
+
+
+def test_arithmetic_leaves_a_real_loss():
+    lines = [("영업손실", 100), ("영업외수익", 10), ("영업외비용", 30)]
+    c = _run_rows(lines, operating_income=(100, "영업손실"), ebt=(120, "법인세비용차감전순손실"),
+                  net_income=(120, "당기순손실"))
+    assert (c["is.operating_income"], c["is.net_income"]) == (-100, -120)
+
+
+def test_arithmetic_that_closes_both_ways_changes_nothing():
+    # no non-operating amount: +-100 both close
+    c = _run_rows([("영업손실", 100), ("영업외수익", 0)], ebt=(100, "법인세비용차감전순손실"),
+                  net_income=(100, "당기순손실"))
+    assert c["is.net_income"] == -100
+
+
+def test_arithmetic_skips_inverted_sign_tables():
+    c = _run_rows(ARITH + [("기타포괄손실(이익)", -5)], **ARITH_CANON)
+    assert c["is.net_income"] == -5808
+
+
+def test_a_net_parent_line_is_not_added_to_its_children():
+    lines = [("영업이익(손실)", -10), ("금융순손익", 30), ("금융수익", 40), ("금융비용", 10)]
+    c = _run_rows(lines, ebt=(20, "법인세비용차감전순이익(손실)"), net_income=(20, "당기순손실"))
+    assert c["is.net_income"] == 20

@@ -1,6 +1,6 @@
 # R483-b / R485 design: the remaining profits stored as losses (2026-12-29)
 
-Status: **R485 implemented 2026-12-29** (8 companies rebuilt); R483-b design only. Layer 3 (mapping). Layer 2 keeps the printed values (R0-2).
+Status: **R485 implemented 2026-12-29** (8 companies rebuilt); R483-b implemented 2026-12-29 (16 rows, 12 companies; R484 of this file was renumbered R485 because the fix runner took R484). Layer 3 (mapping). Layer 2 keeps the printed values (R0-2).
 Predecessor: `r483_stale_loss_label_profit_2026-12-29.md`.
 
 원인이 둘이라 규칙을 나눈다. R485(근본 원인, 단순)를 먼저 하고 R483-b(검산)를 다음에 한다.

@@ -692,6 +692,32 @@ def repeated_period_header(label: str | None, cells, corner_texts=()) -> int | N
     return 1 if ranks == {1} else BANNER_CLOSE_MARK
 
 
+# R483 (2026-12-29, 애경산업 20191114000566 consolidated table 8): a movement table of the current period opens with the value-less
+# row '전기말' (the right-of-use asset did not exist yet), prints '기준서도입효과', '당기초', the movements and '당분기말'. R421
+# already reads such a table as current, but the body banner (R417) took the blank '전기말' row as a prior banner, so the rows
+# down to '당기초' were dropped by their column label. The opening row of an R421 movement table is no banner. Only the period END
+# words qualify ('전기' can head a real prior block), and the closing row must print amounts.
+_R483_MOVEMENT_OPENING_IS_NO_BANNER = True
+_PRIOR_END_MARKS = frozenset({"전기말", "전분기말", "전반기말", "직전기말"})
+
+
+def movement_opening_row(rows):
+    """R483 - the key of the value-less '전기말' row that opens a current-period movement table, else None.
+    `rows` = [(key, label, raw_amounts)] of ONE table in row order (rows with a label only)."""
+    if not (_R483_MOVEMENT_OPENING_IS_NO_BANNER and _R421_MOVEMENT_TABLE_OPENING) or len(rows) <= 2:
+        return None
+    marked = [i for i, (_, label, _) in enumerate(rows) if row_marker(label) is not None]
+    if marked != [0, len(rows) - 1]:
+        return None
+    (key, first, first_cells), (_, last, last_cells) = rows[0], rows[-1]
+    word = re.sub(r"[\s:：]+$", "", re.sub(r"\s+", "", first or ""))
+    if word not in _PRIOR_END_MARKS or any((a or "").strip() for a in (first_cells or ())):
+        return None
+    if row_marker(last) != 0 or not any((a or "").strip() for a in (last_cells or ())):
+        return None
+    return key
+
+
 def prior_row_block_keys(lines, marks=None) -> set:
     """{(basis, table_seq, row_order)} of the note rows inside a prior-period row block (R411-c/d).
 

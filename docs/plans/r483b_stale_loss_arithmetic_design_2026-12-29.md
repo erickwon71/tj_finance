@@ -1,16 +1,16 @@
-# R483-b / R484 design: the remaining profits stored as losses (2026-12-29)
+# R483-b / R485 design: the remaining profits stored as losses (2026-12-29)
 
-Status: **design only, not implemented.** Layer 3 (mapping). Layer 2 keeps the printed values (R0-2).
+Status: **R485 implemented 2026-12-29** (8 companies rebuilt); R483-b design only. Layer 3 (mapping). Layer 2 keeps the printed values (R0-2).
 Predecessor: `r483_stale_loss_label_profit_2026-12-29.md`.
 
-원인이 둘이라 규칙을 나눈다. R484(근본 원인, 단순)를 먼저 하고 R483-b(검산)를 다음에 한다.
+원인이 둘이라 규칙을 나눈다. R485(근본 원인, 단순)를 먼저 하고 R483-b(검산)를 다음에 한다.
 
-## R484. `손익(손실)` 라벨은 부호를 뒤집지 않는다
+## R485. `손익(손실)` 라벨은 부호를 뒤집지 않는다
 
 `_loss_signed` 는 "`손실` 이 있고 `이익` 이 없으면" 손실 단독 라벨로 본다.
 `당기순손익(손실)`, `법인세비용차감전순손익(손실)` 은 부호 중립 라벨인데 이 조건에 걸려 흑자가 음수가 된다.
 
-**규칙(안):** 라벨(공백 제거)에 `손익` 이 있으면 뒤집지 않는다. 스위치 `_R484_SONIK_NEUTRAL`.
+**규칙(안):** 라벨(공백 제거)에 `손익` 이 있으면 뒤집지 않는다. 스위치 `_R485_SONIK_NEUTRAL`.
 
 **측정(2026-12-29, combine 전후 비교, DB 쓰기 없음):** 28행 · 5개사(2015+ 14행).
 `ebt` 19 · `tax_expense` 13 · `net_income` 5 · `operating_income` 4 · `ebitda` 1.
@@ -61,12 +61,12 @@ R483 의 증거(총포괄 − 기타포괄, 지배 + 비지배)는 기타포괄�
 
 ## 구현 순서 (승인 후)
 
-1. R484: 규칙 문서 → 코드·테스트 → 원문 대조 → 5개사 재빌드와 전후 비교.
+1. R485: 규칙 문서 → 코드·테스트 → 원문 대조 → 5개사 재빌드와 전후 비교.
 2. R483-b: 규칙 문서 → 코드·테스트 → 476행 전후 비교 → 원문 대조 → 대상 기업 재빌드.
 3. 재빌드 대상에는 R483 이 바꾸지만 아직 재빌드하지 않은 4개사를 포함한다:
    `00108913`, `00164724`, `00842585`, `01031502`.
 
 ## 한계
 
-- 조사 범위는 `net_income < 0` 행이다. `operating_income`·`ebt` 만 잘못된 행은 R484 측정에만 포함됐다.
+- 조사 범위는 `net_income < 0` 행이다. `operating_income`·`ebt` 만 잘못된 행은 R485 측정에만 포함됐다.
 - 미판정 행은 이 설계 후에도 남는다.

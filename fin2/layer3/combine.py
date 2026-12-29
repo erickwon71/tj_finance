@@ -3779,10 +3779,17 @@ def _extended_exact(extended: dict[str, int], cands: dict[str, list[dict]]) -> d
     return out
 
 
+# R485 (2026-12-29): '손익' names a profit or a loss ('당기순손익(손실)', '법인세비용차감전순손익(손실)'), so it is
+# no loss-only label although it holds '손실' and no '이익' - a profit printed under it was negated
+# (00164724 2017, 00842585, 00186939).
+_R485_SONIK_NEUTRAL = True
+
+
 def _loss_signed(canon: str, label: str, value):
     """순'손실' 단독 라벨 + 양수 → −value(손실). 그 외는 원값."""
     if (value is not None and value > 0 and canon in _LOSS_CANON
-            and label and "손실" in label and "이익" not in label):
+            and label and "손실" in label and "이익" not in label
+            and not (_R485_SONIK_NEUTRAL and "손익" in re.sub(r"\s+", "", label))):
         return -value
     return value
 

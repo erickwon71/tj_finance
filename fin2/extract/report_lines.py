@@ -3047,6 +3047,15 @@ def _emit_note_lines(
                 [(id(r), *m) for r in note_rows
                  if (m := _note_scope.balance_mark(r.account_name, r.raw_amounts)) is not None])
             corner_texts = [r[0].text for r in grid_rows[:n_header or 0] if r]                 # R476
+            if emit_mark is not None:                                                          # R471-c
+                header_terms = []
+                for cells in grid_rows[:n_header or 0]:
+                    own = [c for c in cells if not c.inherited]
+                    if len(own) > 1 and own[0].grid_col == 0:
+                        header_terms.append((own[0].text, own[1].text))
+                for _ro, _m in _note_scope.bare_term_grid_marks(
+                        header_terms, [(r.row_order, r.account_name) for r in note_rows if r.row_order is not None]):
+                    emit_mark((basis, table_seq, _ro, _m))
             period_headers = {at: m for at, texts in blank_rows
                               if (m := _note_scope.repeated_period_header(None, texts)) is not None}
             for row in note_rows:

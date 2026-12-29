@@ -626,7 +626,23 @@ def balance_mark(label: str | None, raw_amounts):
 _R471_BARE_TERM_ROW_BLOCKS = True
 # R471-b: the newest term is also written '제43기분기', '제26(1분)기' or '제23(반)기말'. When it was not read, the term right
 # below it looked like the newest one and stayed as current.
-_BARE_TERM_HEAD = re.compile(r"^제(\d{1,3})(?:\([1-4]분\)|\(반\))?기(?:말|초|[1-4]?분기(?:말)?|반기(?:말)?)?$")
+# R471-c: '제44(분)기' (no quarter number inside the brackets) is the same spelling.
+_R471C_BARE_QUARTER_BRACKET = True
+_BARE_TERM_HEAD = re.compile(r"^제(\d{1,3})(?:\([1-4]분\)|\(반\)" + (r"|\(분\)" if _R471C_BARE_QUARTER_BRACKET else "")
+                             + r")?기(?:말|초|[1-4]?분기(?:말)?|반기(?:말)?)?$")
+
+
+def bare_term_grid_marks(header_rows, body_rows) -> list:
+    """R471-c - [(row_order, 1 prior / 0 current)] of fiscal-term rows the stored lines never show: the term sits in a
+    row-spanning first column, so its row prints no amount ('제43기 | 유동 :'), and the newest term's row may be swallowed
+    by the header. `header_rows` = [(first cell, next cell)], `body_rows` = [(row_order, label)] of one table."""
+    if not _R471C_BARE_QUARTER_BRACKET:
+        return []
+    seq = [(None, head, sub) for head, sub in header_rows]
+    for row_order, label in body_rows:
+        head, _, rest = (label or "").partition(">")
+        seq.append((row_order, head, rest))
+    return [(key, mark) for key, mark in term_block_marks(seq).items() if key is not None]
 
 
 def term_block_marks(seq) -> dict:

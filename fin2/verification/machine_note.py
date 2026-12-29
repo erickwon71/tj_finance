@@ -187,7 +187,9 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn96"
+TOOL_VERSION = "mn97"
+# mn97 (2026-12-29, R471-c): '제44(분)기' is a bare fiscal term too (shared `note_scope._BARE_TERM_HEAD`), so the blocks of
+# the older terms below it are prior on the source side as well.
 # mn96 (2026-12-29, note missing_row, DL 20230317000003 separate table 98): a disposition statement prints the whole
 # appropriation stack in one label cell ('... 배당금 현금배당 주당배당금(률) : ...'). The DB side read the whole label as a
 # per-share row and skipped the stored dividend TOTAL, while the source side reads it line by line, so a stored amount

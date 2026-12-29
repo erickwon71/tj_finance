@@ -187,7 +187,9 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn94"
+TOOL_VERSION = "mn95"
+# mn95 (2026-12-29, note extra_table, 삼성제약 20140515000282 tables 5-16): see _legacy_zone_tables
+_MN95_SENTENCE_IS_NO_MARKER = True
 # mn94 (2026-12-29, note extra_table, KB금융 20180515001957 table 277): the qualifier strip of mn53 read the zero balance row
 # '전기말(기업회계기준서 제1109호 반영전) | -' as a prior banner and dropped the current adjustment rows below it. A printed dash
 # is a value: the loader (body_period_banner) takes no row with any amount text for a banner.
@@ -1162,15 +1164,30 @@ def _legacy_zone_tables(root) -> list:
             continue
         if marker_txt and ln._is_note_marker(marker_txt):
             current = ln._marker_kind(marker_txt)
-    if not out and _MN84_IMPLICIT_ZONES and ln._R416C_IMPLICIT_ZONES and not ln._has_note_marker(elements):
+    # mn95: like the loader, only a SHORT line is a zone marker. Without one the walk above may still have opened a
+    # LATE zone at a sentence that quotes the notes ('당사는 재무제표에 대한 주석 11에서 설명하는 바와 같이 ...'), and the
+    # note tables in front of it, which the loader reads through the implicit zones, had no source. They are ADDED to
+    # what the walk found (never replace it: the implicit zones find nothing in many of these documents).
+    sentence_opened = _MN95_SENTENCE_IS_NO_MARKER and bool(out)
+    if (not out or sentence_opened) and _MN84_IMPLICIT_ZONES and ln._R416C_IMPLICIT_ZONES \
+            and not ln._has_note_marker(elements):
         # mn84: no statement table ids here; the loader's title test closes a zone, the data table check is below
         # only a real note opening ('일반 사항', '작성기준', '회계정책') opens a zone here, never the loader's generic
         # numbered heading: that one also opens on '대손충당금 설정현황', whose tables are no financial-statement notes
-        for kind, tables in ln._implicit_zones(elements, set(), clean=lambda t: t.replace("&cr;", " "),
-                                               generic=False).items():
-            basis = "consolidated" if kind == ln.SEC_CONSOL_NOTE else "separate"
-            out += [(basis, el) for el, _ in tables
-                    if not _STATEMENT_TITLE_RE.match(re.sub(r"\s+", "", " ".join(el.itertext()))[:40])]
+        # mn95: a document the sentence had opened has notes (감성코퍼레이션 20140814000438 opens on a plain numbered
+        # heading only); when the strict openers find nothing there, read it with the loader's generic opener
+        for generic in (False, True) if sentence_opened else (False,):
+            found = []
+            for kind, tables in ln._implicit_zones(elements, set(), clean=lambda t: t.replace("&cr;", " "),
+                                                   generic=generic).items():
+                basis = "consolidated" if kind == ln.SEC_CONSOL_NOTE else "separate"
+                found += [(basis, el) for el, _ in tables
+                          if not _STATEMENT_TITLE_RE.match(re.sub(r"\s+", "", " ".join(el.itertext()))[:40])]
+            if found:
+                break
+        walked = {id(el) for _, el in out}
+        order = {id(el): i for i, (_, el) in enumerate(elements)}
+        out = sorted(out + [x for x in found if id(x[1]) not in walked], key=lambda x: order.get(id(x[1]), 0))
     return out
 
 

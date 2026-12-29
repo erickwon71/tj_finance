@@ -187,7 +187,11 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn90"
+TOOL_VERSION = "mn91"
+# mn91 (2026-12-29, note missing_row): the header collection of _prior_columns stopped too early, so the 전기 column was read
+# as current and reported as missing: (a) a period-word stub copied by rowspan ('당기말 | 당반기말 | 전기말') was taken for a
+# body marker row (mn50), (b) a full-width title number on the first line ended the header before it began.
+_MN91_PERIOD_HEADER = True
 # mn90 (2026-12-29, order 0023, 우진플라임 20140530000185 table 129): the inner stack of mn86 with a year-shaped line ('54,696&cr;2,039&cr;
 # 5,187&cr;583&cr;363') was not split, so the rows the loader now stores (R478) were reported as extra. Same line test as mn48.
 # A one-line amount beside the stack (20170330000872 table 30) no longer blocks the split either; the loader keeps it on the base row.
@@ -972,6 +976,12 @@ def _is_spanned_dash_balance_row(row) -> bool:
     return bool(others) and all(_DASH_CELL.match(re.sub(r"\s+|&cr;", "", c)) for c in others)
 
 
+def _names_prior_column(row) -> bool:
+    """mn91 - a row led by a period word whose OTHER cells name a prior period ('당기말 | 당반기말 | 전기말', the lead cell
+    copied down by rowspan) names the columns: it is a header row, not a marker row of the body (대림통상 20200814002369)."""
+    return any(c != row[0] and re.sub(r"[\s:：]+", "", c or "") in _PRIOR_MARKS for c in row[1:])
+
+
 def _prior_columns(grid, current_no: int | None = None) -> set:
     """Column positions whose header path names the prior period (mn32 / R411). Header rows = the rows
     before the first row that prints an amount; with no such row nothing is dropped (errs toward
@@ -981,6 +991,10 @@ def _prior_columns(grid, current_no: int | None = None) -> set:
     from fin2.extract.note_scope import period_rank, term_guard
     head = []
     for i, row in enumerate(grid[:_MN32_MAX_HEADER_ROWS]):
+        # mn91: a first line holding one number copied across the whole width ('28,319,738,027', 광명전기 20151113000313
+        # table 138) is a title, not data: the column headers follow it
+        if _MN91_PERIOD_HEADER and not head and len(row) > 2 and len(set(row)) == 1 and _is_data_amount(row[0]):
+            continue
         if any(_is_data_amount(c) for c in row[1:]):
             break
         if _MN72_FULL_WIDTH_PRIOR_BANNER and _is_full_width_prior_banner(row) and any(_is_current_marker_row(r) for r in grid[i + 1:]):
@@ -997,6 +1011,7 @@ def _prior_columns(grid, current_no: int | None = None) -> set:
         # filled grid copies it down) is that same header cell, not a marker row of the body
         if (_MN50_MOVEMENT_TABLE and head and re.sub(r"[\s:：]+$", "", re.sub(r"\s+", "", row[0] if row else "")) in (_PRIOR_MARKS | _CURRENT_MARKS)
                 and not (_MN85_COPIED_STUB_HEADER and row[:2] == head[-1][:2])
+                and not (_MN91_PERIOD_HEADER and _names_prior_column(row))
                 and (not (_MN63_SPANNED_BANNER_IS_HEADER and len(row) > 1 and row[0] == row[1])
                      or _is_spanned_dash_balance_row(row))):
             break

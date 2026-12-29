@@ -24,13 +24,47 @@ _PARTIAL = re.compile(r"요약|간략|소송|유의점|유의하여|위험|우�
 # the grammatical subject is the notes: '(상기|본) (연결)재무제표에 대한 주석(사항|내용)은/는/이 ...'
 _SUBJECT = re.compile(r"^[\W_]*[^.]{0,60}?주석\s*(?:사항|내용)?\s*(?:은|는|이|도)(?![가-힣])")
 _NODE_MAX_LEN = 400
+# R487: '연결' anywhere in the sentence does not make it a consolidated-only reference ('연결재무제표 및 재무제표에 대한 주석은 첨부된
+# 연결검토보고서 및 별도검토보고서 ...' names both), and '동일' printed with a stray blank ('동 일합니다') is still '동일'
+_R487_BOTH_BASES = True
+_SPLIT_SAME = re.compile(r"동 일")
+_REPORT = re.compile(r"(?:감사|검토)\s*보고서")
+# positive evidence that the separate statements are named next to the consolidated ones
+_BOTH_STATEMENTS = re.compile(r"\(\s*연결\s*\)\s*재무제표|별도(?!\s*(?:로\s*)?(?:첨부|별첨))|개별|"
+                              r"연결\s*(?:분기|반기)?\s*재무제표\s*등?\s*(?:및|와|과|,|/|·)\s*(?:분기|반기)?\s*재무제표")
+
+
+def _basis_hint(t: str) -> Optional[str]:
+    """'consolidated' | 'both' | None (no basis named) for a trigger sentence. A sentence with 연결 stays 'consolidated' unless
+    it names the separate side too, or its subject and the report it points at are both without 연결."""
+    if "연결" not in t:
+        return None
+    if not _R487_BOTH_BASES:
+        return "consolidated"
+    pos = _ATTACH.search(t).end()
+    end = t.find("다.", pos)                  # only the referring sentence: a text node can go on ('... 바랍니다. ※ 별도재무제표는 ...')
+    t = t if end < 0 else t[:end + 2]
+    if _BOTH_STATEMENTS.search(t):
+        return "both"
+    named: list[bool] = []                    # the attached reports in order: a consolidated one?
+    for r in _REPORT.finditer(t, pos):
+        gap = t[pos:r.start()]
+        cons = "연결" in gap[-12:]
+        if named and cons != named[-1] and re.search(r"및|와|,", gap) and not _REFER.search(gap):      # '연결검토보고서 및 검토보고서', '감사보고서'와 '연결감사보고서'
+            return "both"
+        named.append(cons)
+        pos = r.end()
+    m = _SUBJECT.search(t)
+    if m and "연결" not in m.group(0) and "재무제표" in m.group(0) and named and not named[0]:
+        return None                           # '재무제표에 대한 주석은 첨부된 검토보고서를 참조 ..., 참고로 상기 연결재무제표 등 ...'
+    return "consolidated"
 
 
 @dataclass(frozen=True)
 class AttachedNoteRef:
     text: str
     attach_kind: str                 # 'audit' | 'review' | 'both' | 'unknown'
-    basis_hint: Optional[str]        # 'consolidated' if the sentence names 연결, else None (decided later by the attachment title)
+    basis_hint: Optional[str]        # 'consolidated' (only 연결 named) | 'both' (R487) | None = no basis named (the attachment title decides)
 
 
 def _normalize(text: str) -> str:
@@ -45,7 +79,8 @@ def classify_sentence(text: str) -> Optional[AttachedNoteRef]:
     if not t or len(t) > _NODE_MAX_LEN or "주석" not in t:
         return None
     m = _ATTACH.search(t)
-    if m is None or not _AUDIT.search(t) or not _REFER.search(t):
+    refers = _REFER.search(t) or (_R487_BOTH_BASES and _SPLIT_SAME.search(t))
+    if m is None or not _AUDIT.search(t) or not refers:
         return None
     pre = t[:m.start()]
     if _PARTIAL.search(t):
@@ -57,7 +92,7 @@ def classify_sentence(text: str) -> Optional[AttachedNoteRef]:
         return None
     kinds = {k for k in ("감사" if "감사보고서" in t.replace(" ", "") else None, "검토" if "검토보고서" in t.replace(" ", "") else None) if k}
     kind = "both" if len(kinds) == 2 else ("audit" if kinds == {"감사"} else "review" if kinds == {"검토"} else "unknown")
-    return AttachedNoteRef(text=t, attach_kind=kind, basis_hint="consolidated" if "연결" in t else None)
+    return AttachedNoteRef(text=t, attach_kind=kind, basis_hint=_basis_hint(t))
 
 
 def find_attached_note_refs(texts: Iterable[str]) -> list[AttachedNoteRef]:
@@ -76,7 +111,8 @@ def bases_to_fetch(refs: Iterable[AttachedNoteRef], rows_by_basis: dict[str, int
     """Which bases ('consolidated' / 'separate') need the attachment's notes.
 
     A reference that names 연결 asks for the consolidated notes: needed when the body has no consolidated note row (a filing
-    can hold the separate notes itself and refer to the attachment for the consolidated ones). A reference that names no basis
+    can hold the separate notes itself and refer to the attachment for the consolidated ones). One that names both (R487) asks
+    for each basis the body has no row of. A reference that names no basis
     ('상기 재무제표에 대한 주석은 첨부된 ... 참조') asks for all notes: needed only when the body has no note row at all; with
     some rows present the basis cannot be told (R6), so nothing is fetched. The final basis of every fetched note is decided by
     the attachment's own title (the note node title does not say it: 예림당 20140829000403)."""
@@ -86,6 +122,8 @@ def bases_to_fetch(refs: Iterable[AttachedNoteRef], rows_by_basis: dict[str, int
         if r.basis_hint == "consolidated":
             if rows_by_basis.get("consolidated", 0) == 0:
                 out.add("consolidated")
+        elif r.basis_hint == "both":
+            out.update(b for b in ("consolidated", "separate") if rows_by_basis.get(b, 0) == 0)
         elif total == 0:
             out.update(("consolidated", "separate"))
     return out

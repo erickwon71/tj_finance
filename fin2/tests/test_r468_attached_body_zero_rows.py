@@ -29,7 +29,8 @@ def _ref(hint):
 @pytest.mark.parametrize("refs, rows, expected", [
     ([_ref(None)], True, True),
     ([_ref("consolidated"), _ref(None)], True, True),
-    ([_ref("consolidated")], True, False),          # the body may hold its own separate notes
+    ([_ref("both")], True, True),                   # R487: both bases are sent to the attachments
+    ([_ref("consolidated")], True, False),         # the body may hold its own separate notes
     ([], True, False),                              # no referral sentence: zero rows is a reading failure
     ([_ref(None)], False, False),                   # nothing loaded from the attachment yet
 ])

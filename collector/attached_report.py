@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import Optional
 
 _R435_ATTACHMENT_FETCH = True
+# R487: a manifest that saved one basis does not close the other one
+_R487_FETCH_MISSING_BASIS = True
 # an attachment that carries notes: an audit or review report of the (consolidated) statements
 _REPORT_TITLE = re.compile(r"(?:감사|검토)보고서")
 _NOT_REPORT = re.compile(r"감사의감사보고서|내부회계|내부감시|운영보고서|운영실태|영업보고서|정관")
@@ -63,7 +65,10 @@ def select_attachments(atts: list[Attachment], wanted_bases: set[str]) -> list[A
 def fetch_attachment_notes(scraper, rcept_no: str, folder: Path, wanted_bases: set[str], *, write: bool = True) -> dict:
     """Fetch the wanted attachments' notes and write them into `folder`. Returns the manifest (also written as
     `<rcept>.att.json`): {"rcept_no", "attachments": [{idx, dcm_no, title, basis, status, path, node, length, sha1}]}.
-    status: saved | not_wanted | no_note_node | fetch_failed. A failure leaves nothing half-written."""
+    status: saved | not_wanted | no_note_node | fetch_failed. A failure leaves nothing half-written.
+
+    R487: when the folder already has a manifest (a basis was missing from it), its attachments keep their number (it is
+    `note_lines.source_doc`) and the saved ones are neither fetched nor rewritten; a newly listed one gets the next number."""
     from fin2.extract.html_viewer import parse_toc_tree
     from fin2.extract.viewer_xml import build_document
     from datetime import datetime
@@ -73,8 +78,26 @@ def fetch_attachment_notes(scraper, rcept_no: str, folder: Path, wanted_bases: s
         return manifest
     page = scraper.fetch_toc_page(rcept_no)
     atts = parse_attachments(page or "")
+    old = _read_manifest(folder / f"{rcept_no}.att.json") if _R487_FETCH_MISSING_BASIS else None
+    known = {r["dcm_no"]: r for r in (old or {}).get("attachments", []) if r.get("dcm_no")}
+    if known:
+        last = max(int(r["idx"]) for r in known.values())
+        for a in atts:
+            if a.dcm_no in known:
+                a.idx = int(known[a.dcm_no]["idx"])
+            else:
+                last += 1
+                a.idx = last
+        listed = {a.dcm_no for a in atts}
+        manifest["wanted"] = sorted(wanted_bases | set(old.get("wanted") or []))
+        # saved earlier but not listed by DART now: the file is still the source of loaded rows
+        manifest["attachments"] += [r for d, r in known.items() if d not in listed and r.get("status") == "saved"]
     chosen = {a.dcm_no for a in select_attachments(atts, wanted_bases)}
     for a in atts:
+        prev = known.get(a.dcm_no)
+        if prev and prev.get("status") == "saved" and (folder / f"{rcept_no}.att{a.idx}.xml").exists():
+            manifest["attachments"].append(prev)
+            continue
         rec = {**asdict(a), "status": "not_wanted", "path": None, "node": None, "length": None, "sha1": None}
         manifest["attachments"].append(rec)
         if a.dcm_no not in chosen:
@@ -165,14 +188,23 @@ def body_attached_refs(path: str):
     return find_attached_note_refs(m.group(1) for m in _NODE.finditer(s))
 
 
-def _needs_fetch(manifest_path: Path, rcept_no: str, today) -> bool:
-    """No manifest yet -> fetch. A manifest that saved something is final. One that found nothing is looked at again
-    only while the filing is younger than RETRY_DAYS (the attachment may be listed late)."""
-    if not manifest_path.exists():
-        return True
+def _read_manifest(path: Path) -> Optional[dict]:
+    """The saved manifest, or None when there is none or it cannot be read."""
     try:
-        m = json.loads(manifest_path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
+        return None
+
+
+def _needs_fetch(manifest_path: Path, rcept_no: str, today, need: set[str] = frozenset()) -> bool:
+    """No manifest yet -> fetch. A manifest that saved something is final, unless a basis in `need` was not asked for then
+    and one of its attachments is listed (R487: 'not_wanted' = never tried). One that found nothing is looked at again
+    only while the filing is younger than RETRY_DAYS (the attachment may be listed late)."""
+    m = _read_manifest(manifest_path)
+    if m is None:
+        return True
+    if _R487_FETCH_MISSING_BASIS and any(a.get("status") == "not_wanted" and a.get("basis") in need
+                                         for a in m.get("attachments", [])):
         return True
     if any(a.get("status") == "saved" for a in m.get("attachments", [])):
         return False
@@ -185,8 +217,9 @@ def _needs_fetch(manifest_path: Path, rcept_no: str, today) -> bool:
 
 
 def sync_attached_notes(corps: list[str], *, since: str, scraper=None, limit: int = 0, detect_only: bool = False,
-                        found: list | None = None) -> dict:
-    """Detect, fetch and load attached-report notes for the filings of `corps` received on/after `since` (YYYYMMDD).
+                        found: list | None = None, rcepts: list[str] | None = None) -> dict:
+    """Detect, fetch and load attached-report notes for the filings of `corps` received on/after `since` (YYYYMMDD);
+    `rcepts` narrows them to the given filings.
     `detect_only` lists the triggered filings (into `found`) without fetching or loading. Non-fatal per filing. Returns {"candidates", "triggered", "fetched", "loaded_filings", "rows", "errors", "blocked"}."""
     from datetime import date
     from loguru import logger
@@ -205,9 +238,12 @@ def sync_attached_notes(corps: list[str], *, since: str, scraper=None, limit: in
         return out
     today = date.today()
     with get_session() as s:
-        rcepts = [r[0] for r in s.execute(text(_CANDIDATES_SQL), {"corps": list(corps), "since": since})]
-        out["candidates"] = len(rcepts)
-        for rcept in (rcepts[:limit] if limit else rcepts):
+        cands = [r[0] for r in s.execute(text(_CANDIDATES_SQL), {"corps": list(corps), "since": since})]
+        if rcepts is not None:
+            only = set(rcepts)
+            cands = [r for r in cands if r in only]
+        out["candidates"] = len(cands)
+        for rcept in (cands[:limit] if limit else cands):
             try:
                 src = mps._source_path(s, rcept)
                 if not src:
@@ -226,7 +262,7 @@ def sync_attached_notes(corps: list[str], *, since: str, scraper=None, limit: in
                     if found is not None:
                         found.append((rcept, "+".join(sorted(need)), refs[0].text[:120]))
                     continue
-                if not _needs_fetch(folder / f"{rcept}.att.json", rcept, today):
+                if not _needs_fetch(folder / f"{rcept}.att.json", rcept, today, need):
                     res = load_attachment_notes(s, rcept, folder)             # files already saved: (re)load only
                 else:
                     if scraper is None:

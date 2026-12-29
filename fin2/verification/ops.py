@@ -1604,7 +1604,7 @@ def _body_notes_are_attached(rcept: str, file_path: str) -> bool:
     from collector.attached_report import body_attached_refs
     from collector.db import get_session
 
-    if not any(ref.basis_hint is None for ref in body_attached_refs(file_path)):
+    if not any(ref.basis_hint != "consolidated" for ref in body_attached_refs(file_path)):      # None or 'both' (R487)
         return False
     with get_session() as s:
         return s.execute(text("SELECT 1 FROM note_lines WHERE rcept_no = :r AND source_doc IS NOT NULL LIMIT 1"),

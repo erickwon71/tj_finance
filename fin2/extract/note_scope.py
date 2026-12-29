@@ -512,6 +512,12 @@ _R470_ODD_DATE_SEGMENT = True
 _ODD_DATE = re.compile(r"\d+(?:[.\-/]\d+){2,}\.?|\d+[.\-/]\d+\.")
 
 
+# R486 (2026-12-30, 한화손해보험 20180402004183 tables 273 / 287): the end date of the range is printed without its year
+# ('전기초>2016.01.01~12.31'), so R456 left '~12.31' in the label. A segment that is exactly such a range is no label part.
+_R486_SHORT_END_DATE_RANGE = True
+_SHORT_END_RANGE = re.compile(r"[(（\[]?" + _DATE_TEXT.pattern + r"[~∼〜～\-–—]\d{1,2}[.\-/월]\d{1,2}[일.]?[)）\]]?")
+
+
 def _is_odd_date(segment: str) -> bool:
     return bool(_ODD_DATE.fullmatch(segment)) and 6 <= sum(ch.isdigit() for ch in segment) <= 9
 
@@ -524,7 +530,10 @@ _BALANCE_WORD = re.compile(
 def balance_row_kind(label: str | None) -> str | None:
     """R453 - which balance a row prints: the WHOLE label is a balance word ('전기초', '전기말 장부금액', '2014.01.01(전기초)',
     '당기말(2015.12.31)'). '전기말>취득원가' (a period block with its own item rows) and '전기초자(주)' are none."""
-    segs = [_DATE_TEXT.sub("", s) for s in re.sub(r"\s+", "", label or "").split(">")]
+    segs = re.sub(r"\s+", "", label or "").split(">")
+    if _R486_SHORT_END_DATE_RANGE:
+        segs = segs[:1] + [s for s in segs[1:] if not _SHORT_END_RANGE.fullmatch(s)]
+    segs = [_DATE_TEXT.sub("", s) for s in segs]
     segs = [s for s in (re.sub(r"\(\)|[:：;]+$", "", s) for s in segs) if s]
     if _R456_DATE_RANGE_SEGMENT:
         segs = [s for s in segs if not _RANGE_ONLY.fullmatch(s)]

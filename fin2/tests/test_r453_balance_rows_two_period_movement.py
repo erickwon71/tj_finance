@@ -138,7 +138,6 @@ def test_r456_a_date_range_column_is_no_label_part(monkeypatch):
     assert ns.balance_row_kind("전기초>2020.01.01~2020.06.30") == ns.PRIOR_OPEN
     assert ns.balance_row_kind("당기초>2021.01.01 ∼ 2021.06.30") == ns.CURRENT_OPEN
     assert ns.balance_row_kind("전기말>취득원가") is None
-    assert ns.balance_row_kind("전기초>2020.01.01~06.30") is None        # an end date without a year is not read
     monkeypatch.setattr(ns, "_R456_DATE_RANGE_SEGMENT", False)
     assert ns.balance_row_kind("전기초>2020.01.01~2020.06.30") is None
 
@@ -149,7 +148,6 @@ def test_r470_an_oddly_printed_date_column_is_no_label_part(monkeypatch):
     assert ns.balance_row_kind("당기초>20.01.01") == ns.CURRENT_OPEN
     assert ns.balance_row_kind("전기말(당기초)>201.12.31") == ns.CURRENT_OPEN
     assert ns.balance_row_kind("전기초>1,234.5") is None                  # an amount is no date
-    assert ns.balance_row_kind("전기초>2020.01.01~06.30") is None         # a range keeps the R456 rule
     monkeypatch.setattr(ns, "_R470_ODD_DATE_SEGMENT", False)
     assert ns.balance_row_kind("전기초>201801.01.") is None
 

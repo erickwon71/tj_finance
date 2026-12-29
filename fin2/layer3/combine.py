@@ -3346,6 +3346,85 @@ def _is_loss_only_label(label: str | None) -> bool:
     return bool(label) and "손실" in label and "이익" not in label
 
 
+# R483 (2026-12-29): a company kept the prior year's loss-only net income label over a profit
+# (이스트소프트 20210316000994: '당기순손실' 7,141,277,205 is a profit), so `_loss_signed` negated it and
+# R341, which only repairs EBT, saw nothing to fix. The printed (positive) net income is restored only
+# when the same filing proves it with sign-neutral lines - TCI - OCI, or controlling + non-controlling -
+# nothing proves the loss, and EBT - tax (+ discontinued) closes on the restored value.
+_R483_STALE_LOSS_PROFIT = True
+
+
+def _is_sign_neutral_label(label: str | None) -> bool:
+    """A label that reads the same for a profit and a loss ('…손익', '…이익(손실)', '…이익')."""
+    return bool(label) and ("이익" in label or "손익" in label)
+
+
+def _is_inverted_sign_label(label: str | None) -> bool:
+    """'…손실(이익)': loss written first, so a positive figure means a loss."""
+    return bool(label) and "손실(이익" in re.sub(r"\s+", "", label)
+
+
+def _neutral_values(cands: dict, canon: str) -> set[int]:
+    return {r["value"] for r in cands.get(canon) or ()
+            if r.get("value") is not None and _is_sign_neutral_label(r.get("label_raw"))
+            and not (canon in ("is.oci", "is.total_comprehensive_income")
+                     and any(w in r["label_raw"] for w in ("지배", "귀속", "주당")))}
+
+
+def _resolve_stale_loss_profit(cands: dict, confirmed: dict) -> None:
+    if not _R483_STALE_LOSS_PROFIT:
+        return
+    ni = confirmed.get("is.net_income")
+    if ni is None or ni >= 0:
+        return
+
+    def flipped(canon: str, value) -> bool:
+        return any(r.get("value") == value and r.get("loss_flipped") for r in cands.get(canon) or ())
+
+    if not flipped("is.net_income", ni):
+        return
+    # a filing that writes any of these loss-first prints its signs inverted (00587925 2012FY: the loss as
+    # a positive, a 10억 OCI gain as a negative under '기타포괄손실(이익)', so TCI - OCI "proved" a profit)
+    if any(_is_inverted_sign_label(r.get("label_raw"))
+           for canon in ("is.ebt", "is.net_income", "is.oci", "is.total_comprehensive_income",
+                         "is.controlling_ni", "is.noncontrolling_ni")
+           for r in cands.get(canon) or ()):
+        return
+    profit = -ni
+    pairs = [(t - o, o) for t in _neutral_values(cands, "is.total_comprehensive_income")
+             for o in _neutral_values(cands, "is.oci")]
+    pairs += [(c + n, n) for c in _neutral_values(cands, "is.controlling_ni")
+              for n in _neutral_values(cands, "is.noncontrolling_ni")]
+    # a zero second term proves nothing: it only repeats the line under test
+    proven = {total for total, other in pairs if abs(other) > _R341_TOL}
+
+    def proves(target: int) -> bool:
+        return any(abs(total - target) <= _R341_TOL for total in proven)
+
+    if not proves(profit) or proves(-profit):
+        return
+
+    ebt, tax = confirmed.get("is.ebt"), confirmed.get("is.tax_expense")
+    if ebt is None:
+        return
+    ebts = [ebt, -ebt] if flipped("is.ebt", ebt) else [ebt]
+    taxes = [tax, -tax] if tax else [0]
+    disc = confirmed.get("is.discontinued_ni") or 0
+    fits = [(e, t) for e in ebts for t in taxes
+            if any(abs(e - t + d - profit) <= _R341_TOL for d in (0, disc))]
+    if not fits:
+        return
+    new_ebt, new_tax = fits[0]          # unchanged values come first
+    confirmed["is.net_income"] = profit
+    confirmed["is.ebt"] = new_ebt
+    if tax:
+        confirmed["is.tax_expense"] = new_tax
+    for canon in ("is.controlling_ni", "is.continuing_ni"):
+        value = confirmed.get(canon)
+        if value == ni and flipped(canon, value):
+            confirmed[canon] = profit
+
+
 def _resolve_sign_identity(cands: dict, confirmed: dict) -> None:
     if not _R341_SIGN_IDENTITY:
         return
@@ -4065,6 +4144,8 @@ def _map_rows(rows, period: str, basis: str, statements,
         exact = r.get("value_exact")
         cands[c].append({
             "value": _loss_signed(c, r["label_raw"], r["value_won"]),
+            # R483: `_loss_signed` negated the printed value
+            "loss_flipped": _loss_signed(c, r["label_raw"], r["value_won"]) != r["value_won"],
             # R212: exact value of a rounded cell (fractional EPS), same sign rule as `value`
             "exact": _loss_signed(c, r["label_raw"], exact) if exact is not None else None,
             "stage": stage, "label_raw": r["label_raw"],
@@ -4414,6 +4495,7 @@ def combine_full(session, corp: str, fy: int, period: str, basis: str,
         nci = confirmed.get("is.noncontrolling_ni", 0)
         confirmed["is.net_income"] = confirmed["is.controlling_ni"] + nci
     _resolve_loose_ops_ni(loose_ops_ni, cands, confirmed)  # R353, before R341 so its target is known
+    _resolve_stale_loss_profit(cands, confirmed)  # R483, before R341 (net income is its anchor)
     _resolve_sign_identity(cands, confirmed)
     col: dict[str, int] = {}
     for canon, value in confirmed.items():

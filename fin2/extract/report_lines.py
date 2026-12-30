@@ -1878,8 +1878,8 @@ def _stacked_subrows(label: str, value_cells, offset: int):
         if not c.text.strip():
             continue
         ls = c.text.split(_STACK)
-        if k == 2 and _R304_TWO_LINES and c.text.strip() == "-":
-            continue                                       # R304: a lone dash prints no amount
+        if ((k == 2 and _R304_TWO_LINES) or _R493_LONE_DASH_TALL_STACK) and c.text.strip() == "-":
+            continue                                       # R304 / R493: a lone dash prints no amount
         if len(ls) != k:
             return None
         cols[c.grid_col - offset] = [x.strip() for x in ls]
@@ -1901,6 +1901,7 @@ def _stacked_subrows(label: str, value_cells, offset: int):
 
 
 _R296C_STACKED_VALUE_CELLS = True                # R296-c: see parser/xml/dart_xml_parser.py
+_R493_LONE_DASH_TALL_STACK = True                # R493: see parser/xml/dart_xml_parser.py
 
 
 def _stacked_value_subrows(label: str, value_cells, offset: int, label_cells=()):

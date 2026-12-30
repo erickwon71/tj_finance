@@ -466,6 +466,9 @@ _NESTED_TAG_NO_SPAN = re.compile(rb"<(?!/?SPAN\b)(?![\x80-\xff])" if _R432B_PRIN
 # '매출채권&cr;미수금&cr;선급금&cr;장기성매출채권&cr;보증금' | '776&cr;6&cr;1&cr;231&cr;10', 우진플라임 20140530000185 table 129). R296-c asked
 # for a ONE-line first cell, so the row was left alone and R224 glued the lines into 7,766,123,110.
 _R478_WRAPPED_FIRST_CELL = True
+# R493 (2026-12-30): a summary row stacked over 3+ lines ('환산이익&cr;환산손실&cr;...' | '-' | '-' | '174,471&cr;(9,098)&cr;-&cr;(24,280)',
+# SYTS 20200330004179) was left alone because a cell holding one dash did not carry k lines; only the first amount was read.
+_R493_LONE_DASH_TALL_STACK = True
 
 
 def _is_wrapped_first_cell(cells: list, k: int) -> bool:
@@ -542,8 +545,8 @@ def _mark_stacked_rows(raw: bytes) -> bytes:
         for c in cells[1:]:
             if not c.replace(b"&cr;", b"").strip():
                 continue                                   # a cell that prints nothing
-            if k == 2 and c.strip() == b"-":
-                continue                                   # R304: a lone dash prints no amount on either line
+            if (k == 2 or _R493_LONE_DASH_TALL_STACK) and c.strip() == b"-":
+                continue                                   # R304 / R493: a lone dash prints no amount on any line
             if c.count(b"&cr;") + 1 != k:
                 return tr
             printed += 1 if re.search(rb"\d", c) else 0

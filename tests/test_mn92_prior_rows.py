@@ -49,3 +49,11 @@ def test_stacked_prior_end_row_below_stacked_current_row():
             ["당기말&cr;취득&cr;매각", "359,583&cr;-&cr;(57,068)"],
             ["전기말&cr;취득&cr;기타증감", "416,651&cr;-&cr;-"]]
     assert mn._prior_block_rows(grid) == {2}
+
+
+def test_wrapped_label_with_one_line_values_is_no_stacked_prior_row():
+    # mn105, 서연이화 20190401004335 table 65: the line break only wraps the label, the loader keeps the row
+    grid = [["구분", "1년미만", "합     계"],
+            ["당기말 &cr;확정급여채무", "3,080,627,894", "52,846,359,998"],
+            ["전기말&cr;확정급여채무", "696,821,792", "48,092,691,752"]]
+    assert mn._prior_block_rows(grid) == set()

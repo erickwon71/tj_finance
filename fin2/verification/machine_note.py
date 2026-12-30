@@ -188,7 +188,12 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn104"   # mn104: a stored cell equal to line k of a stacked cell whose line k names it is not extra
+TOOL_VERSION = "mn105"   # mn105: a wrapped row label ('전기말&cr;확정급여채무') with one-line values is no stacked prior row
+# mn105 (2026-12-30, note extra_row, 서연이화 20190401004335 / 20190401004854 table 65): mn92 (d) took a row whose first line is
+# '전기말' for a stacked prior block even when the line break only wraps the label and every value cell prints one line. The
+# loader splits a row only when its value cells are stacked; this one it keeps under the label '전기말확정급여채무', which is no
+# exact row marker (R411-c), so the 10 stored cells were reported as extra_cell.
+_MN105_STACKED_END_NEEDS_STACKED_VALUES = True
 # mn104 (2026-12-30, note extra_row, 바이오톡스텍 20161111000298 table 51 / 피제이전자 20151113000292 table 12 / 한창제지
 # 20171114000009 table 17): one source row stacks currency or account names in one cell and their amounts line by line in
 # another, while other cells of the row have a different line count (the prior column, a collateral column). The stacked
@@ -671,7 +676,9 @@ def _stacked_prior_end_rows(grid) -> set:
         if lines[0] in _CURRENT_MARKS and lines[0].endswith("말"):
             current_seen = True
         elif (current_seen and lines[0] in _PRIOR_MARKS and lines[0].endswith("말")
-              and not any(x in _CURRENT_MARKS for x in lines[1:])):
+              and not any(x in _CURRENT_MARKS for x in lines[1:])
+              and (not _MN105_STACKED_END_NEEDS_STACKED_VALUES
+                   or any(c != row[0] and ("&cr;" in (c or "") or "\n" in (c or "").strip()) for c in row[1:]))):
             out.add(i)
     return out
 

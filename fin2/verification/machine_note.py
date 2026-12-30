@@ -176,6 +176,7 @@ def _per_share_label_skipped(label: str) -> bool:
     return not (_MN60_SOURCE_SHARE_COUNT_ROW and _is_share_count_label(label))
 _MN55_BRACKETED_MARKER = True
 from fin2.extract.note_scope import body_period_banner as _body_period_banner
+from fin2.extract.note_scope import period_cell_prior_rows as _period_cell_prior_rows
 _MN61_PAREN_MARKER = True              # mn61: a block marker may be printed in round brackets ('(당기)', '(전기)')
 _MN62_BANNER_WORD = re.compile(r"^[전당]\d?(?:분기|반기|기)(?:초말|말|초)?[>〉]?$")   # mn62: the whole lead is one period word ('전1분기>'), not '전기손익인식금융자산'
 _MN62_ANY_BANNER_ROW = True            # mn62: any short amount-free row that the loader reads as a period banner ('전 1분기>') opens a block
@@ -188,7 +189,8 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn106"   # mn106: a DB amount printed on a stacked line under its own name counts for the unpaired table
+_MN107_PERIOD_CELL_ROWS = True
+TOOL_VERSION = "mn107"   # mn107 (R495): rows whose period cell beside the name says 전기 are prior rows; mn106: a DB amount printed on a stacked line under its own name counts for the unpaired table
 # mn106 (2026-12-30, note extra_table, 네패스 20200330004599 consolidated table 36): a valuation-input table stacks unlike inputs in
 # one cell ('21,514원&cr;56.12%&cr;…&cr;19,166원'), named line by line by the cell on its left. mn63 reads no amount from such a
 # cell while the loader stores the price lines, so 4 of 9 stored amounts had no source and the table paired at 0.45 < MATCH_MIN.
@@ -1319,8 +1321,17 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
         # mn39: the block marker is read from the OWN grid (a rowspan-covered cell stays empty): in the filled grid a
         # '전기' row under a rowspan category ('판매보증충당부채' | '당분기' / '전기') leads with the copied category, so the
         # marker was never seen and the row (which the loader drops, R411-c) was expected as a missing_row
-        prior_rows = _prior_block_rows(mb._own_grid(tb, clean=_clean, copies=False) if _MN39_OWN_GRID_MARKER
-                                       else grid_filled)      # mn34 (a)
+        # mn107 (R495): the period is printed in a cell beside the name ('X | 당기' / 'X | 전기'), the loader's own
+        # function. Those rows are prior one by one: the own grid reads the '전기' under the rowspan name as a block
+        # marker that no '당기' row (led by its name) ever closes, so every entity after the first one was dropped
+        period_rows = _period_cell_prior_rows(grid_filled) if _MN107_PERIOD_CELL_ROWS else {}
+        marker_grid = (mb._own_grid(tb, clean=_clean, copies=False) if _MN39_OWN_GRID_MARKER
+                       else [list(r) for r in grid_filled])
+        if period_rows and len(marker_grid) == len(grid_filled):
+            for i, k in period_rows.items():
+                if k < len(marker_grid[i]):
+                    marker_grid[i][k] = ""                  # the word of this row opens no block
+        prior_rows = _prior_block_rows(marker_grid) | set(period_rows)      # mn34 (a)
         for copies, target in ((False, st.amounts), (True, st.alt_amounts)):
             grid = mb._own_grid(tb, clean=_clean, copies=copies)
             flags_ok = len(grid) == len(blank_flags)

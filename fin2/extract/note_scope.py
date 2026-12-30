@@ -843,6 +843,45 @@ def movement_opening_row(rows):
     return key
 
 
+# R495 (2026-12-30): the period of a row is printed in a CELL beside the entity name ('태광실업(주) | 당기 | ...' /
+# '(rowspan) | 전기 | ...'). That cell is in the value area, so the row label never carries the word and the prior row
+# was loaded as current. A prior row is left out only when the SAME column prints a current word on a row with the SAME
+# cells to its left (the same entity has a 당기 and a 전기 row); it closes and opens no block.
+_R495_PERIOD_CELL_ROWS = True
+PRIOR_CELL_ROW = 3
+_R495_GROUPED_AMOUNT = re.compile(r"\d{1,3}(?:,\d{3})+")
+# the whole cell is one period word, optionally with the quarter / half year ('당기 1분기', '전 3분기말')
+_R495_TAIL = r"(?:기|분기|반기|기?[1-4]분기|기반기|[1-4]반기)(?:말)?"
+_R495_CURRENT_CELL = re.compile(r"당" + _R495_TAIL)
+_R495_PRIOR_CELL = re.compile(r"(?:직?전|전전)" + _R495_TAIL)
+
+
+def period_cell_prior_rows(rows) -> dict:
+    """{row index: column of the word} of the body `rows` (each a list of cell texts, one per grid column, rowspan text
+    carried) that print a prior-period word in a cell. Only a column proved by one current / prior pair counts."""
+    if not _R495_PERIOD_CELL_ROWS:
+        return {}
+    current: set = set()
+    prior: list = []
+    for i, row in enumerate(rows):
+        cells = [re.sub(r"\s+|&cr;", "", c or "") for c in row]
+        words = [re.sub(r"[:：]+$", "", c) for c in cells]
+        hits = [(k, bool(_R495_PRIOR_CELL.fullmatch(w))) for k, w in enumerate(words)
+                if _R495_PRIOR_CELL.fullmatch(w) or _R495_CURRENT_CELL.fullmatch(w)]
+        if not hits or len({is_prior for _, is_prior in hits}) != 1:
+            continue                                # a row naming both periods is a header row, not a period row
+        k, is_prior = hits[0]
+        left = tuple(cells[:k])
+        if k == 0 or not any(left) or any(_R495_GROUPED_AMOUNT.search(c) for c in left):
+            continue                                # the label cell itself is read by row_marker
+        if is_prior:
+            prior.append((i, (k, left)))
+        else:
+            current.add((k, left))
+    paired = {key[0] for _, key in prior if key in current}        # columns where one entity prints both periods
+    return {i: key[0] for i, key in prior if key[0] in paired}
+
+
 def prior_row_block_keys(lines, marks=None) -> set:
     """{(basis, table_seq, row_order)} of the note rows inside a prior-period row block (R411-c/d).
 
@@ -872,7 +911,11 @@ def prior_row_block_keys(lines, marks=None) -> set:
             if marker[key] is None:
                 marker[key] = m
     balance: dict = {}
+    cell_rows: set = set()                             # R495: single prior rows, no block
     for b, t, r, m in (marks or ()):
+        if m == PRIOR_CELL_ROW:
+            cell_rows.add((b, t, r))
+            continue
         if isinstance(m, tuple):                       # R453: a balance row (kind, has_amount, is_exact_marker)
             balance.setdefault((b, t), []).append(((b, t, r), *m))
             continue
@@ -894,6 +937,9 @@ def prior_row_block_keys(lines, marks=None) -> set:
             if (len(marked) == 2 and marker[marked[0]] == 1 and marker[marked[1]] == 0
                     and marked[0] == keys[0] and marked[1] == keys[-1] and len(keys) > 2):
                 movement[tab] = marked[0]
+    for key in cell_rows:                              # R495: its own '전분기' label opens no block over the next entity
+        if key in marker:
+            marker[key] = None
     events: dict = {}
     for tab, seq in balance.items():
         if tab not in movement:
@@ -923,7 +969,7 @@ def prior_row_block_keys(lines, marks=None) -> set:
     for tab, seq in balance.items():                   # R482
         keys = [k for k in ordered if (k[0], k[1]) == tab]
         out |= prior_table_totals(keys, {s[0]: s[1] for s in seq}, events, labels)
-    return out
+    return out | cell_rows
 
 
 def _term_guards(lines) -> dict:

@@ -2637,6 +2637,7 @@ def _grid_body_rows(
     no_dot_repair_cols: frozenset = frozenset(),
     blank_first_label_fallback: bool = False,
     blank_label_rows: list | None = None,
+    row_starts: list | None = None,
 ) -> list[RowData]:
     """`expand_table_grid`의 본문(헤더 이후) 그리드 행을 `RowData`로 변환한다(R11) —
     주석(`_emit_note_lines`, T2.4)·SCE(`_emit_sce_lines`, T2.5) **공용**. T1.4가 "L 규칙은
@@ -2680,6 +2681,7 @@ def _grid_body_rows(
             `extract_rows(keep_header_rows=False 기본)`). True(주석 기본, F2)면 버리지 않고
             hint 만 기록한다.
         blank_label_rows: R476 - 라벨이 비어 버리는 행의 (다음 행의 row_order, 칸 글) 을 여기에 남긴다.
+        row_starts: R495 - 본문 원문 행마다 (첫 row_order, 격자 열별 칸 글) 을 여기에 남긴다.
     """
     trs = table_direct_rows(table)          # expand_table_grid 내부와 같은 순서(순수 함수)
     body_rows = grid_rows[n_header:]
@@ -2692,6 +2694,8 @@ def _grid_body_rows(
         physical = [c for c in row if not c.inherited]
         if not physical:
             continue                        # ROWSPAN 이 이 행 전체를 흡수(자기 물리 셀 없음)
+        if row_starts is not None:
+            row_starts.append((row_order, [c.text for c in row]))                        # R495
 
         # R479 (notes only): a printed amount cell that starts in the label area and ends exactly on the first
         # amount column (KRW amount merged over 'currency | amount': ROWSPAN 'KEB하나은행' | COLSPAN=2 '1,377,561')
@@ -2984,6 +2988,7 @@ def _emit_note_lines(
             below_banner_labels = None          # R457: the column labels without a swallowed full-width '전기' row
             opening_banner = None               # R467: that row's word, in force until the first current banner
             blank_rows: list = []               # R476: rows left out for their blank label
+            row_starts: list = []               # R495: (first row_order, grid cell texts) per source row
             if n_header is None:
                 # 헤더 구간을 못 찾았다(데이터가 첫 행부터 시작 — 실전에서 드묾, `_table_has_
                 # data_rows` 게이트를 통과한 표는 항상 어딘가에 콤마금액 행이 있으므로
@@ -2993,7 +2998,7 @@ def _emit_note_lines(
                 note_col_labels: dict[int, str] = {}
                 note_rows = _grid_body_rows(table, grid_rows, 0, 0, multiplier=1,
                                             blank_first_label_fallback=True,
-                                            blank_label_rows=blank_rows)
+                                            blank_label_rows=blank_rows, row_starts=row_starts)
             else:
                 note_col_labels = _label_dict_from_header(
                     grid_rows[:n_header], n_header, offset, width)
@@ -3028,7 +3033,7 @@ def _emit_note_lines(
                 note_rows = _grid_body_rows(table, grid_rows, n_header, offset, multiplier=1,
                                             no_dot_repair_cols=nm_cols,
                                             blank_first_label_fallback=True,
-                                            blank_label_rows=blank_rows)
+                                            blank_label_rows=blank_rows, row_starts=row_starts)
                 if below_banner_labels is not None:
                     opening_banner = _note_scope.swallowed_prior_banner(grid_rows[:n_header], width, note_rows)  # R467
             if emit_prior_column is not None:                                                  # R488
@@ -3051,6 +3056,11 @@ def _emit_note_lines(
                 [(id(r), *m) for r in note_rows
                  if (m := _note_scope.balance_mark(r.account_name, r.raw_amounts)) is not None])
             corner_texts = [r[0].text for r in grid_rows[:n_header or 0] if r]                 # R476
+            if emit_mark is not None:                                                          # R495
+                ends = [start for start, _ in row_starts[1:]] + [len(note_rows)]
+                for i in _note_scope.period_cell_prior_rows([cells for _, cells in row_starts]):
+                    for _ro in range(row_starts[i][0], ends[i]):
+                        emit_mark((basis, table_seq, _ro, _note_scope.PRIOR_CELL_ROW))
             if emit_mark is not None:                                                          # R471-c
                 header_terms = []
                 for cells in grid_rows[:n_header or 0]:

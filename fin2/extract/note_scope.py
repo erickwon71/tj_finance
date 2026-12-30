@@ -350,7 +350,31 @@ def swallowed_prior_banner(header_rows, width: int, body_rows) -> str | None:
     ends = any(body_period_banner(r.account_name, r.raw_amounts) == 0
                or prior_ending_banner(r.account_name, r.raw_amounts) is not None
                for r in body_rows if r.account_name)
-    return word if ends else None
+    if ends:
+        return word
+    return word if _closing_bracketed_prior_block(header_rows, at, body_rows) else None
+
+
+# R494 (2026-12-30, 상상인 20250318000765 separate table 88): a table repeats only the prior block of the table above it:
+# column header ('당 기 | 미 래' splits the effect, it is no period of the rows), then the full-width '<전 기>' row, then the amounts. No
+# current banner follows, so R467 ignored the row and the path '...>당 기><전 기>' read as current. A BRACKETED prior word printed as
+# the last row under a column header is a block title: it holds to the end of the table. Any body row that names the current period
+# withdraws the reading.
+_R494_CLOSING_BRACKETED_PRIOR_BLOCK = True
+_BRACKETED_WORD = re.compile(r"^\s*(?:<[^<>]+>|\([^()]+\)|\[[^\[\]]+\])\s*$")
+_CURRENT_ROW_LEAD = re.compile(r"^[<(\[]?당(?:기(?!손익)|[1-4]?분기|반기)")
+
+
+def _closing_bracketed_prior_block(header_rows, at: int, body_rows) -> bool:
+    """R494 - `header_rows[at]` is a full-width prior word (is_full_width_prior_banner). True when it is a bracketed title closing
+    the header, below a row of two or more printed cells, and no body row names the current period."""
+    if not _R494_CLOSING_BRACKETED_PRIOR_BLOCK or at != len(header_rows) - 1:
+        return False
+    if not _BRACKETED_WORD.match(header_rows[at][0].text):
+        return False
+    if not any(len([c for c in r if not c.inherited]) > 1 for r in header_rows[:at]):
+        return False
+    return not any(_CURRENT_ROW_LEAD.match(re.sub(r"\s+", "", r.account_name or "")) for r in body_rows)
 
 
 _R417D_PRIOR_COLUMN_KEEPS = True

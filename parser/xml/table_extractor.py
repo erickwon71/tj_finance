@@ -2654,6 +2654,10 @@ def unresolved_dot_cell_indices(amount_cells: list[str],
 
 
 _R158C_FRACTION_GUARD = True
+# R492 (2026-12-30): a 1-2 digit fraction without any comma ('35.5', '115.7') is a printed decimal. R158 is the rule
+# for 'n,nnn.n' cells (the dot sits in a thousands-separator position after comma groups); without that evidence a
+# fund-unit count '35.5' was replaced by the same row's cost 355,000,000.
+_R492_COMMALESS_SHORT_FRACTION_IS_DECIMAL = True
 
 
 def _repair_dot_grouped_cells(amount_cells: list[str],
@@ -2707,6 +2711,9 @@ def _repair_dot_grouped_cells(amount_cells: list[str],
         if (_R158C_FRACTION_GUARD and short_fraction
                 and any("%" in (c or "") for c in amount_cells)):
             continue                        # R158-c: a ratio / ownership cell is not a broken thousands separator
+        if (_R492_COMMALESS_SHORT_FRACTION_IS_DECIMAL and short_fraction and "," not in m.group(2)
+                and set(m.group(3)) != {"0"}):
+            continue                        # R492: a printed decimal
         # 더 긴 후보가 여러 개면 판정불가로 두고 손대지 않는다(R6).
         cands = {d for d in intact
                  if len(d) >= len(digits) and d.startswith(digits)

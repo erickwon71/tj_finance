@@ -6484,6 +6484,7 @@ R212 소급 백필의 대상 목록(`docs/qa/eps_fractional_targets_2026-10-02.*
 > - **테스트** `fin2/tests/test_r295b_total_word_in_value_column_is_the_label.py` (옛 코드에서 3건 실패 확인).
 > - 소급: note 배치(`ops._reload_note`); 데일리: `_emit_note_lines` 안이라 추가 배선 없음.
 > - **기계(mn99, 2026-12-29)** mn24 의 넓은 읽기(alt)가 첫 칸이 빈 원문 행을 모두 빼서, 로더가 R295·R295-b 로 싣는 `합 계` 행까지 원문 쪽에서 사라졌다. 그 표는 저장 표와 겹침이 모자라 `extra_table` 로 보고됐다(금강철강 주식수 표 5필링, 키다리스튜디오 2필링). 이제 `_blank_label_flags` 가 로더가 버린다고 판정한 행만 뺀다(`_MN99_LOADED_BLANK_FIRST_ROW`, `fin2/tests/test_mn99_loaded_blank_first_row.py`). 켬/끔 476필링: `extra_table` −12 · `extra_cell` −1 · 새 보고 0. DB 변경 없음.
+> - **기계(mn102, 2026-12-30)** 한 칸에 금액이 여러 개 세로로 찍힌 표(쏘카 주식선택권 `옵션당공정가치` `373,226 409,961 448,673`)는 원문 쪽이 그 칸에서 금액을 못 읽고 DB 쪽은 저장된 인쇄 문자열의 첫 금액을 읽어(mn42), 저장 표가 `extra_table` 로 보고됐다. 짝을 못 찾은 표의 금액이 모두 원문에 있거나 원문 당기 칸과 같은 인쇄 문자열이면 보고하지 않는다(`_MN102_MULTI_PRINT_TABLE`, `fin2/tests/test_mn102_multi_print_table.py`). 확인: 쏘카 8필링의 보고 0. DB 변경 없음.
 > - **선택 사항(사용자 결정)**: 합계 단어 제한을 풀어 "라벨 영역이 빈 행은 값 영역의 첫 글자 칸을 라벨로" 로 넓히면 날짜 행 등도 실리지만 라벨이 `2016.04.11` 같은 값이 된다 — 권장하지 않는다.
 
 **R294-c (2026-10-29 저녁, 구현 완료)**: 꼬리의 전각 달러 `＄`(U+FF04) — `(＄5,500,000)` — 를 `$` 와 같이 허용한다(`_TAIL_ITEM` 에 `[$＄￦U]`). 표본에서 1건. 테스트: `test_full_width_dollar_tail_r294c`.

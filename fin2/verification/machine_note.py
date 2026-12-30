@@ -188,7 +188,12 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn101"
+TOOL_VERSION = "mn102"
+# mn102 (2026-12-30, note extra_table, 쏘카 20230322000801 consolidated table 102): a stock-option table prints three
+# prices one under the other in most cells ('373,226 409,961 448,673'). The source side reads no amount from such a cell
+# while the DB side reads the stored print by its first amount (mn42), so the table shared too little with its source and
+# was reported as extra_table. mn77 only clears single cells of a PAIRED table; see _all_amounts_printed.
+_MN102_MULTI_PRINT_TABLE = True
 # mn101 (2026-12-30, note missing_row, CG인바이츠 20160330003468 table 143 / 두산밥캣 20181114002523 table 86): a stored
 # value_raw that is one grouped amount split by line breaks inside its brackets was read as nothing (or as its first
 # piece), so the printed cell the DB holds was reported as a missing cell. `_read_db_raw` now reads it like the source
@@ -1525,6 +1530,15 @@ def tables_from_rows(rows) -> list[DbTable]:
     return out
 
 
+def _all_amounts_printed(t: "DbTable", src_union: set, src_tables: list) -> bool:
+    """mn102 - True when each amount of an unpaired DB table is printed in the source notes of its basis: either as a
+    source amount, or as a stored multi-amount print that equals a current-period source cell (mn77)."""
+    if not _MN102_MULTI_PRINT_TABLE or not t.multi_raw:
+        return False
+    prints = set().union(*(s.multi_prints for s in src_tables if s.basis == t.basis))
+    return all(a[0] in src_union or _same_multi_print(t.multi_raw.get((a[3], a[4]), ""), prints) for a in t.amounts)
+
+
 def _pair_score(t: "DbTable", s: "SrcTable") -> float:
     v = _jaccard(t.valueset, s.valueset)
     if not t.labels or not s.labels:
@@ -1615,6 +1629,9 @@ def compare(db_tables: list[DbTable], src_tables: list[SrcTable],
             # somewhere in the source notes of its basis
             if t.values and all(v in src_union for v in t.values):
                 counts["by_values"] = counts.get("by_values", 0) + 1
+                continue
+            if t.values and _all_amounts_printed(t, src_union, src_tables):
+                counts["by_multi_print"] = counts.get("by_multi_print", 0) + 1
                 continue
             counts["extra_table"] += 1
             res.findings.append({"kind": "extra_table", "basis": t.basis, "table_seq": t.seq,

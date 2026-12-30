@@ -127,18 +127,25 @@ SELF_SUM="$(code_sum)"
 pick_job() {
   local q f id grp sc et n
   JOB_KIND=""; JOB_ARG=""; JOB_NOTE=""; JOB_KEY=""
+  # Work already started is ended before new work: behind the orders, finished reloads waited for hours (up to 5 orders a
+  # day of up to 2 h each; batches 549/550/553, 2026-12-31). Only a daily-pipeline recovery order goes first.
+  if f="$(pick_order urgent)" && [ -n "$f" ]; then JOB_KIND=order; JOB_ARG="$f"; JOB_NOTE="$(basename "$f" .md)"; return 0; fi
+  if q="$(queue_json)"; then
+    if id="$(orphan_batch_id "$STATE_DIR" "$q")"; then
+      JOB_KIND=resume; JOB_ARG="$id"; JOB_NOTE="batch $id (끊긴 작업 이어받기)"; return 0; fi
+    # a finished batch is closed while OTHER batches reload; only the batch being reloaded right now waits
+    # a reload that ended with nothing to mark: close it without a model
+    id="$(finish_done_only_ids "$q" | without_reloading | head -1)"
+    if [ -n "$id" ]; then JOB_KIND=close; JOB_ARG="$id"; JOB_NOTE="batch $id (재적재 끝, 이슈 없음)"; return 0; fi
+    if id="$(finish_with_fixing_ids "$q" | without_reloading | first_free "$STATE_DIR" finish)"; then
+      JOB_KIND=finish; JOB_ARG="$id"; JOB_KEY="finish:$id"; JOB_NOTE="batch $id (재적재 끝, 마무리)"; return 0; fi
+  else
+    q=""
+  fi
   if f="$(pick_order)" && [ -n "$f" ]; then JOB_KIND=order; JOB_ARG="$f"; JOB_NOTE="$(basename "$f" .md)"; return 0; fi
-  q="$(queue_json)" || return 2
+  [ -n "$q" ] || return 2
   if id="$(answered_batch_ids "$q" | first_free "$STATE_DIR" answered)"; then
     JOB_KIND=answered; JOB_ARG="$id"; JOB_KEY="answered:$id"; JOB_NOTE="batch $id (답이 온 판단)"; return 0; fi
-  if id="$(orphan_batch_id "$STATE_DIR" "$q")"; then
-    JOB_KIND=resume; JOB_ARG="$id"; JOB_NOTE="batch $id (끊긴 작업 이어받기)"; return 0; fi
-  # a finished batch is closed while OTHER batches reload; only the batch being reloaded right now waits
-  # a reload that ended with nothing to mark: close it without a model
-  id="$(finish_done_only_ids "$q" | without_reloading | head -1)"
-  if [ -n "$id" ]; then JOB_KIND=close; JOB_ARG="$id"; JOB_NOTE="batch $id (재적재 끝, 이슈 없음)"; return 0; fi
-  if id="$(finish_with_fixing_ids "$q" | without_reloading | first_free "$STATE_DIR" finish)"; then
-    JOB_KIND=finish; JOB_ARG="$id"; JOB_KEY="finish:$id"; JOB_NOTE="batch $id (재적재 끝, 마무리)"; return 0; fi
   # unassigned issues of all three scopes; the runner picks the group so that it can remember a blocked one
   if grp="$(new_groups "$q" | while read -r sc et n; do
               job_blocked "$STATE_DIR" "new:$sc:$et" || { printf '%s %s %s' "$sc" "$et" "$n"; break; }; done)" && [ -n "$grp" ]; then
@@ -314,6 +321,14 @@ main() {
 
     if [ "$JOB_KIND" = resume ] && [ "$outcome" != ok ]; then
       notify "[fix 러너] 배치 $JOB_ARG 이어받기도 끝내지 못함 - open 상태 확인 필요 (앞 로그: ${resume_log##*/})"
+    fi
+
+    # Finish jobs come before the orders, so one that leaves its batch as it was would be taken again and hold them all up.
+    if [ "$JOB_KIND" = finish ] && [ "$outcome" = ok ] && q_now="$(queue_json)" &&
+       finish_with_fixing_ids "$q_now" | command grep -qx "$JOB_ARG"; then
+      block_job "$STATE_DIR" "$JOB_KEY" "마무리 작업이 끝났는데 배치가 reloading 그대로"
+      fix_log "배치 $JOB_ARG 이 마무리되지 않고 남음 - 한동안 다시 잡지 않는다"
+      notify "[fix 러너] 배치 $JOB_ARG 마무리 작업 뒤에도 reloading - 확인 필요"
     fi
 
     # A blocked job is a finished answer ("I cannot decide this"), not a crash: remember it and take the next one.

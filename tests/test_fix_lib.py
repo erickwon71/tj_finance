@@ -555,3 +555,30 @@ def test_orphan_batch_id_skips_closed_batches_and_drop_removes_it(tmp_path):
     assert sh(f"orphan_batch_id '{state}' '{q}'", tmp_path) == "13"
     sh(f"drop_orphan '{state}' 13", tmp_path)
     assert sh(f"orphan_batch_id '{state}' '{q}'", tmp_path).endswith("rc=1")
+
+
+# ---- order of the runner's jobs ---------------------------------------------------------------------------------------
+
+def pick_job(tmp_path, batches):
+    """The runner's own pick_job with a fixture queue (main is cut off: nothing runs)."""
+    src = (ROOT / "scripts" / "fix_runner.sh").read_text(encoding="utf-8")
+    src = src.replace('\nmain "$@"\nexit $?\n', "\n").replace('ROOT="$(cd "$(dirname "$0")/.." && pwd)"', f'ROOT="{ROOT}"')
+    f = tmp_path / "runner_nomain.sh"
+    f.write_text(src, encoding="utf-8")
+    q = json.dumps({"batches": batches, "groups": [], "decisions": []})
+    return sh(f""". "{f}"; set +u; STATE_DIR="{tmp_path / 'state'}"; queue_json() {{ echo '{q}'; }}; reload_argvs() {{ :; }}
+pick_job; echo "$JOB_KIND ${{JOB_ARG##*/}}" """, tmp_path)
+
+
+def test_finished_reload_comes_before_an_order(tmp_path):
+    order(tmp_path, "0001_a.md", "title: x")
+    batch = {"batch_id": 549, "status": "reloading", "n_to_reload": 0, "n_fixing": 17, "n_failed": 0}
+    assert pick_job(tmp_path, [batch]) == "finish 549"
+    assert pick_job(tmp_path, []) == "order 0001_a.md"
+
+
+def test_recovery_order_comes_before_a_finished_reload(tmp_path):
+    order(tmp_path, "0001_a.md", "title: x")
+    order(tmp_path, "0002_b.md", "title: daily\nnight_exempt: true")
+    batch = {"batch_id": 549, "status": "reloading", "n_to_reload": 0, "n_fixing": 17, "n_failed": 0}
+    assert pick_job(tmp_path, [batch]) == "order 0002_b.md"

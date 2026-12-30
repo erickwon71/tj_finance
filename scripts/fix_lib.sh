@@ -37,11 +37,13 @@ order_ready() {
   [ "$st" = "done" ] || [ "$st" = "abandoned" ]
 }
 
-# pick_order -> path of the first pending order (by file name) whose condition holds.
+# pick_order [urgent] -> path of the first pending order (by file name) whose condition holds. `urgent` takes only orders
+# flagged night_exempt (daily-pipeline recovery): the only ones that come before unfinished batches.
 pick_order() {
   local f
   for f in "$FIX_ORDERS_DIR"/pending/*.md; do
     [ -e "$f" ] || continue
+    if [ "${1:-}" = urgent ] && [ "$(order_field "$f" night_exempt)" != true ]; then continue; fi
     # an automatic order waits while today's limit is used up; the next order or the queue goes on meanwhile
     if [ "$(order_field "$f" origin)" = auto ] && ! auto_order_allowed "${STATE_DIR:-/nonexistent}"; then continue; fi
     if order_ready "$f"; then printf '%s' "$f"; return 0; fi

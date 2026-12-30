@@ -528,3 +528,30 @@ def test_publish_diverged_restores_head_on_failing_test_or_conflict(tmp_path, re
     assert _git(work, "rev-parse", "HEAD") == head
     assert _git(origin, "rev-parse", "main") == pushed
     assert _git(work, "status", "--porcelain") == ""
+
+
+# ---- batches left open by a cut-off job --------------------------------------------------------------------------------
+
+def _queue(*batches):
+    return json.dumps({"batches": [{"batch_id": i, "status": s, "created_at": c} for i, s, c in batches]})
+
+
+def test_record_orphans_takes_only_the_jobs_own_open_batches(tmp_path):
+    q = _queue((10, "open", "2026-12-30 09:00:00.1+09:00"),        # older: an interactive session's
+               (11, "open", "2026-12-30 12:33:00.1+09:00"),        # created by the job
+               (12, "reloading", "2026-12-30 12:40:00.1+09:00"),
+               (13, "open", "2026-12-29 10:00:00.1+09:00"))        # the job's own argument
+    state = tmp_path / "state"
+    out = sh(f"record_orphans '{state}' '2026-12-30 12:32:39' 13 '{q}' /x/log.json", tmp_path)
+    assert out.split() == ["11", "13"]
+    assert sh(f"orphan_log '{state}' 11", tmp_path) == "/x/log.json"
+
+
+def test_orphan_batch_id_skips_closed_batches_and_drop_removes_it(tmp_path):
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "orphan_batches.tsv").write_text("11\t/x/a.json\n13\t/x/b.json\n", encoding="utf-8")
+    q = _queue((11, "reloading", ""), (13, "open", ""))
+    assert sh(f"orphan_batch_id '{state}' '{q}'", tmp_path) == "13"
+    sh(f"drop_orphan '{state}' 13", tmp_path)
+    assert sh(f"orphan_batch_id '{state}' '{q}'", tmp_path).endswith("rc=1")

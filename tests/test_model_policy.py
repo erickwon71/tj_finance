@@ -98,6 +98,7 @@ def test_task_names():
     assert mp.fix_task("close") is None
     assert mp.fix_task("finish") == "batch_close"
     assert mp.fix_task("new") == "new_triage"
+    assert mp.fix_task("resume") == "new_triage"
     assert mp.fix_task("order", origin="ops", order_model="sonnet") == "ops_script"
     assert mp.fix_task("order", origin="auto", order_model="opus") == "rule_design"
     assert [mp.verify_task(r) for r in ("findings", "recheck", "zero_rows", "full:audit")] == [

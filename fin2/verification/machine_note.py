@@ -190,7 +190,8 @@ _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW 
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
 _MN107_PERIOD_CELL_ROWS = True
-TOOL_VERSION = "mn108"   # mn108: a source table already stored in full by another DB table yields no missing cell; mn107 (R495): rows whose period cell beside the name says 전기 are prior rows
+_MN109_BLANK_LABEL_REPEAT = True
+TOOL_VERSION = "mn109"   # mn109 (R476): a repeated period header with a BLANK label cell ('' | 전기말 | 전기) opens the prior block too (mn89 read the labelled form only; 17 reloaded filings gave 197 false missing cells); mn108:a source table already stored in full by another DB table yields no missing cell; mn107 (R495): rows whose period cell beside the name says 전기 are prior rows
 # mn108 (2026-12-30, note missing_row, 서울반도체 20230515002933 consolidated table 33 / 아이씨디 20240516002212 table 72):
 # a DB table with no exact counterpart (its source side lost a row or reads label amounts) was paired with a source table
 # that another DB table already holds value for value, and every amount of that table it lacks was reported as missing.
@@ -513,13 +514,13 @@ def _repeated_header_banner(grid, i: int) -> int | None:
     """mn89 (R476) - 1 / 0 when row `i`, below an amount row, repeats the header with period words only; None otherwise."""
     from fin2.extract import note_scope as ns
     row = grid[i]
-    if len(row) < 2 or not (row[0] or "").strip():
+    if len(row) < 2 or not (_MN109_BLANK_LABEL_REPEAT or (row[0] or "").strip()):
         return None
     above = [any(_read_source_cell(c) is not None for c in r[1:]) for r in grid[:i]]
     if not any(above):
         return None
     corner = [r[0].replace("&cr;", "") for r in grid[:above.index(True)] if r and r[0]]
-    mark = ns.repeated_period_header(row[0].replace("&cr;", ""), [c.replace("&cr;", "") for c in row[1:] if c and c != row[0]], corner)
+    mark = ns.repeated_period_header((row[0] or "").replace("&cr;", ""), [c.replace("&cr;", "") for c in row[1:] if c and c != row[0]], corner)
     return None if mark is None else int(mark == 1)
 
 
@@ -1336,7 +1337,8 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
                        else [list(r) for r in grid_filled])
         if period_rows and len(marker_grid) == len(grid_filled):
             for i, k in period_rows.items():
-                if k < len(marker_grid[i]):
+                if k < len(marker_grid[i]) and not (_MN109_BLANK_LABEL_REPEAT and _MN89_REPEATED_PERIOD_HEADER
+                                                    and _repeated_header_banner(marker_grid, i) is not None):   # mn109
                     marker_grid[i][k] = ""                  # the word of this row opens no block
         prior_rows = _prior_block_rows(marker_grid) | set(period_rows)      # mn34 (a)
         for copies, target in ((False, st.amounts), (True, st.alt_amounts)):

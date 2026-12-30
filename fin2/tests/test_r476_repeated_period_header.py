@@ -67,5 +67,11 @@ def test_machine_reads_the_labelled_repeat():
     assert mn._prior_block_rows(grid) == {2, 3}
 
 
+def test_machine_reads_the_blank_label_repeat():
+    grid = [["회사명", "유동자산"], ["", "당분기말"], ["갑", "314,162"], ["", "전기말"], ["갑", "366,834"],
+            ["", "당분기말"], ["을", "1,000"]]
+    assert mn._prior_block_rows(grid) == {3, 4}
+
+
 def test_machine_item_row_is_no_header():
     assert mn._prior_block_rows([["구분", "당기말"], ["갑", "314,162"], ["취득시기", "전기"], ["을", "1,000"]]) == set()

@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 
 from fin2.verification import machine_biz as mb
 from fin2.verification import machine_compare as mc
+from parser.common.amount_normalizer import is_split_grouped_amount
 
 # mn57 (2026-12-18, R433): a cell '446원/주' (own unit 원/주, 모다이노칩 20141127000528 note 29) is an amount cell for the
 # 주당 label test: before, the last text cell ('1,193원/주') became the label, the per-share skip did not apply and the stored EPS
@@ -187,7 +188,12 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn100"
+TOOL_VERSION = "mn101"
+# mn101 (2026-12-30, note missing_row, CG인바이츠 20160330003468 table 143 / 두산밥캣 20181114002523 table 86): a stored
+# value_raw that is one grouped amount split by line breaks inside its brackets was read as nothing (or as its first
+# piece), so the printed cell the DB holds was reported as a missing cell. `_read_db_raw` now reads it like the source
+# when the amount is below _MN68_LONE_AMOUNT (a small amount under a '합계' label cannot be identified as a skipped cell).
+_MN101_DB_SPLIT_GROUPED = True
 # mn100 (2026-12-30, R488): a '당기말 | 전기말' pair under a header that is itself a current word ('당기말>채권>전기말') is read with the
 # loader's table-level test, so the prior column is prior on the source side as well.
 # mn99 (2026-12-29, note extra_table, 금강철강 20220812000643 table 143): mn24 left EVERY blank-first-cell row out of the
@@ -939,6 +945,13 @@ def _read_db_raw(raw: str):
         joined63 = _read_source_cell(raw)
         if joined63 is not None:
             return joined63
+    if _MN101_DB_SPLIT_GROUPED and is_split_grouped_amount(raw):
+        # mn101: one grouped amount broken inside its digits or brackets ('(45,36\n\n7)', '(2,12\n5\n)', '(6\n,376)') and
+        # kept as text is read like the source side reads the same cell, not as None or its first piece ('(6' -> -6)
+        joined101 = _read_source_cell(raw)
+        # only small amounts: from _MN68_LONE_AMOUNT on, the skipped-cell route already identifies the cell (mn76)
+        if joined101 is not None and abs(joined101) < _MN68_LONE_AMOUNT:
+            return joined101
     v = _read_amount(raw)
     if v is not None:
         return v

@@ -188,7 +188,13 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn103"   # mn103: the shared R490 words ('전분기배당금') name a prior column here too
+TOOL_VERSION = "mn104"   # mn104: a stored cell equal to line k of a stacked cell whose line k names it is not extra
+# mn104 (2026-12-30, note extra_row, 바이오톡스텍 20161111000298 table 51 / 피제이전자 20151113000292 table 12 / 한창제지
+# 20171114000009 table 17): one source row stacks currency or account names in one cell and their amounts line by line in
+# another, while other cells of the row have a different line count (the prior column, a collateral column). The stacked
+# readings (mn12 / mn86) need one common line count, so the source side read the first line only and the other stored lines
+# were reported as extra_cell. See _stacked_line_pairs: the name AND the signed amount must sit on the same line.
+_MN104_STACKED_LINE_TWIN = True
 # mn102 (2026-12-30, note extra_table, 쏘카 20230322000801 consolidated table 102): a stock-option table prints three
 # prices one under the other in most cells ('373,226 409,961 448,673'). The source side reads no amount from such a cell
 # while the DB side reads the stored print by its first amount (mn42), so the table shared too little with its source and
@@ -422,6 +428,7 @@ class SrcTable:
     prior_only: bool = False                                    # mn38: every cell was dropped as prior period
     pershare_valueset: Counter = field(default_factory=Counter)  # mn43: amounts skipped on the source side as per-share cells
     multi_prints: set = field(default_factory=set)              # mn77: current-period multi-amount prints read as no amount
+    line_pairs: Counter = field(default_factory=Counter)        # mn104: (amount, line name) printed on one line of a row
 
 
 @dataclass
@@ -863,6 +870,29 @@ def _inner_stacked_lines(row):
             base = [(next((c for c in row if c), ""), single)] if single else []
             return base + [(labs[j], [(c, ls[j]) for c, ls in amount_cols]) for j in range(n)]
     return None
+
+
+def _stacked_line_pairs(row, prior_cols) -> list:
+    """mn104 - [(amount, line name)] of a source row: line k of a multi-line amount cell, named by line k of a text cell
+    to its left that has the same number of lines. Prior-period columns give no pair."""
+    out = []
+    names: list[list[str]] = []          # line lists of the multi-line cells seen so far, left to right
+    for col, cell in enumerate(row):
+        if not cell or _CR not in cell:
+            continue
+        lines = [x.strip() for x in cell.split(_CR)]
+        if col not in prior_cols:
+            for k, line in enumerate(lines):
+                v = _read_source_cell(line) if line else None
+                if v is None or v == mc._EMPTY or abs(v) < MIN_AMOUNT:
+                    continue
+                # the nearest cell on the left that names this line
+                lab = next((ls[k] for ls in reversed(names) if len(ls) == len(lines)
+                            and re.search(r"[가-힣A-Za-z]", ls[k]) and _read_source_cell(ls[k]) is None), None)
+                if lab:
+                    out.append((v, _inner_label(lab)))
+        names.append(lines)
+    return out
 
 
 _SPLIT_DIGITS = re.compile(r"^[\d,()\-\s]+$")
@@ -1311,6 +1341,8 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
                     elif c and _read_source_cell(c) is not None:
                         break
                 ps_label = inner[-1] if inner else label
+                if _MN104_STACKED_LINE_TWIN and not copies:
+                    st.line_pairs.update(_stacked_line_pairs(row, prior_cols))
                 stacked = _stacked_lines(row, label)
                 if not stacked and _MN86_INNER_LABEL_STACK:
                     stacked = _inner_stacked_lines(row)
@@ -1647,7 +1679,17 @@ def compare(db_tables: list[DbTable], src_tables: list[SrcTable],
         b = _align(t, best.alt_values, best.alt_amounts) if best.alt_values != best.values else a
         label_text = "\n".join(f"{x[1]}\n{x[2]}" for x in t.amounts)
         skipped = [(lab, set(v), lead) for lab, v, lead in t.skipped if v] if _MN68_SKIPPED_CELL_PRINTS_IT else []
+        line_left = Counter(best.line_pairs)                 # mn104
+        twins: Counter = Counter()
+        first_of_table = len(res.findings)
         for f in (a if len(a) <= len(b) else b):
+            if f.get("kind") == "extra_cell":
+                key = (f.get("db"), _inner_label(f.get("label") or ""))
+                if line_left.get(key, 0) > 0:
+                    line_left[key] -= 1
+                    twins[f["db"]] += 1
+                    counts["stacked_line_twin"] = counts.get("stacked_line_twin", 0) + 1
+                    continue
             # mn20: a 'value' difference whose two numbers both exist on the other side of the
             # filing (the DB amount in some source table, the source amount in some DB table) is a
             # row aligned to the wrong line (comparison tables of two years, duplicated blocks),
@@ -1691,6 +1733,16 @@ def compare(db_tables: list[DbTable], src_tables: list[SrcTable],
                 counts["same_multi_print"] = counts.get("same_multi_print", 0) + 1
                 continue
             res.findings.append({**f, "basis": t.basis, "table_seq": t.seq, "src_table": best.idx})
+        if twins:
+            # mn104: the source side read the first line of the stack as the row's own amount; its stored twin was
+            # just cleared, so it is no missing cell either
+            kept = []
+            for f in res.findings[first_of_table:]:
+                if f["kind"] == "missing_cell" and twins.get(f.get("src"), 0) > 0:
+                    twins[f["src"]] -= 1
+                    continue
+                kept.append(f)
+            res.findings[first_of_table:] = kept
     counts["source_numeric_tables"] = len(src_tables)
     counts["unmatched_source_tables"] = sum(1 for s in src_tables if s.idx not in used)
     counts["skipped_db_cells"] = sum(t.n_skipped for t in db_tables)

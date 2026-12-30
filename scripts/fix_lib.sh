@@ -210,6 +210,38 @@ new_groups() {
     | .[] | "\(.scope) \(.error_type) \(.n_issues)"' <<<"$1"
 }
 
+# ---- batches left open by a job that was cut off --------------------------------------------------------------
+# A job killed by the time limit (or ending without a FIX_RESULT) leaves its batch 'open': no queue rule takes such a batch,
+# so it stayed there for good (batch 585, 2026-12-30: fix committed, reload never requested). Only batches of a runner job
+# are recorded: an open batch of an interactive session is not the runner's to take.
+
+# record_orphans STATE_DIR SINCE ARG JSON LOG -> records, and prints, the open batches that were created since SINCE
+# ('YYYY-MM-DD HH:MM:SS', the job's start) or that are the job's own batch ARG.
+record_orphans() {
+  local id
+  mkdir -p "$1"
+  jq -r --arg since "$2" --arg arg "$3" '.batches[] | select(.status == "open" and ((.created_at // "") >= $since or (.batch_id | tostring) == $arg)) | .batch_id' <<<"$4" |
+    while read -r id; do
+      printf '%s\t%s\n' "$id" "$5" >> "$1/orphan_batches.tsv"
+      printf '%s\n' "$id"
+    done
+}
+# orphan_batch_id STATE_DIR JSON -> the first recorded batch that is still open (empty, rc 1, when none)
+orphan_batch_id() {
+  local id rest open
+  [ -s "$1/orphan_batches.tsv" ] || return 1
+  open=" $(jq -r '.batches[] | select(.status == "open") | .batch_id' <<<"$2" | tr '\n' ' ') "
+  while IFS=$'\t' read -r id rest; do
+    case "$open" in *" $id "*) printf '%s' "$id"; return 0 ;; esac
+  done < "$1/orphan_batches.tsv"
+  return 1
+}
+orphan_log() { awk -F'\t' -v k="$2" '$1 == k { v = $2 } END { print v }' "$1/orphan_batches.tsv" 2>/dev/null; }
+drop_orphan() {   # STATE_DIR ID
+  [ -s "$1/orphan_batches.tsv" ] || return 0
+  awk -F'\t' -v k="$2" '$1 != k' "$1/orphan_batches.tsv" > "$1/orphan_batches.tmp" && mv "$1/orphan_batches.tmp" "$1/orphan_batches.tsv"
+}
+
 # ---- jobs that ended "blocked" ---------------------------------------------------------------------------------
 # Every run starts with an empty context, so the runner has to remember what the last one could not do; without this it
 # took the same group again until 3 failures stopped it (5 stops on 2026-12-23). A blocked job is left alone for

@@ -122,7 +122,7 @@ SELF="$ROOT/scripts/fix_runner.sh"
 code_sum() { cat "$SELF" "$ROOT/scripts/git_lock_lib.sh" "$ROOT/scripts/fix_lib.sh" "$ROOT/scripts/ops_lib.sh" | shasum | cut -d' ' -f1; }   # libraries included: a sourced file is read once at start
 SELF_SUM="$(code_sum)"
 
-# One job per loop. Sets JOB_KIND (order|answered|close|finish|new), JOB_ARG, JOB_NOTE and JOB_KEY (what a blocked job is
+# One job per loop. Sets JOB_KIND (order|answered|resume|close|finish|new), JOB_ARG, JOB_NOTE and JOB_KEY (what a blocked job is
 # remembered by); returns 1 when there is nothing to do, 2 when the queue could not be read.
 pick_job() {
   local q f id grp sc et n
@@ -131,6 +131,8 @@ pick_job() {
   q="$(queue_json)" || return 2
   if id="$(answered_batch_ids "$q" | first_free "$STATE_DIR" answered)"; then
     JOB_KIND=answered; JOB_ARG="$id"; JOB_KEY="answered:$id"; JOB_NOTE="batch $id (답이 온 판단)"; return 0; fi
+  if id="$(orphan_batch_id "$STATE_DIR" "$q")"; then
+    JOB_KIND=resume; JOB_ARG="$id"; JOB_NOTE="batch $id (끊긴 작업 이어받기)"; return 0; fi
   # a finished batch is closed while OTHER batches reload; only the batch being reloaded right now waits
   # a reload that ended with nothing to mark: close it without a model
   id="$(finish_done_only_ids "$q" | without_reloading | head -1)"
@@ -151,6 +153,7 @@ job_prompt() {
   case "$JOB_KIND" in
     order)    body="작업 지시서: $JOB_ARG"$'\n'"---"$'\n'"$(cat "$JOB_ARG")" ;;
     answered) body="답이 온 판단이 걸린 배치 $JOB_ARG 를 처리한다: \`vq.py fix-queue\` 와 \`vq.py decision list\` 로 답을 읽고 그 답대로 진행한다." ;;
+    resume)   body="배치 $JOB_ARG 는 앞 회차가 시간 제한 등으로 끊겨 \`open\` 으로 남았다. 앞 회차 로그: $(orphan_log "$STATE_DIR" "$JOB_ARG"). 먼저 \`vq.py batch status $JOB_ARG\`, \`git log\`, $SCRATCH 의 중간 결과를 보고 끝난 일은 다시 하지 않는다. 남은 일(검증, 대상 추가, 재적재 요청 또는 \`mark-fixed\`)을 끝낸다. 이번에도 시간 제한이 있다: 오래 걸리는 전수 스캔을 끝까지 기다리지 말고, 확인된 대상으로 재적재를 먼저 요청한 뒤 남은 스캔은 후속 지시서 초안(followup)으로 남긴다. 이어받기는 한 번뿐이다." ;;
     finish)   body="배치 $JOB_ARG 의 재적재가 끝났다. 실패한 필링이 있으면(\`vq.py batch status $JOB_ARG\` 의 failed) 사유를 먼저 보고 배치 노트에 남긴다. 대상 필링을 검증하고(무작위 재추출 대조, 남은 증상, 이슈 필링을 기계로 다시 대조) \`mark-fixed\`(판정표대로 --exclude/--verdict)·\`batch set $JOB_ARG --status done --note ...\` 로 마무리한다." ;;
     new)      body="새 배치: scope \`${JOB_ARG% *}\` 의 error_type \`${JOB_ARG#* }\` 묶음(\`vq.py issues --type ${JOB_ARG#* } --scope ${JOB_ARG% *}\`)에서 원인이 같은 한 덩어리를 골라 처리한다(시총 상위·DQ3 먼저). \`batch new\` 에는 \`--scope ${JOB_ARG% *} --issues\` 를 쓴다. 다른 묶음은 이번 회차에 손대지 않는다." ;;
   esac
@@ -262,12 +265,28 @@ main() {
     untracked_files > "$STATE_DIR/untracked_before"
     rm -f "$FOLLOWUP_FILE"                       # a draft of an earlier job must not be filed for this one
 
+    # one retry only: the entry goes away when the retry starts, and a cut-off retry is not recorded again
+    [ "$JOB_KIND" = resume ] && resume_log="$(orphan_log "$STATE_DIR" "$JOB_ARG")"
+    job_text="$(job_prompt)"
+    [ "$JOB_KIND" = resume ] && drop_orphan "$STATE_DIR" "$JOB_ARG"
+    job_start="$(date '+%F %T')"
+
     fix_log "job 시작: $JOB_KIND $JOB_NOTE (model=$MODEL, effort=${EFFORT:-default})"
-    run_claude "$(job_prompt)" "$MODEL" "$logf" "$EFFORT" "$job_timeout"
+    run_claude "$job_text" "$MODEL" "$logf" "$EFFORT" "$job_timeout"
     rc=$?
     line="$(result_line "$logf")"
     fix_log "job 종료(rc=$rc): ${line:-FIX_RESULT 없음}"
     printf '%s\t%s\t%s\t%s\t%s\n' "$(date '+%F %T')" "$JOB_KIND" "$JOB_NOTE" "$rc" "${line:-none}" >> "$RUNS_TSV"
+
+    if [ -z "$line" ] && [ "$JOB_KIND" != resume ]; then
+      if q_now="$(queue_json)"; then
+        for id in $(record_orphans "$STATE_DIR" "$job_start" "$JOB_ARG" "$q_now" "$logf"); do
+          fix_log "배치 $id 이 open 으로 남음 - 다음 회차에 이어받는다"
+        done
+      else
+        fix_log "큐 조회 실패 - open 으로 남은 배치를 기록하지 못함(로그: $logf)"
+      fi
+    fi
 
     case "$line" in
       "FIX_RESULT: ok"*|"FIX_RESULT: reload_requested"*) outcome=ok ;;
@@ -291,6 +310,10 @@ main() {
                    else move_order "$order_file" pending "테스트 실패로 되돌림: ${line#FIX_RESULT: }" >/dev/null; fi ;;
         *)         move_order "$order_file" blocked "${line:-FIX_RESULT 없음(rc=$rc)}" >/dev/null ;;
       esac
+    fi
+
+    if [ "$JOB_KIND" = resume ] && [ "$outcome" != ok ]; then
+      notify "[fix 러너] 배치 $JOB_ARG 이어받기도 끝내지 못함 - open 상태 확인 필요 (앞 로그: ${resume_log##*/})"
     fi
 
     # A blocked job is a finished answer ("I cannot decide this"), not a crash: remember it and take the next one.

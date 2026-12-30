@@ -120,7 +120,7 @@ def fix_task(kind: str, *, origin: str = "", order_model: str = "") -> str | Non
         return None
     if kind == "finish":
         return "batch_close"
-    if kind in ("new", "answered"):
+    if kind in ("new", "answered", "resume"):
         return "new_triage"
     if origin == "ops":
         return "ops_script"

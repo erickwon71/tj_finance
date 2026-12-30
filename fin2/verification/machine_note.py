@@ -190,7 +190,14 @@ _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW 
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
 _MN107_PERIOD_CELL_ROWS = True
-TOOL_VERSION = "mn107"   # mn107 (R495): rows whose period cell beside the name says 전기 are prior rows; mn106: a DB amount printed on a stacked line under its own name counts for the unpaired table
+TOOL_VERSION = "mn108"   # mn108: a source table already stored in full by another DB table yields no missing cell; mn107 (R495): rows whose period cell beside the name says 전기 are prior rows
+# mn108 (2026-12-30, note missing_row, 서울반도체 20230515002933 consolidated table 33 / 아이씨디 20240516002212 table 72):
+# a DB table with no exact counterpart (its source side lost a row or reads label amounts) was paired with a source table
+# that another DB table already holds value for value, and every amount of that table it lacks was reported as missing.
+# The cells are stored, so no missing_cell is taken from such a pairing. See _fully_stored_sources. Short sources
+# (fewer than _MN108_MIN_AMOUNTS) are left alone: an equal one-amount table elsewhere can be a coincidence.
+_MN108_SOURCE_STORED_ELSEWHERE = True
+_MN108_MIN_AMOUNTS = 3
 # mn106 (2026-12-30, note extra_table, 네패스 20200330004599 consolidated table 36): a valuation-input table stacks unlike inputs in
 # one cell ('21,514원&cr;56.12%&cr;…&cr;19,166원'), named line by line by the cell on its left. mn63 reads no amount from such a
 # cell while the loader stores the price lines, so 4 of 9 stored amounts had no source and the table paired at 0.45 < MATCH_MIN.
@@ -1658,6 +1665,22 @@ def _align(db: DbTable, src_values: tuple, src_amounts: list) -> list[dict]:
     return out
 
 
+def _fully_stored_sources(db_tables: list, src_tables: list) -> set:
+    """mn108 - idx of the source tables whose amounts a DB table of the same basis holds value for value, in order.
+    A source print repeated N times needs N such DB tables: otherwise one of the prints may be the partly loaded one."""
+    held = Counter((t.basis, t.values) for t in db_tables)
+    out = set()
+    for s in src_tables:
+        for attr in ("values", "alt_values"):
+            vals = getattr(s, attr)
+            if len(vals) < _MN108_MIN_AMOUNTS:
+                continue
+            prints = sum(1 for x in src_tables if x.basis == s.basis and getattr(x, attr) == vals)
+            if held[(s.basis, vals)] >= prints:
+                out.add(s.idx)
+    return out
+
+
 def compare(db_tables: list[DbTable], src_tables: list[SrcTable],
             section_found: bool, max_findings: int | None = MAX_FINDINGS) -> Result:
     res = Result()
@@ -1684,6 +1707,7 @@ def compare(db_tables: list[DbTable], src_tables: list[SrcTable],
                 db_cells[(t.basis, a[0], inner)].add(t.seq)
                 db_amount_labels[(t.basis, a[0])].append((t.seq, inner))
     db_union = {v for t in db_tables for v in t.values}
+    stored = _fully_stored_sources(db_tables, src_tables) if _MN108_SOURCE_STORED_ELSEWHERE else set()
     used: set[int] = set()
     counts = {"db_tables": len(db_tables), "exact": 0, "differs": 0, "extra_table": 0}
     for t in db_tables:
@@ -1737,6 +1761,10 @@ def compare(db_tables: list[DbTable], src_tables: list[SrcTable],
                     twins[f["db"]] += 1
                     counts["stacked_line_twin"] = counts.get("stacked_line_twin", 0) + 1
                     continue
+            # mn108: the paired source table is stored in full by another DB table, so its cells are not missing
+            if f.get("kind") == "missing_cell" and best.idx in stored:
+                counts["source_stored_elsewhere"] = counts.get("source_stored_elsewhere", 0) + 1
+                continue
             # mn20: a 'value' difference whose two numbers both exist on the other side of the
             # filing (the DB amount in some source table, the source amount in some DB table) is a
             # row aligned to the wrong line (comparison tables of two years, duplicated blocks),

@@ -1563,11 +1563,14 @@ def _reload_rcept(rcept: str, reason: str, use_sd: bool = False) -> tuple[str, s
             s.execute(text("SELECT set_config('verification.load_reason', :r, true)"),
                       {"r": reason})
             if t.file_type == "xml":
+                _keep_attachment_bases(s, rcept, lines)              # R489
                 store_note_lines(s, rcept, lines)
             # R219: the XML path rewrites note_lines too, so its table meta is rewritten in
             # full; the XBRL path is body-only and must keep the XML-derived note meta.
             store_report_tables(s, rcept, lines,
                                 scope="all" if t.file_type == "xml" else "body")
+            if t.file_type == "xml":
+                _reload_attachment_notes(s, rcept, t.file_path)      # R489
             store_report_lines(s, rcept, lines)
             store_layer3_corrections(s, rcept, corrections)   # R0-2: after the printed rows
             from collector.xbrl_instance_lines_sync import store_filing_evidences
@@ -1584,7 +1587,7 @@ def _reload_rcept(rcept: str, reason: str, use_sd: bool = False) -> tuple[str, s
         if isinstance(exc.orig, pg_errors.LockNotAvailable):
             return "deferred", "검증 중(lease) — lease 종료 후 재시도"
         return "failed", f"{type(exc.orig).__name__}: {str(exc.orig)[:300]}"
-    except ValueError as exc:            # manual-row guard
+    except (ValueError, _AttachmentReloadError) as exc:            # manual-row guard / R489
         return "failed", str(exc)[:300]
     return "done", None
 
@@ -1609,6 +1612,63 @@ def _body_notes_are_attached(rcept: str, file_path: str) -> bool:
     with get_session() as s:
         return s.execute(text("SELECT 1 FROM note_lines WHERE rcept_no = :r AND source_doc IS NOT NULL LIMIT 1"),
                          {"r": rcept}).first() is not None
+
+
+# R489: a reload also re-reads the saved attachment notes (note_lines.source_doc); before, only the body rows were rewritten
+# and the attachment rows stayed as the parser of their first load had read them.
+_R489_RELOAD_ATTACHMENT_NOTES = True
+
+
+class _AttachmentReloadError(Exception):
+    """The loaded attachment rows would be lost without a replacement: the whole filing is rolled back."""
+
+
+def _keep_attachment_bases(session, rcept: str, lines) -> None:
+    """R489: call before the body rows are stored. Storing body notes of a basis deletes the attachment rows of that basis
+    (R435). When the attachment is what carries the basis now, a body that suddenly yields it has so far been a misreading
+    (statement tables read as notes, 20141229000301: 84 rows against 930 real ones), so the filing is stopped instead."""
+    if not _R489_RELOAD_ATTACHMENT_NOTES:
+        return
+    new = {l.basis for l in lines if l.statement == "note"}
+    if not new:
+        return
+    taken = new & {r[0] for r in session.execute(text(
+        "SELECT DISTINCT basis FROM note_lines WHERE rcept_no = :r AND source_doc IS NOT NULL"), {"r": rcept})}
+    if taken:
+        raise _AttachmentReloadError(f"본문이 첨부에 실린 기준 {sorted(map(str, taken))} 의 주석 행을 새로 냄 — 첨부 행이 지워지므로 확인 전에는 중단")
+
+
+def _only_attachment_notes(rcept: str) -> bool:
+    """R489: the filing has attachment note rows and no body note rows, so a zero-row body extraction loses nothing."""
+    if not _R489_RELOAD_ATTACHMENT_NOTES:
+        return False
+    from collector.db import get_session
+
+    with get_session() as s:
+        docs = {r[0] for r in s.execute(text("SELECT DISTINCT source_doc FROM note_lines WHERE rcept_no = :r"), {"r": rcept})}
+    return bool(docs) and None not in docs
+
+
+def _reload_attachment_notes(session, rcept: str, file_path: str) -> None:
+    """R489: re-read the attachment notes of a filing that has some loaded, in the caller's transaction and after its body
+    rows. `file_path` = the body document on the primary storage (the attachments sit next to it). The database is asked
+    first: a stat on the NAS for each of the many filings without attachments would be slow."""
+    if not _R489_RELOAD_ATTACHMENT_NOTES:
+        return
+    loaded = {r[0] for r in session.execute(text(
+        "SELECT DISTINCT source_doc FROM note_lines WHERE rcept_no = :r AND source_doc IS NOT NULL"), {"r": rcept})}
+    if not loaded:
+        return
+    from collector.attached_report import load_attachment_notes
+    from collector.raw_paths import on_disk_str
+    from fin2.verification.source_files import require_store
+
+    res = load_attachment_notes(session, rcept, Path(on_disk_str(file_path)).parent)
+    unread = {i: res["skipped"].get(i, "not_in_manifest") for i in loaded if i not in res["loaded"]
+              and res["skipped"].get(i) != "body_has_basis"}
+    if unread:
+        require_store(file_path)         # storage down -> SourceUnavailable (OSError): batch_reload defers it
+        raise _AttachmentReloadError(f"첨부 주석을 다시 읽지 못함 {unread} — 기존 적재를 지우지 않고 중단")
 
 
 def _reload_note(rcept: str, reason: str, use_sd: bool = False) -> tuple[str, str | None]:
@@ -1646,18 +1706,23 @@ def _reload_note(rcept: str, reason: str, use_sd: bool = False) -> tuple[str, st
     lines, _corrections = extract_xml_with_corrections(
         file_path, rcept_no=rcept, corp_code=t.corp_code, report_fiscal_year=t.fiscal_year,
         report_fiscal_period=t.fiscal_period, include_notes=True)
-    if not any(l.statement == "note" for l in lines) and not _body_notes_are_attached(rcept, file_path):
+    if (not any(l.statement == "note" for l in lines) and not _only_attachment_notes(rcept)
+            and not _body_notes_are_attached(rcept, file_path)):
         return "failed", "주석 추출 0행 — 기존 적재를 지우지 않고 중단"
     try:
         with get_session() as s:
             s.execute(text("SELECT set_config('verification.load_reason', :r, true)"),
                       {"r": reason})
+            _keep_attachment_bases(s, rcept, lines)
             store_note_lines(s, rcept, lines)
             store_report_tables(s, rcept, lines, scope="note")
+            _reload_attachment_notes(s, rcept, t.file_path)
     except DBAPIError as exc:
         if isinstance(exc.orig, pg_errors.LockNotAvailable):
             return "deferred", "검증 중(lease) — lease 종료 후 재시도"
         return "failed", f"{type(exc.orig).__name__}: {str(exc.orig)[:300]}"
+    except _AttachmentReloadError as exc:
+        return "failed", str(exc)[:300]
     return "done", None
 
 

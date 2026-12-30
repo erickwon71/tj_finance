@@ -157,6 +157,9 @@ def load_attachment_notes(session, rcept_no: str, folder: Path) -> dict:
             continue
         lines = extract_report_lines(str(path), rcept_no=rcept_no, corp_code=meta[0], report_fiscal_year=meta[1],
                                      report_fiscal_period=meta[2], include_notes=True)
+        if not any(l.statement == "note" for l in lines):
+            out["skipped"][idx] = "zero_rows"            # R489: a reading failure must not wipe the loaded rows
+            continue
         out["loaded"][idx] = store_note_lines(session, rcept_no, lines, source_doc=idx)
         store_attachment_report_tables(session, rcept_no, lines, idx)
     return out

@@ -95,6 +95,14 @@ _PRIOR_SEG = re.compile(
     r"|전전?(?:분기|반기)(?:" + _SUFFIX + r"|(?=" + _PRIOR_EXTRA + "|" + _PRIOR_EXTRA_Q + r")))")
 
 
+# R490 (2026-12-30, 유안타증권 20200515001789 consolidated table 30): '전기말공정가치 | 전분기배당금' - only the glued dividend column
+# was stored, because '배당' is in neither word list. '전기' also means electricity, but '전기배당' does not. '총포괄이익' is the
+# other spelling of the listed '총포괄손익'. NOT added: '전분기인식보상원가' - in the stock option cost tables it is the CURRENT
+# cost (누적 + 전분기인식 + 잔여 = 예상 총원가, 20241114002259 table 67). Column paths only: a ROW '전기배당금' is no period banner.
+_R490_GLUED_COLUMN_WORDS = True
+_R490_SEG = re.compile(r"^(?:(?:전전?기|직전기)배당|전전?(?:분기|반기)(?:배당|총포괄이익))")
+
+
 # R417-c (2026-12-12): '전기말/당기초' is ONE balance printed as the prior period's end and the current period's
 # opening ('전기말/당기초 | 취득원가 | ...'); its amounts are the current period's opening balance, so the leading
 # prior word must not make the block prior. Only the closing-word + '/' + current-opening shape counts.
@@ -216,7 +224,7 @@ def _word_rank(segs):
                     _PRIOR_WORD_SEG.match(re.sub(r"\s+", "", t)) for t in segs[i + 1:]):
                 return 1
             return 0
-        if _PRIOR_SEG.match(seg):
+        if _PRIOR_SEG.match(seg) or (_R490_GLUED_COLUMN_WORDS and _R490_SEG.match(seg)):
             return 1
     return None
 
@@ -254,6 +262,8 @@ def body_period_banner(label: str | None, amounts) -> int | None:
         return None             # R474
     if _R475_ITEM_HEADING_IS_NO_CURRENT_BANNER and _ITEM_HEADING.match(text):
         return None             # R475
+    if _R490_GLUED_COLUMN_WORDS and _R490_SEG.match(text):
+        return None             # R490 names columns only
     if _R431_QUALIFIED_BANNER:
         # R431: a printed qualifier in brackets ('전기말 (감사받지 아니한 재무제표)', '전기초 (감사받지 아니한 재무제표)') does not make the
         # banner a text line: the period word before it decides (the machine reads the same, mn53)

@@ -188,7 +188,7 @@ _MN63_SPANNED_BANNER_IS_HEADER = True  # mn63: a colspan-copied period banner ('
 _MN64_REPEATED_HEADER_IS_MARKER = True   # mn64: a period-word header row BELOW amount rows ("전분기 | 기초잔액 | 증가액 ...") repeats the header of the prior block and stays a marker
 _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(?:분기|반기)(?:\d개월|누적))[>〉]?$")   # mn65: exactly the period-only words seen in the data (not text labels like '전기손익인식금융자산')
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
-TOOL_VERSION = "mn102"
+TOOL_VERSION = "mn103"   # mn103: the shared R490 words ('전분기배당금') name a prior column here too
 # mn102 (2026-12-30, note extra_table, 쏘카 20230322000801 consolidated table 102): a stock-option table prints three
 # prices one under the other in most cells ('373,226 409,961 448,673'). The source side reads no amount from such a cell
 # while the DB side reads the stored print by its first amount (mn42), so the table shared too little with its source and

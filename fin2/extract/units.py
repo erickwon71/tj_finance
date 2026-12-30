@@ -381,6 +381,48 @@ def cells_print_amounts(raws) -> bool:
             and not any(_R473_RATE_CELL_RE.search(r) for r in raws))
 
 
+# R497 (2026-12-31, 한화비전 20260316001204 table 25): a ROW that says its amounts are won ('외화금융자산, 원화환산금액', '원화환산액',
+# '합계(원화 환산액)', '원화금액') is printed in the table's won unit even in a column named after a currency ('USD', '외화예금>JPY'): the
+# code tells which currency was converted. Such cells were stored value_won NULL while the '그 밖의 통화' / 합계 cells of the same row
+# were read. Only a currency mark is set aside: a rate, share-count or '%' mark keeps the column non-monetary, and so does a column that
+# calls itself the foreign amount ('외화금액', '계약금액(USD)'), which contradicts the row. Switch for the A/B.
+_R497_WON_EQUIVALENT_ROWS = True
+_R497_CODE = (r"(?<![A-Za-z])(?:USD|EUR|JPY|CNY|HKD|GBP|CHF|VND|IDR|MXN|AUD|CAD|SGD|THB|MYR|INR|PHP|RUB|BRL|TWD|NZD|SEK|NOK|DKK|PLN|HUF"
+              r"|ZAR|AED|SAR|KZT|CZK|EGP)(?![A-Za-z])")
+_R497_CURRENCY_MARK_RE = re.compile(_R497_CODE + r"|US\$|\$|달러|위안|엔화|외화")
+_R497_FOREIGN_AMOUNT_COL_RE = re.compile(
+    r"외화(?:표시|환산|계약|약정)?(?:금액|잔액|액)|기초통화|(?:금액|액|한도|잔액)[(\[](?:외화|\$|US\$|달러|(?:천|백만)?" + _R497_CODE + ")")
+_R497_ROW_RE = re.compile(
+    r".{0,40}?원화(?:(?:환산|상당)(?:합계)?(?:금액|액)|금액)(?:합계)?(?:_(?:자산|부채)|\((?:자산|부채)\))?\)?(?:," + _R497_CODE + r")?"
+    r"(?:\((?:단위:?)?(?P<unit>원|천원|백만원|억원)\))?(?:\((?:\*+\d*|주\d*)\)|\*+\d*)*:?")
+_R497_OTHER_LEAF_RE = re.compile(_R497_CODE + r"|\$|달러|외화(?:표시|환산)?(?:금액|액)|기초통화|율|률|금리|주식|수량|%")
+_R497_UNITS = {"원": 1, "천원": 1_000, "백만원": 1_000_000, "억원": 100_000_000}
+
+
+def won_equivalent_row_unit(row_label: str | None) -> int | None:
+    """R497 - None when the row does not say its amounts are won; else the multiplier it prints for itself, 0 when it prints none.
+    A parent segment counts too ('외화금융자산, 원화환산금액>현금성자산') unless the leaf names a currency, a rate or a count."""
+    if not _R497_WON_EQUIVALENT_ROWS or not row_label or "원화" not in re.sub(r"\s+", "", row_label):
+        return None
+    segs = [re.sub(r"\s+", "", s) for s in row_label.split(">")]
+    m = _R497_ROW_RE.fullmatch(segs[-1])
+    if m is None and not _R497_OTHER_LEAF_RE.search(segs[-1]):
+        m = next((x for s in segs[:-1] if (x := _R497_ROW_RE.fullmatch(s))), None)
+    if m is None:
+        return None
+    return _R497_UNITS[m["unit"]] if m["unit"] else 0
+
+
+def column_mark_is_currency_only(col_label: str | None) -> bool:
+    """R497 - True when the column is non-monetary only because its path names a currency."""
+    if not col_label or not column_is_non_money(col_label):
+        return False
+    segs = label_segments(col_label)
+    if any(_R497_FOREIGN_AMOUNT_COL_RE.search(re.sub(r"\s+", "", s)) for s in segs):
+        return False
+    return not column_is_non_money(">".join(_R497_CURRENCY_MARK_RE.sub("", s) or "-" for s in segs))
+
+
 # R300 - a ROW whose label (last segment) names a share count ('발행주식수', '가중평균유통보통주식수(주)',
 # '발행한 주식의 수') holds shares, not won, whatever the column header says: the header of such a table
 # is the period ('당분기말>50,000,000주>500원'), so the column rule above never fires and the count was
@@ -617,6 +659,24 @@ class ColumnUnits:
         if not column_is_money(label):
             return SRC_UNDET
         return SRC_INHERITED if self.inherited else SRC_COL_MONEY
+
+    def won_equivalent_unit(self, row_label: str | None, col_idx: int, raw: str | None) -> tuple[int, str] | None:
+        """R497 - (multiplier, unit_source) of a cell in a currency column whose ROW says the amount is won, else None.
+        A mixed declaration ('USD, 천원') has to name exactly one won unit. Cells printed with '.' or '%' stay as they are."""
+        if self.kind not in (MONEY_ONLY, MIXED) or re.search(r"[.%％]", raw or ""):
+            return None
+        own = won_equivalent_row_unit(row_label)
+        label = self.col_labels.get(col_idx)
+        if own is None or not column_mark_is_currency_only(label):
+            return None
+        if self.kind == MIXED and len({m for t in self.tokens if (m := _money_multiplier(t)) is not None}) != 1:
+            return None
+        mult = self._column_multiplier(label)
+        if own and own != mult:
+            return None                      # the row and the table print different won units: not decided here
+        if self.inherited:
+            return mult, SRC_INHERITED
+        return mult, SRC_DECLARED if self.kind == MONEY_ONLY else SRC_COL_MONEY
 
     @property
     def has_money_column(self) -> bool:

@@ -11,11 +11,17 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from dq_assertions import contaminated_rows  # noqa: E402
 
-Row = namedtuple("Row", "rcept_no table_seq col_index col_label unit_source adecimal")
+Row = namedtuple("Row", "rcept_no table_seq col_index col_label unit_source adecimal label_raw")
 
 
-def _row(col_label, unit_source="declared", adecimal=-3):
-    return Row("20260101000001", 1, 0, col_label, unit_source, adecimal)
+def _row(col_label, unit_source="declared", adecimal=-3, label_raw="합계"):
+    return Row("20260101000001", 1, 0, col_label, unit_source, adecimal, label_raw)
+
+
+def test_won_equivalent_row_in_a_currency_column_is_clean():
+    assert contaminated_rows([_row("당기말>USD", label_raw="외화금융자산, 원화환산금액")], set()) == []
+    flagged = [_row("당기말>USD", label_raw="외화금융자산, 외화금액"), _row("외화금액(USD)", label_raw="원화환산액")]
+    assert contaminated_rows(flagged, set()) == flagged
 
 
 def test_amount_columns_the_old_regex_flagged_are_clean():

@@ -3178,6 +3178,11 @@ def _emit_note_lines(
                             and not is_unreadable and not share_row and tail_first is None
                             and _CELL_OWN_WON_RE.search(raw.strip())):
                         mult = 1      # R439: the cell prints its own '원'/'원/주'; no table unit needed
+                    unit_source = _units.SRC_NON_MONEY if share_row else cu.source(col_idx)
+                    if mult is None and not is_unreadable and not share_row and tail_first is None:
+                        won_row = cu.won_equivalent_unit(row.account_name, col_idx, raw)       # R497
+                        if won_row is not None:
+                            mult, unit_source = won_row
                     # 2026-12-06(사용자 결정): 소수 금액은 정확값을 value_exact 에 싣는다(R212).
                     exact = parse_amount_decimal(tail_first or raw, mult) if mult is not None else None
                     value = (int(exact.to_integral_value(rounding=ROUND_HALF_UP))
@@ -3205,7 +3210,7 @@ def _emit_note_lines(
                         adecimal=(0 if _R299_NOTE_OWN_WON_ADECIMAL and mult is not None
                                   and _CELL_OWN_WON_RE.search((tail_first or raw).strip())
                                   else _adecimal_from_unit(mult) if mult is not None else None),
-                        unit_source=_units.SRC_NON_MONEY if share_row else cu.source(col_idx),
+                        unit_source=unit_source,
                         # ★ source_ref / context_raw 는 저장하지 않는다(2026-07-28).
                         #   각각 f"note:{basis}/{label_raw[:80]}" · f"note:{basis}:c{col_index}" 로
                         #   **같은 행의 basis·label_raw·col_index 에서 100% 복원**되는 파생 문자열이라

@@ -525,7 +525,7 @@ CHECKS: list[dict] = [
         "sev_note": "재적재(2026-07-31) 후 0 확인 → ERROR 승격",
         "desc": "비금액 열(이자율·지분율·주식수·외화)인데 value_won 이 채워진 행 — 단위 오적용",
         # The non-money rule is the loader's own (fin2/extract/units.py): a SQL copy of it drifted
-        # every time a loader rule changed (R292, R428, R441, R458, R473).
+        # every time a loader rule changed (R292, R428, R441, R458, R473, R497).
         "func": lambda session: check_unit_contamination(session),
     },
     {
@@ -652,7 +652,7 @@ _RECENT_NOTE_FILINGS = "SELECT rcept_no FROM filings ORDER BY rcept_no DESC LIMI
 def contaminated_rows(rows, rate_printed_cols: set[tuple]) -> list:
     """Loaded note rows that the current loader rules would not give a value_won.
 
-    `rows` carry rcept_no, table_seq, col_index, col_label, unit_source, adecimal;
+    `rows` carry rcept_no, table_seq, col_index, col_label, label_raw, unit_source, adecimal;
     `rate_printed_cols` holds the (rcept_no, table_seq, col_index) that print a rate in some cell.
     """
     out = []
@@ -665,6 +665,9 @@ def contaminated_rows(rows, rate_printed_cols: set[tuple]) -> list:
         # R473: '이자율' is the only mark and the column prints amounts, not rates
         if (units.column_mark_is_rate_word_only(r.col_label)
                 and (r.rcept_no, r.table_seq, r.col_index) not in rate_printed_cols):
+            continue
+        # R497: the row says its amounts are won ('원화환산금액') and the column only names the converted currency
+        if units.won_equivalent_row_unit(r.label_raw) is not None and units.column_mark_is_currency_only(r.col_label):
             continue
         out.append(r)
     return out

@@ -101,6 +101,27 @@ def _has_note_marker(elements, symbol: bool = True) -> bool:
     return False
 
 
+# R491 (2026-12-30): the report's own "other matters" block may be printed right after the statements
+# ('2. 기타 회계정보에 관한 사항', '2. 대손충당금 설정현황', '3. 기타 1. 채무증권 발행실적': 비츠로테크
+# 20131114001233, SGA솔루션즈 20140214000197, 인터엠 20140214000363) while the notes are only in the attachment.
+# Its numbered headings are no notes: a document that prints such a block and NO note heading anywhere opens no
+# zone at a GENERIC numbered heading. With any note heading in the document nothing changes.
+_R491_OTHER_MATTERS_BLOCK = True
+_NOTE_ONLY_HEADING = re.compile(                            # '3.1 일반 사항', '3. 3 중요한 회계추정' too
+    r"^\s*\d{1,2}\s*[.．)](?:\s*\d{1,2}\s*[.．)]?){0,2}\s*(?:\(주\d?\)\s*)?(?:(?:연결|별도)\s*)?(?:"
+    r"재무제표\s*(?:의|에\s*대한|에\s*관한)?\s*주석(?!.{0,60}(?:첨부|참조))|"   # not 'see the attached notes'
+    r"일반\s*사항|일반적인\s*사항|(?:회사|지배\s*기업)의\s*개요|보고\s*기업|(?:유의적인|중요한)\s*회계|"
+    r"(?:재무제표\s*(?:의\s*)?)?작성\s*기준|범주별|금융\s*상품|현금\s*및\s*현금|유형\s*자산|무형\s*자산|법인세|"
+    r"자본금|차입금|확정\s*급여|퇴직\s*급여|종업원\s*급여|특수\s*관계|우발|재무\s*위험|판매비|비용의\s*성격|주당)")
+# unnumbered note text the block never prints ('-. 순확정급여부채', 20140813000396)
+_NOTE_ONLY_WORDING = re.compile(r"확정\s*급여\s*(?:부채|채무)")
+_OTHER_MATTERS_HEADING = re.compile(
+    r"^\s*\d{1,2}\s*[.．]\s*(?:"
+    r"기타\s*(?:회계|재무)\s*(?:정보|에\s*관한\s*사항|사항)|"
+    r"대손\s*충당금\s*(?:①|(?:의\s*)?설정)|"
+    r"(?:기타\s*\d\s*[.．]\s*)?(?:채무\s*증권|기업\s*어음\s*증권)\s*(?:의\s*)?발행\s*실적)")
+
+
 def _implicit_opener(txt: str, generic: bool = True) -> bool:
     if _IMPLICIT_START.match(txt) or _IMPLICIT_START_LONG.match(txt):
         return True
@@ -108,6 +129,20 @@ def _implicit_opener(txt: str, generic: bool = True) -> bool:
         return False
     head = _extract_note_heading(txt)
     return head is not None and head[0] <= _GENERIC_OPEN_MAX_NO and len(txt) <= 400
+
+
+def _other_matters_only(elements, clean=None) -> bool:
+    """R491: the section prints an "other matters" block heading and no note heading at all."""
+    block = False
+    for tag, el in elements:
+        if tag not in ("P", "TITLE"):
+            continue
+        raw = "".join(el.itertext())
+        txt = " ".join((clean(raw) if clean else raw).split())
+        if _NOTE_ONLY_HEADING.match(txt) or _IMPLICIT_START_LONG.match(txt) or _NOTE_ONLY_WORDING.search(txt):
+            return False
+        block = block or bool(_OTHER_MATTERS_HEADING.match(txt))
+    return block
 
 
 def _implicit_zones(elements, body_table_ids: set[int], fixed_kind: Optional[str] = None,
@@ -122,6 +157,8 @@ def _implicit_zones(elements, body_table_ids: set[int], fixed_kind: Optional[str
     kinds: set[str] = {fixed_kind} if fixed_kind else set()   # kinds of the titled statement tables since the previous zone
     note_title: Optional[str] = None
     note_no = 0
+    if generic and _R491_OTHER_MATTERS_BLOCK and _other_matters_only(elements, clean):
+        generic = False
     for tag, el in elements:
         raw = "".join(el.itertext())
         txt = " ".join((clean(raw) if clean else raw).split())     # `clean`: a tree that keeps '&cr;' as text (the machine)

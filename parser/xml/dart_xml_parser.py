@@ -302,7 +302,16 @@ _BAD_LT = re.compile(
 _AMOUNT_STACK_BREAK = re.compile(rb"(?<=,\d{3})&cr;(?=(?:&cr;)*(?:\d{1,3}(?:,\d{3})*|\(\d{1,3}(?:,\d{3})+\)|-)(?:&cr;|<|\s|$))"
                                    rb"|(?<=&cr;-)&cr;(?=\d{1,3}(?:,\d{3})*(?:&cr;|<|\s|$))")
 _R296B_DASH_FIRST_LINE = True
-# R413 - a cell that prints the SAME small integer on two lines (`90&cr;90`, 신원종합개발 20170515003358
+# R496 - the same break when the amount is wrapped in its own tag (`<SPAN>13,151,450</SPAN>&cr;238,565,644`, 동방아그로
+# 20140530000504 table 51, or `13,151,450&cr;<SPAN>238,565,644</SPAN>`): R246 sees the tag between the group and `&cr;`, so
+# R224 glued the two printed numbers into '13,151,450238,565,644'. Only SPAN / P wrappers are looked through.
+_R496_WRAPPED_AMOUNT_BREAK = True
+_R496_NEXT = rb"(?:\d{1,3}(?:,\d{3})*|\(\d{1,3}(?:,\d{3})+\)|-)(?:&cr;|&#10;|<|\s|$)"   # &#10;: R246 ran first
+_R496_OPEN = rb"<(?:SPAN|P)\b[^<>]*>"
+# like R246, nothing may stand between '&cr;' and the next token: a printed line break there already separates them
+_R496_CLOSED_BEFORE = re.compile(rb"(,\d{3}(?:</(?:SPAN|P)>)+)&cr;(?=(?:&cr;)*(?:" + _R496_OPEN + rb")*" + _R496_NEXT + rb")")
+_R496_OPENED_AFTER = re.compile(rb"(,\d{3})&cr;(?=(?:&cr;)*(?:" + _R496_OPEN + rb")+" + _R496_NEXT + rb")")
+# R413- a cell that prints the SAME small integer on two lines (`90&cr;90`, 신원종합개발 20170515003358
 # table 149: the day count of a treasury-share row, printed once per line) keeps its line break. R224 deletes
 # `&cr;`, which glued the two lines into `9090`, a value printed nowhere. With the break kept the cell has two
 # numbers, so parse_amount's guard reads it as no number and the raw text stays in value_raw (R6).
@@ -630,6 +639,9 @@ def sanitize_dart_xml(raw: bytes) -> bytes:
     if _R427_FIRST_LINE_BREAK:
         out = _break_first_line_amount(out)                    # R427 — after R296, before R224
     out = _AMOUNT_STACK_BREAK.sub(b"&#10;", out)               # R246 — before R224 deletes &cr;
+    if _R496_WRAPPED_AMOUNT_BREAK:
+        out = _R496_CLOSED_BEFORE.sub(rb"\1&#10;", out)         # R496 — R246 across a SPAN / P wrapper
+        out = _R496_OPENED_AFTER.sub(rb"\1&#10;", out)
     if _R413_IDENTICAL_LINES:
         out = _R413_IDENTICAL_LINES_BREAK.sub(rb">\1\2&#10;", out)   # R413 — before R224
     if _R296B_DASH_FIRST_LINE:

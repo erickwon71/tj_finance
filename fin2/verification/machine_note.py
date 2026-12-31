@@ -192,7 +192,7 @@ _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
 _MN107_PERIOD_CELL_ROWS = True
 _MN109_BLANK_LABEL_REPEAT = True
-TOOL_VERSION = "mn112"   # mn111: a total printed beside a stacked cell is no missing cell when the DB holds it (_undisplace_stack_totals); mn110 (R501): the value-less '전기말' row of a '당기말' / '전기말' pair under one name is no repeated header, it opens no prior block (에코프로 20170330001241 table 200); mn109 (R476): a repeated period header with a BLANK label cell ('' | 전기말 | 전기) opens the prior block too (mn89 read the labelled form only; 17 reloaded filings gave 197 false missing cells); mn108:a source table already stored in full by another DB table yields no missing cell; mn107 (R495): rows whose period cell beside the name says 전기 are prior rows
+TOOL_VERSION = "mn113"   # mn113: a balance row may repeat its balance word in the next cell or print a remark in the '비고' column (휴럼 20211115002419 table 70);mn111: a total printed beside a stacked cell is no missing cell when the DB holds it (_undisplace_stack_totals); mn110 (R501): the value-less '전기말' row of a '당기말' / '전기말' pair under one name is no repeated header, it opens no prior block (에코프로 20170330001241 table 200); mn109 (R476): a repeated period header with a BLANK label cell ('' | 전기말 | 전기) opens the prior block too (mn89 read the labelled form only; 17 reloaded filings gave 197 false missing cells); mn108:a source table already stored in full by another DB table yields no missing cell; mn107 (R495): rows whose period cell beside the name says 전기 are prior rows
 # mn108 (2026-12-30, note missing_row, 서울반도체 20230515002933 consolidated table 33 / 아이씨디 20240516002212 table 72):
 # a DB table with no exact counterpart (its source side lost a row or reads label amounts) was paired with a source table
 # that another DB table already holds value for value, and every amount of that table it lacks was reported as missing.
@@ -759,9 +759,22 @@ _MN83_DATE_COLUMN_BALANCE = True
 _CARRY_WORD = re.compile(r"^(?:전기)?이월$")
 
 
+# mn113 (2026-12-31, note extra_table, 휴럼 20211115002419 table 70 / 피엔에이치테크 20180402000639 table 28): the '전기말' row prints
+# a remark in the '비고' column, or repeats '전기말' in the merged cell beside it. Both were read as an item label of the row's
+# own, so the prior end balance was not seen and the '전기초' block ran on over the current movements (the loader reads the
+# label alone). Neither cell is an item label.
+_MN113_REMARK_BESIDE_BALANCE = True
+
+
+def _remark_columns(grid) -> set:
+    """mn113 - grid columns headed '비고' in the top rows of the table (never the label column)."""
+    return {j for row in grid[:3] for j, c in enumerate(row) if j and re.sub(r"\s+|&cr;", "", c or "") == "비고"}
+
+
 def _balance_seq(grid) -> list:
     from fin2.extract import note_scope as ns
     seq = []
+    remarks = _remark_columns(grid) if _MN113_REMARK_BESIDE_BALANCE else set()
     for i, row in enumerate(grid):
         raw = [c for c in row if c and c.strip()]
         dated = False
@@ -785,6 +798,10 @@ def _balance_seq(grid) -> list:
         other = [c for c in rest if c not in printed]
         if _MN92_SHARE_COUNT_CELL and printed:                  # mn92 (a): a footnote mark '(주1)' is no item label
             other = [c for c in other if not _FOOTNOTE_MARK.fullmatch(c.strip())]
+        if _MN113_REMARK_BESIDE_BALANCE and printed:            # mn113
+            skip = {row[j].replace("&cr;", "").strip() for j in remarks if j < len(row) and row[j]}
+            balance = re.sub(r"\s+", "", cells[0])
+            other = [c for c in other if c not in skip and re.sub(r"\s+", "", c) != balance]
         if _MN83_DATE_COLUMN_BALANCE and printed:               # mn83 (b)
             other = [c for c in other if not (ns._DATE_TEXT.fullmatch(re.sub(r"\s+", "", c))
                                               or _CARRY_WORD.match(re.sub(r"\s+", "", c)))]

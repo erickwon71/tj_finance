@@ -192,7 +192,7 @@ _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
 _MN107_PERIOD_CELL_ROWS = True
 _MN109_BLANK_LABEL_REPEAT = True
-TOOL_VERSION = "mn110"   # mn110 (R501): the value-less '전기말' row of a '당기말' / '전기말' pair under one name is no repeated header, it opens no prior block (에코프로 20170330001241 table 200); mn109 (R476): a repeated period header with a BLANK label cell ('' | 전기말 | 전기) opens the prior block too (mn89 read the labelled form only; 17 reloaded filings gave 197 false missing cells); mn108:a source table already stored in full by another DB table yields no missing cell; mn107 (R495): rows whose period cell beside the name says 전기 are prior rows
+TOOL_VERSION = "mn111"   # mn111: a total printed beside a stacked cell is no missing cell when the DB holds it (_undisplace_stack_totals); mn110 (R501): the value-less '전기말' row of a '당기말' / '전기말' pair under one name is no repeated header, it opens no prior block (에코프로 20170330001241 table 200); mn109 (R476): a repeated period header with a BLANK label cell ('' | 전기말 | 전기) opens the prior block too (mn89 read the labelled form only; 17 reloaded filings gave 197 false missing cells); mn108:a source table already stored in full by another DB table yields no missing cell; mn107 (R495): rows whose period cell beside the name says 전기 are prior rows
 # mn108 (2026-12-30, note missing_row, 서울반도체 20230515002933 consolidated table 33 / 아이씨디 20240516002212 table 72):
 # a DB table with no exact counterpart (its source side lost a row or reads label amounts) was paired with a source table
 # that another DB table already holds value for value, and every amount of that table it lacks was reported as missing.
@@ -200,6 +200,12 @@ TOOL_VERSION = "mn110"   # mn110 (R501): the value-less '전기말' row of a '�
 # (fewer than _MN108_MIN_AMOUNTS) are left alone: an equal one-amount table elsewhere can be a coincidence.
 _MN108_SOURCE_STORED_ELSEWHERE = True
 _MN108_MIN_AMOUNTS = 3
+# mn111 (2026-12-31, note missing_row, 동방아그로 20220516000956 separate table 60): a total row prints a stacked cell
+# ('748,421 / 24,422,400 / 30,480', one line per currency) and a single total beside it ('1,189,821'). The DB keeps the
+# stacked cell as printed (only its first amount is aligned, the rest are left-out amounts), while the source side lists
+# the single total in front of the stack lines. The order differs, so the stored total was reported as missing.
+# See _undisplace_stack_totals.
+_MN111_STACK_TOTAL_ORDER = True
 # mn106 (2026-12-30, note extra_table, 네패스 20200330004599 consolidated table 36): a valuation-input table stacks unlike inputs in
 # one cell ('21,514원&cr;56.12%&cr;…&cr;19,166원'), named line by line by the cell on its left. mn63 reads no amount from such a
 # cell while the loader stores the price lines, so 4 of 9 stored amounts had no source and the table paired at 0.45 < MATCH_MIN.
@@ -1514,6 +1520,27 @@ def _take_skipped(skipped: list, src: int, label: str) -> bool:
     return False
 
 
+def _undisplace_stack_totals(findings: list, skipped: list) -> list:
+    """mn111 - drop the pair (missing_cell X, value db=X src=Y) when the row of X is the DB row that holds X and Y is
+    printed in a left-out cell of the table: X is stored, and Y is stored as a line of a stacked cell. A real wrong
+    value keeps its finding, because Y is then printed in no left-out cell."""
+    drop: set[int] = set()
+    for i, m in enumerate(findings):
+        if m.get("kind") != "missing_cell" or m.get("src") is None:
+            continue
+        name = _inner_label(m.get("label") or "")
+        for j, v in enumerate(findings):
+            if j in drop or v.get("kind") != "value" or v.get("db") != m["src"] or v.get("src") == m["src"]:
+                continue
+            if not name or name not in _label_parts(v.get("label") or ""):
+                continue
+            if not _take_skipped(skipped, v.get("src"), v.get("src_label") or ""):
+                continue
+            drop.update((i, j))
+            break
+    return [f for k, f in enumerate(findings) if k not in drop]
+
+
 def _leading_amount(r) -> int | None:
     """mn69 - the grouped amount a left-out DB cell starts with, when other text follows it."""
     raw = _SPACED_COMMA.sub("", (r.value_raw or "").strip()) if r.value_won is None else ""
@@ -1758,7 +1785,13 @@ def compare(db_tables: list[DbTable], src_tables: list[SrcTable],
         line_left = Counter(best.line_pairs)                 # mn104
         twins: Counter = Counter()
         first_of_table = len(res.findings)
-        for f in (a if len(a) <= len(b) else b):
+        chosen = a if len(a) <= len(b) else b
+        if _MN111_STACK_TOTAL_ORDER:
+            n_before = len(chosen)
+            chosen = _undisplace_stack_totals(chosen, skipped)
+            if len(chosen) != n_before:
+                counts["stack_total_order"] = counts.get("stack_total_order", 0) + (n_before - len(chosen)) // 2
+        for f in chosen:
             if f.get("kind") == "extra_cell":
                 key = (f.get("db"), _inner_label(f.get("label") or ""))
                 if line_left.get(key, 0) > 0:

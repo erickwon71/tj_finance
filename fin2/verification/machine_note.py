@@ -192,7 +192,7 @@ _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
 _MN107_PERIOD_CELL_ROWS = True
 _MN109_BLANK_LABEL_REPEAT = True
-TOOL_VERSION = "mn113"   # mn113: a balance row may repeat its balance word in the next cell or print a remark in the '비고' column (휴럼 20211115002419 table 70);mn111: a total printed beside a stacked cell is no missing cell when the DB holds it (_undisplace_stack_totals); mn110 (R501): the value-less '전기말' row of a '당기말' / '전기말' pair under one name is no repeated header, it opens no prior block (에코프로 20170330001241 table 200); mn109 (R476): a repeated period header with a BLANK label cell ('' | 전기말 | 전기) opens the prior block too (mn89 read the labelled form only; 17 reloaded filings gave 197 false missing cells); mn108:a source table already stored in full by another DB table yields no missing cell; mn107 (R495): rows whose period cell beside the name says 전기 are prior rows
+TOOL_VERSION = "mn114"   # mn114: a stored total in a row whose label is a sentence naming a price per share clears its missing cell (SK 20260318001157 table 1126);mn113:a balance row may repeat its balance word in the next cell or print a remark in the '비고' column (휴럼 20211115002419 table 70);mn111: a total printed beside a stacked cell is no missing cell when the DB holds it (_undisplace_stack_totals); mn110 (R501): the value-less '전기말' row of a '당기말' / '전기말' pair under one name is no repeated header, it opens no prior block (에코프로 20170330001241 table 200); mn109 (R476): a repeated period header with a BLANK label cell ('' | 전기말 | 전기) opens the prior block too (mn89 read the labelled form only; 17 reloaded filings gave 197 false missing cells); mn108:a source table already stored in full by another DB table yields no missing cell; mn107 (R495): rows whose period cell beside the name says 전기 are prior rows
 # mn108 (2026-12-30, note missing_row, 서울반도체 20230515002933 consolidated table 33 / 아이씨디 20240516002212 table 72):
 # a DB table with no exact counterpart (its source side lost a row or reads label amounts) was paired with a source table
 # that another DB table already holds value for value, and every amount of that table it lacks was reported as missing.
@@ -261,6 +261,22 @@ def _is_dividend_total_row(label: str, value_won) -> bool:
     return bool(_MN96_DIVIDEND_TOTAL_UNDER_STACKED_LABEL and value_won is not None
                 and abs(value_won) >= _MN96_MIN_TOTAL_WON
                 and _MN96_DIVIDEND_BEFORE_PER_SHARE.search(re.sub(r"\s+", "", label or "")))
+
+
+# mn114 (2026-12-31, note missing_row, SK 20260318001157 table 1126 / 20260515001990 table 665): a commitment table carries the
+# description SENTENCE in the row label ('... 지분을 주당 5천원에 매도할 수 있는 권리 ... 3,150백만원의 금융부채를 인식하고 있습니다.').
+# The DB side read the '주당' inside the sentence and skipped the whole row, while the source side reads the counterparty cell
+# as the row name, so the stored 3,150 million was reported as a missing cell. The row stays skipped; as in mn96 a total of
+# 1억원 or more outside a per-share column only clears a missing cell of the same amount, so the rule cannot add a finding.
+_MN114_NARRATIVE_ROW_TOTAL = True
+_MN114_SENTENCE_END = re.compile(r"다[.]$")
+
+
+def _is_narrative_row_total(label: str, col_label: str, value_won) -> bool:
+    """mn114 - a stored total of a row whose label is a sentence that mentions a price per share."""
+    return bool(_MN114_NARRATIVE_ROW_TOTAL and value_won is not None and abs(value_won) >= _MN96_MIN_TOTAL_WON
+                and not _PER_SHARE.search(col_label or "")
+                and _MN114_SENTENCE_END.search((label or "").strip()))
 
 
 # mn95 (2026-12-29, note extra_table, 삼성제약 20140515000282 tables 5-16): see _legacy_zone_tables
@@ -1611,7 +1627,8 @@ def tables_from_rows(rows) -> list[DbTable]:
         if _PER_SHARE.search(_inner) and not (_MN56_SHARE_COUNT_LABEL and _is_share_count_label(_inner)):      # mn21: innermost label only
             t.n_skipped += 1
             amounts = _skipped_amounts(r)
-            if _is_dividend_total_row(_inner, r.value_won):                                                  # mn96
+            if (_is_dividend_total_row(_inner, r.value_won)                                                  # mn96
+                    or _is_narrative_row_total(_inner, r.col_label, r.value_won)):                           # mn114
                 amounts |= _printed_with_unit(r)
             t.skipped.append((_label_parts(r.label_raw), amounts, _leading_amount(r)))
             continue

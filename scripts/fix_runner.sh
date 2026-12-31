@@ -228,18 +228,6 @@ main() {
       continue
     fi
 
-    # one fix batch per night (CLAUDE.md); orders flagged night_exempt (daily-pipeline recovery) are not counted
-    exempt=""
-    [ "$JOB_KIND" = order ] && exempt="$(order_field "$JOB_ARG" night_exempt)"
-    if is_night && [ "$exempt" != "true" ]; then
-      if ! night_batch_allowed "$STATE_DIR"; then
-        fix_log "야간 fix 배치 1개 한도 도달 - 08시까지 대기"
-        sleep 1800
-        continue
-      fi
-      night_batch_mark "$STATE_DIR"
-    fi
-
     # model/effort from scripts/runner_models.json; the order's own `model:` (or VQ_FIX_MODEL) wins over the file
     m="${VQ_FIX_MODEL:-}"; origin=""
     if [ "$JOB_KIND" = order ]; then

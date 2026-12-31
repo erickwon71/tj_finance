@@ -170,22 +170,6 @@ set_aside_edits() {
 
 # ---- clock ---------------------------------------------------------------------------------------------------
 
-# is_night [HOUR] -> 0 between 22:00 and 08:00 (CLAUDE.md working hours).
-is_night() {
-  local h="${1:-$(date +%H)}"
-  h=$((10#$h))
-  [ "$h" -ge 22 ] || [ "$h" -lt 8 ]
-}
-
-# night_batch_allowed DIR [DATE] -> 0 when no fix batch ran yet tonight. The night is named by the date it started
-# (before 08:00 it still belongs to yesterday's date).
-night_key() {
-  local h; h=$((10#$(date +%H)))
-  if [ "$h" -lt 8 ]; then date -v-1d +%Y-%m-%d 2>/dev/null || date -d yesterday +%Y-%m-%d; else date +%Y-%m-%d; fi
-}
-night_batch_allowed() { [ ! -e "$1/night_$(night_key)" ]; }
-night_batch_mark() { mkdir -p "$1"; : > "$1/night_$(night_key)"; }
-
 # ---- queue (JSON from `vq.py fix-queue --json`) --------------------------------------------------------------
 
 # queue_json fails (rc 1, no output) when any scope could not be read: half a queue must not look like an empty one.

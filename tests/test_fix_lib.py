@@ -85,19 +85,6 @@ def test_move_order_appends_result_and_moves(tmp_path):
 
 # ---- clock ------------------------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("hour,night", [("21", False), ("22", True), ("23", True), ("00", True), ("07", True), ("08", False), ("09", False), ("12", False)])
-def test_is_night(hour, night, tmp_path):
-    out = sh(f"is_night {hour} && echo night || echo day", tmp_path)
-    assert out == ("night" if night else "day")
-
-
-def test_night_batch_marks_once(tmp_path):
-    d = tmp_path / "state"
-    assert sh(f'night_batch_allowed "{d}" && echo yes || echo no', tmp_path) == "yes"
-    sh(f'night_batch_mark "{d}"', tmp_path)
-    assert sh(f'night_batch_allowed "{d}" && echo yes || echo no', tmp_path) == "no"
-
-
 # ---- queue JSON -------------------------------------------------------------------------------------------------------
 
 def b(batch_id, scope, status, n_to_reload=0, n_fixing=0, n_answered=0):

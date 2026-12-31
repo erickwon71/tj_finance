@@ -30,6 +30,7 @@ NULL 은 "값이 없다"가 아니라 **"계층2 가 단위를 확정하지 못�
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from parser.common.amount_normalizer import _money_multiplier, detect_unit_tokens
 
@@ -436,6 +437,35 @@ def row_label_is_share_count(label: str | None) -> bool:
     if not _R300_SHARE_COUNT_ROWS or not label:
         return False
     return bool(_SHARE_COUNT_ROW_RE.search(label.split(">")[-1].strip()))
+
+
+# R508 (2027-01-01, HMM 20170331005062 '유통보통주식수(단위:천주)(*2)' 93,294 stored as 93,294,000,000): R300 / R302 knew only a
+# few tails behind the share-count word, so a footnote '(주1)', a formula mark '(B)(*)', '(보통주)', '㈜' or the spelling '주식 수'
+# turned the count back into money. (a) A share unit the row prints for itself holds in any column. (b) A share-count name with
+# another tail is a count too, unless the innermost column header is an amount or a bracket names money ('기초발행주식수(자본금)').
+_R508_SHARE_COUNT_TAILS = True
+_R508_NOTE = r"(?:\([^()]*\)|\[[^\[\]]*\]|\*+\d*)*:?"
+_R508_UNIT_RE = re.compile(r"\(단위[:;]?(?:천|만|백만)?주(?:[,/]좌)?\)" + _R508_NOTE + "$")
+_R508_NAME_RE = re.compile(
+    r"(?:주식(?:의)?(?:총)?수(?:량)?(?:의(?:기초|기말)?수량)?)(?P<tail>(?:[-:,]?(?:보통주식?|\d*우선주식?|구형우선주))?\d?" + _R508_NOTE + ")$")
+_R508_MONEY_TAIL_RE = re.compile(r"원\)|원\]|원/|금액|가액|가격|자본금|이익|손익|손실|율|%|달러|USD")
+# Only the INNERMOST header counts: '장부금액>공시금액>누적', '제1회 전환사채', '당기순손익' stand over plain counts (2,900 cells read).
+_R508_AMOUNT_COL_RE = re.compile(
+    r"(?:자본금|주식발행초과금|자본잉여금|이익잉여금|기타자본(?:구성요소|항목)?|자본조정|자본합계|자본의변동합계|(?:총)?장부금액(?:합계)?|장부가액"
+    r"|취득원가|취득금액|취득가액|액면금액|액면가액|공정가치|금액|평가금액)(?:\([^()]*\))?")
+
+
+def row_label_is_tailed_share_count(label: str | None, col_label: str | None) -> bool:
+    """R508 - the last label segment is a share count behind a tail R300 / R302 do not read."""
+    if not _R508_SHARE_COUNT_TAILS or not label:
+        return False
+    seg = re.sub(r"\s+", "", unicodedata.normalize("NFKC", label.split(">")[-1]))
+    if _R508_UNIT_RE.search(seg):
+        return True
+    m = _R508_NAME_RE.search(seg)
+    if not m or _R508_MONEY_TAIL_RE.search(m["tail"]):
+        return False
+    return not _R508_AMOUNT_COL_RE.fullmatch(re.sub(r"\s+", "", (col_label or "").split(">")[-1]))
 
 
 # R302: a note ROW whose label ends in its own unit marker '(단위: 주)', '(단위: 원)', '(%)' ... is read in

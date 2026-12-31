@@ -3287,6 +3287,7 @@ def _emit_note_lines(
                     own_unit = _units.row_label_own_unit(row.account_name)            # R302
                     share_row = (_units.row_label_is_share_count(row.account_name)    # R300
                                  or own_unit == "non_money"
+                                 or _units.row_label_is_tailed_share_count(row.account_name, row_col_labels.get(col_idx))  # R508
                                  or (col_idx in rate_group_cols                       # R458: a rate in such a column
                                      and not _CELL_OWN_WON_RE.search(raw.strip())
                                      and _units.cell_stays_non_money(row.account_name, raw)))

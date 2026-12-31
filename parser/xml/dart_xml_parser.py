@@ -592,6 +592,35 @@ def _unwrap_plain_p(cell: bytes) -> bytes:
     return m.group(1)
 
 
+# R511 (2027-01-01): a total row whose name is vertically centred by blank lines ('&cr;합 계&cr;') beside one cell
+# that prints the total per currency ('3,600,000&cr;USD 36,960,232.00&cr;CNY 199,100,000.00', 오스템 20210322000776
+# table 171) is one row, not three: R296 gave the won total to the blank first label line and dropped it. Such a row is
+# left unsplit, so the cell is read like any 'amount + currency tail' cell (R294).
+_R511_CENTRED_NAME_CURRENCY_STACK = True
+_R511_FX_LINE = re.compile(rb"[A-Z]{3}[ \t]*\(?-?[\d,]+(?:\.\d+)?\)?")
+
+
+def _is_centred_name_currency_stack(cells: list) -> bool:
+    """R511: the name cell prints one text line, not the first one; every other cell that prints something is
+    'won amount or dash' followed only by '<currency code> <amount>', dash or empty lines."""
+    names = [x.strip() for x in cells[0].split(b"&cr;")]
+    if names[0] or sum(1 for x in names if x) != 1:
+        return False
+    won = fx = False
+    for c in cells[1:]:
+        lines = [re.sub(rb"<[^>]*>", b"", x).strip() for x in c.split(b"&cr;")]
+        if not any(lines):
+            continue
+        head, tail = lines[0], lines[1:]
+        if head and head != b"-" and not _R509_GROUPED_LINE.fullmatch(head):
+            return False
+        if any(x and x != b"-" and not _R511_FX_LINE.fullmatch(x) for x in tail):
+            return False
+        won = won or bool(_R509_GROUPED_LINE.fullmatch(head))
+        fx = fx or any(_R511_FX_LINE.fullmatch(x) for x in tail)
+    return won and fx
+
+
 def _mark_stacked_rows(raw: bytes) -> bytes:
     """R296 applies to the notes only: the body statements (BS/IS/CF) read the same rows through their
     own path (R246/R258/R274), which must keep seeing the old cell text (코리안리 20180515001565 IS)."""
@@ -611,6 +640,8 @@ def _mark_stacked_rows(raw: bytes) -> bytes:
         cells = [(c.group(2)) for c in _CELL_BLOCK.finditer(tr)]
         nested = _NESTED_TAG_NO_SPAN if _R296D_PLAIN_SPAN else _NESTED_TAG
         if len(cells) < 2:
+            return tr
+        if _R511_CENTRED_NAME_CURRENCY_STACK and _is_centred_name_currency_stack(cells):
             return tr
         if any(nested.search(c) for c in cells):
             if _R296E_PLAIN_P and _R296C_STACKED_VALUE_CELLS:

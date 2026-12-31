@@ -2499,6 +2499,30 @@ def _last_sentence(txt: str) -> str:
     return re.split(r"(?<=다)\s*\.\s*(?=\S)", _CAP_TAIL_UNITS.sub("", txt).strip())[-1]
 
 
+# R477-b (2026-12-31, 킵스파마 20220812000950 separate table 21 '(2) 유형자산 담보제공 내역전기말 현재 ... 다음과 같습니다.'): the '&cr;' line
+# break between a sub-heading and the sentence is deleted by the XML reader, so the sentence does not open the text. Only a heading
+# that ends in one of these nouns with the prior word glued to it (no space) is cut off; '당기와전기 중' stays untouched.
+_R477B_GLUED_HEADING = True
+_CAP_GLUED_HEADING = re.compile(r"(?:내역|현황|내용|명세|정보)(?=전\s*전?\s*기|전\s*분\s*기|전\s*반\s*기|직전\s*기)")
+
+
+# R477-b second form (킵스파마 20221111000820): '당분기말 현재 ... 유형자산은 없으며, 전기말 현재 ... 내역은 다음과 같습니다.' says the current
+# period has nothing, so what follows is the prior table. The clause up to '없으며' is cut off.
+_CAP_NONE_NOW_CLAUSE = re.compile(r"당\s*(?:기|분\s*기|반\s*기)\s*말?\s*현재[^.]*?없(?:으며|고)\s*[,，]?\s*"
+                                  r"(?=전\s*전?\s*기|전\s*분\s*기|전\s*반\s*기|직전\s*기)")
+
+
+def _after_glued_heading(sentence: str) -> str:
+    """R477-b: `sentence` without the sub-heading glued in front of its prior-period word, and without a leading 'the current
+    period has none' clause; unchanged when there is neither."""
+    if not _R477B_GLUED_HEADING:
+        return sentence
+    cuts = list(_CAP_GLUED_HEADING.finditer(sentence))
+    cut = sentence[cuts[-1].end():] if cuts else sentence
+    m = _CAP_NONE_NOW_CLAUSE.search(cut)
+    return cut[m.end():] if m else cut
+
+
 def _prior_caption_sentence(table, body_rows, labels, fiscal_year: int | None) -> str | None:
     """R477: '전기' when the text above the table introduces it as a prior-period table, else None. The caller has already checked that the
     header names no current period; a body row that is a current-period marker, or a header year of the filing, keeps the table too."""
@@ -2513,6 +2537,11 @@ def _prior_caption_sentence(table, body_rows, labels, fiscal_year: int | None) -
 
     last = _last_sentence(txt)
     m = _CAP_SENTENCE.match(last)
+    if m is None:
+        cut = _after_glued_heading(last)                                   # R477-b
+        m = _CAP_SENTENCE.match(cut) if cut != last else None
+        if m:
+            last = cut
     if m:
         plain = _CURRENT_ITEM_NAME.sub("손익", last)
         if (_CAP_CURRENT_IN_SENTENCE.search(plain) or _CAP_TRANSITION.search(plain) or recent_year(plain)

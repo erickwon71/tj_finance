@@ -53,6 +53,25 @@ def test_other_text_is_no_prior_caption(monkeypatch, text):
     assert _read(monkeypatch, text) is None
 
 
+@pytest.mark.parametrize("text", [
+    "(2) 유형자산 담보제공 내역전기말 현재 당사의 채무와 관련하여 담보로 제공되어 있는 유형자산의 내역은 다음과 같습니다.",
+    "(4) 자본의 변동 내역전기 중 자본의 주요 변동 내역은 다음과 같습니다.",
+    "당분기말 현재 담보로 제공되어 있는 유형자산은 없으며, 전기말 현재 담보로 제공되어 있는 유형자산의 내역은 다음과 같습니다.",
+    "(2) 담보제공 내역당반기말 현재 제공한 자산은 없으며 전기말 현재 제공한 자산의 내역은 다음과 같습니다.",
+])
+def test_heading_glued_to_the_sentence(monkeypatch, text):
+    assert _read(monkeypatch, text) == "전기"
+
+
+@pytest.mark.parametrize("text", [
+    "당기와전기 중 주요 경영진에 대한 보상 금액은 다음과 같습니다.",
+    "(2) 담보제공 내역 당기말과전기말 현재 내역은 다음과 같습니다.",
+    "(2) 담보제공 내역전기말 현재와 당기말 현재 내역은 다음과 같습니다.",
+])
+def test_glued_text_that_is_no_prior_caption(monkeypatch, text):
+    assert _read(monkeypatch, text) is None
+
+
 def test_header_year_of_the_filing_keeps_the_table(monkeypatch):
     text = "(2) 전기 중 변동내역은 다음과 같습니다."
     assert _read(monkeypatch, text, ("2019년", "2020년"), 2020) is None

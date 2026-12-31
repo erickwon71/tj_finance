@@ -1981,7 +1981,25 @@ def _row_is_labelled_amount_row(row) -> bool:
     return sum(1 for t in physical[first_amount:] if _GROUPED_AMOUNT_CELL.fullmatch(t)) >= 2
 
 
-def _grid_header_split(table, *, use_header_span: bool = False):
+# R499 (2026-12-31, notes only): a cell that prints nothing but foreign amounts ('$6,868,594', 'USD2,000,000USD3,000,000',
+# '(EUR 1,200천)', '2,000,000USD') is an amount cell for the header boundary. No reader above takes it (note_lines keeps
+# won amounts only, R370), so leading rows of such cells were read as header rows: their print became part of the column
+# labels and their foreign amounts never reached note_fx_amounts.
+_R499_FOREIGN_CELL_ENDS_HEADER = True
+_R499_MORE_CCY = (r"(?:CNH|PKR|NZD|SEK|NOK|DKK|MXN|BRL|PLN|CZK|HUF|RUB|TRY|KZT|AED|SAR|KWD|QAR|MMK|BDT|LKR|EGP|ZAR|CLP|PEN|COP|ARS"
+                  r"|UAH|UZS|KHR|LAK|MNT|DEM|DM|RM)")
+_R499_CCY = r"(?:US\s?[$＄]|[$＄￥¥€£]|" + _KNOWN_CCY + r"|" + _R499_MORE_CCY + r")"
+_R499_NUM = r"-?\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\d,.])\s*(?:천|백만|억|만)?"
+_R499_ITEM = r"\(?\s*(?:" + _R499_CCY + r"\s*\(?\s*" + _R499_NUM + r"|" + _R499_NUM + r"\s*\(?\s*" + _R499_CCY + r")\s*\)?\s*\)?"
+_R499_FOREIGN_CELL = re.compile(r"^" + _R499_ITEM + r"(?:\s*[,/]?\s*" + _R499_ITEM + r")*$")
+
+
+def is_foreign_amount_cell(text: str) -> bool:
+    t = " ".join((text or "").replace("&cr;", " ").replace(_STACK, " ").split())
+    return bool(t) and len(t) <= 200 and _R499_FOREIGN_CELL.match(t) is not None
+
+
+def _grid_header_split(table, *, use_header_span: bool = False, note: bool = False):
     """`expand_table_grid`로 표를 펼치고 헤더 구간(n_header)·라벨 영역 폭(offset=LV′)·
     헤더 그리드 폭(width)을 계산한다 — **한 곳에서만** 한다.
 
@@ -2054,6 +2072,12 @@ def _grid_header_split(table, *, use_header_span: bool = False):
 
     header_rows = grid_rows[:n_header]
     body_rows = grid_rows[n_header:]
+    if note and _R499_FOREIGN_CELL_ENDS_HEADER:
+        # R499: the header ends at the first row that prints a foreign amount. The first row stays the header
+        # ('구분 | USD 1,000,000' names a loan column). The label width below still comes from `body_rows` of the old
+        # boundary: a blank or dash in the rows given back must not move the value columns.
+        n_header = next((i for i in range(1, n_header)
+                         if any(is_foreign_amount_cell(c.text) for c in grid_rows[i][1:] if not c.inherited)), n_header)
 
     # width — 표 전체 그리드 폭. 위 보정으로 header_rows 가 비어 있을 수 있으니(헤더 없는
     # 표) header_rows 대신 grid_rows 전체에서 구한다 — 정상 표는 헤더도 본문과 같은 폭을
@@ -2978,7 +3002,7 @@ def _emit_note_lines(
             #   **반드시 같은 offset(LV′)**을 쓰도록 보장한다(T1.3 전제 — 따로 계산하면
             #   좌표계가 어긋날 위험). 물리 위치 기반이던 `extract_rows(keep_all_amount_cells=
             #   True)`는 이제 안 쓴다 — 본문 값도 진짜 grid_col로 산출한다(R11 결함 수정 본체).
-            grid_rows, n_header, offset, width = _grid_header_split(table)
+            grid_rows, n_header, offset, width = _grid_header_split(table, note=True)
             # R417-c: a period banner row ('전기초' with blank amount cells) printed right under the column header is
             # a body row, not a header row - the header split cannot tell them apart (no amount follows either)
             if (n_header is not None and n_header >= 2 and _note_scope._R417C_ROLLOVER

@@ -318,6 +318,33 @@ _R496_OPENED_AFTER = re.compile(rb"(,\d{3})&cr;(?=(?:&cr;)*(?:" + _R496_OPEN + r
 # Only the identical pair is handled: a differing pair (`44&cr;6`) may be one number split across lines (R202).
 _R413_IDENTICAL_LINES_BREAK = re.compile(rb">(\s*)(\d{1,3})&cr;(?=\2\s*<)")
 _R413_IDENTICAL_LINES = True
+# R506 - a short line (`21`, `1,3023`) followed by `&cr;` and a comma-grouped amount: R246 only breaks after a `,ddd`
+# group, so `21&cr;25,231` was read '2125,231' (바이오톡스텍 20181114001945) and `1,3023&cr;17,960,000` was read
+# '1,302317,960,000' (동방아그로 20170814000698). The break is kept when either
+#   (a) gluing the two lines would give no validly grouped number, or
+#   (b) the line above the short one is itself a comma-grouped amount: the cell is already a stack of amounts
+#       (`1,193,755&cr;21&cr;7,535` was read '1,193,755 / 217,535', 바이오톡스텍 20190401002896).
+# Otherwise a number wrapped inside its digits (`2&cr;5,231` -> '25,231') stays one number.
+_R506_SHORT_LINE_BREAK = True
+_R506_LINE_PAIR = re.compile(rb"(,\d{3}\)?[ \t]*(?:&cr;|&#10;)+[ \t\r\n]*|(?:>|&cr;|&#10;)[ \t\r\n]*)"
+                             rb"(\d[\d,]*)([ \t]*)&cr;"
+                             rb"(?=[ \t\r\n]*(\d{1,3}(?:,\d{3})+)(?:&cr;|&#10;|<|\s|$))")
+_GROUPED_NUMBER = re.compile(rb"\d{1,3}(?:,\d{3})+")
+
+
+def _break_short_line_amount(raw: bytes) -> bytes:
+    def fix(m):
+        head, token, tail, amount = m.group(1, 2, 3, 4)
+        stacked = head.startswith(b",")
+        if token.endswith(b",") or _GROUPED_NUMBER.fullmatch(token):    # a whole amount is not a short line
+            return m.group(0)
+        if not stacked and _GROUPED_NUMBER.fullmatch(token + amount):
+            return m.group(0)
+        return head + token + tail + b"&#10;"
+
+    return _R506_LINE_PAIR.sub(fix, raw)
+
+
 _DASH_FIRST_LINE_BREAK = re.compile(rb"(?<=>-)&cr;(?=\d{1,3}(?:,\d{3})+(?:&cr;|<|\s|$))")
 # R301 - the same for dash lines followed by blanks or repeated (`- &cr;- &cr;1,473,000,000`, 피제이전자
 # 20150813000809 table 13): every lone dash line breaks, so the cell is no negative amount either
@@ -642,6 +669,8 @@ def sanitize_dart_xml(raw: bytes) -> bytes:
     if _R496_WRAPPED_AMOUNT_BREAK:
         out = _R496_CLOSED_BEFORE.sub(rb"\1&#10;", out)         # R496 — R246 across a SPAN / P wrapper
         out = _R496_OPENED_AFTER.sub(rb"\1&#10;", out)
+    if _R506_SHORT_LINE_BREAK and b"&cr;" in out:
+        out = _break_short_line_amount(out)                    # R506 — after R246, before R224
     if _R413_IDENTICAL_LINES:
         out = _R413_IDENTICAL_LINES_BREAK.sub(rb">\1\2&#10;", out)   # R413 — before R224
     if _R296B_DASH_FIRST_LINE:

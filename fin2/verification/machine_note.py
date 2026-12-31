@@ -201,7 +201,12 @@ _MN116_WRAPPED_AMOUNT_IS_NO_LABEL = True
 # (단위:원)' was read as the amount 2 (first amount in front), so the row had no label and escaped the per-share test.
 _MN118_WRAPPED_ORDINAL_LABEL = True
 _WRAPPED_ORDINAL_LABEL = re.compile(r"\d\s*(?:\n|&cr;)\s*우선주")
-TOOL_VERSION = "mn118"   # mn118: a label wrapped after its ordinal ('2' / '우선주...') is a label (대신증권 20220516001852 table 106); mn117 (R471-d): the shared term test (`note_scope.bare_term_no`) reads more spellings ('제42기당분기', '제14기(2013년)', '제8(당)기말'), so the older blocks below are prior on the source side too; mn116: a wrapped bracketed amount is no label cell (S-Oil 20150331002919 table 110);mn114: a stored total in a row whose label is a sentence naming a price per share clears its missing cell (SK 20260318001157 table 1126);mn113:a balance row may repeat its balance word in the next cell or print a remark in the '비고' column (휴럼 20211115002419 table 70);mn111: a total printed beside a stacked cell is no missing cell when the DB holds it (_undisplace_stack_totals); mn110 (R501): the value-less '전기말' row of a '당기말' / '전기말' pair under one name is no repeated header, it opens no prior block (에코프로 20170330001241 table 200); mn109 (R476): a repeated period header with a BLANK label cell ('' | 전기말 | 전기) opens the prior block too (mn89 read the labelled form only; 17 reloaded filings gave 197 false missing cells); mn108:a source table already stored in full by another DB table yields no missing cell; mn107 (R495): rows whose period cell beside the name says 전기 are prior rows
+# mn119 (2027-01-01, note missing_row, 세진티에스 20170512002784 separate table 4): a level table nests the period under a
+# rowspan category ('매도가능금융자산' | '제 22(당)기' | '유동', then '' | '제 21(전)기' | '유동' with no amount). The loader
+# drops the prior term block (R411); here the term was not the leading word of an exact marker, so its amounts stayed
+# current and were reported missing. See _nested_term_prior_spans.
+_MN119_NESTED_TERM_PRIOR = True
+TOOL_VERSION = "mn119"   # mn119: a prior fiscal term printed beside a rowspan category opens a prior block over the term cell's own rows (세진티에스 20170512002784 table 4); mn118: a label wrapped after its ordinal ('2' / '우선주...') is a label (대신증권 20220516001852 table 106); mn117 (R471-d): the shared term test (`note_scope.bare_term_no`) reads more spellings ('제42기당분기', '제14기(2013년)', '제8(당)기말'), so the older blocks below are prior on the source side too; mn116: a wrapped bracketed amount is no label cell (S-Oil 20150331002919 table 110);mn114: a stored total in a row whose label is a sentence naming a price per share clears its missing cell (SK 20260318001157 table 1126);mn113:a balance row may repeat its balance word in the next cell or print a remark in the '비고' column (휴럼 20211115002419 table 70);mn111: a total printed beside a stacked cell is no missing cell when the DB holds it (_undisplace_stack_totals); mn110 (R501): the value-less '전기말' row of a '당기말' / '전기말' pair under one name is no repeated header, it opens no prior block (에코프로 20170330001241 table 200); mn109 (R476): a repeated period header with a BLANK label cell ('' | 전기말 | 전기) opens the prior block too (mn89 read the labelled form only; 17 reloaded filings gave 197 false missing cells); mn108:a source table already stored in full by another DB table yields no missing cell; mn107 (R495): rows whose period cell beside the name says 전기 are prior rows
 # mn108 (2026-12-30, note missing_row, 서울반도체 20230515002933 consolidated table 33 / 아이씨디 20240516002212 table 72):
 # a DB table with no exact counterpart (its source side lost a row or reads label amounts) was paired with a source table
 # that another DB table already holds value for value, and every amount of that table it lacks was reported as missing.
@@ -677,7 +682,35 @@ def _prior_block_rows(grid) -> set:
         return {marks[0][0]}
     if _MN70_BALANCE_ROWS:
         out = _apply_balance_rows(grid, marks, out)
-    return out | _bracketed_prior_spans(grid) | _banner_prior_spans(grid) | _stacked_prior_end_rows(grid)
+    return (out | _bracketed_prior_spans(grid) | _banner_prior_spans(grid) | _stacked_prior_end_rows(grid)
+            | _nested_term_prior_spans(grid))
+
+
+def _nested_term_prior_spans(grid) -> set:
+    """mn119 - rows covered by a prior fiscal-term cell ('제 21(전)기') that sits beside a rowspan category. `grid` is the
+    own grid (a covered cell is blank). All of these must hold: the category cells left of the term are blank, the term's
+    row prints no amount and no second period, and the same column holds a current term above. The block ends at the
+    first row that prints something in the term column or left of it."""
+    out: set = set()
+    if not _MN119_NESTED_TERM_PRIOR:
+        return out
+
+    def blank(cell) -> bool:
+        return not (cell or "").replace("&cr;", "").strip()
+
+    for i, row in enumerate(grid):
+        k = next((j for j, c in enumerate(row) if not blank(c)), 0)
+        if k not in (1, 2) or _term_banner(row[k]) != 1:
+            continue
+        if any(_read_source_cell(c) not in (None, mc._EMPTY) or _term_banner(c) is not None for c in row[k + 1:] if c):
+            continue
+        if not any(len(r) > k and r[k] and _term_banner(r[k]) == 0 for r in grid[:i]):
+            continue
+        end = i + 1
+        while end < len(grid) and len(grid[end]) > k and all(blank(c) for c in grid[end][:k + 1]):
+            end += 1
+        out.update(range(i, end))
+    return out
 
 
 def _lone_word(row) -> str | None:

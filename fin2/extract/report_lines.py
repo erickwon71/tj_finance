@@ -1736,6 +1736,22 @@ def is_mixed_amount_cell(text: str) -> bool:
     return split_amount_with_tail(text) is None and not is_pair_amount_cell(text)
 
 
+# R502 (2026-12-31): an ungrouped number with only one of its brackets ('(188769', '(4490', '1234)') is the R241 cell
+# without the thousands commas; no reader takes it, so the printed cell vanished (비나텍 20221114002210 '합 계',
+# 대창 20171113000341 'DAECHANG AMERICA'). The row keeps its place, the print goes to value_raw, no value is read.
+# At least 4 digits keeps footnote marks ('1)') out; a bare 4-digit year ('(2017', '2018)') is a date fragment.
+_R502_UNBALANCED_UNGROUPED = True
+_R502_RE = re.compile(r"^(?:[(\[]\s*[-−△▲]?\s*(\d{4,15})|[-−△▲]?\s*(\d{4,15})\s*[)\]])$")
+
+
+def is_unbalanced_ungrouped_cell(text: str) -> bool:
+    m = _R502_RE.match((text or "").strip()) if _R502_UNBALANCED_UNGROUPED else None
+    if not m:
+        return False
+    digits = m.group(1) or m.group(2)
+    return not (len(digits) == 4 and digits[:2] in ("19", "20"))
+
+
 # R449 (2026-12-26, user approved): a note cell that STARTS with an amount and goes on with print no reader above takes
 # ('61,910,416USD 9,600,0000', '1,166.4원 (USD당 누적이익 ...)', '6,930원(단, ...)', '1316303 (596615)') used to vanish with
 # its row. R444 leaves these out because of the currency mark or the long remark. The row is kept, the print goes to
@@ -3199,7 +3215,10 @@ def _emit_note_lines(
                         # R444: a mixed cell (amount + other print) no reader turns into a value: row kept, print only
                         or (col_idx < len(row.raw_amounts) and is_mixed_amount_cell(row.raw_amounts[col_idx]))
                         # R449: starts with an amount, the rest is unreadable print: row kept, print only
-                        or (col_idx < len(row.raw_amounts) and is_amount_first_cell(row.raw_amounts[col_idx])))
+                        or (col_idx < len(row.raw_amounts) and is_amount_first_cell(row.raw_amounts[col_idx]))
+                        # R502: an ungrouped number with one bracket only: row kept, print only
+                        or (col_idx < len(row.raw_amounts)
+                            and is_unbalanced_ungrouped_cell(row.raw_amounts[col_idx])))
                     raw = row.raw_amounts[col_idx] if col_idx < len(row.raw_amounts) else ""
                     if emit_fx is not None and _R370_NOTE_FX_AMOUNTS:
                         for fx in extract_fx_cell(raw, label=row.account_name,

@@ -75,9 +75,9 @@ auto_order_mark() { mkdir -p "$1"; printf '%s\t%s\n' "$(date '+%H:%M:%S')" "$2" 
 # missing there, not a stronger model.
 waits_for_user() { printf '%s' "$1" | command grep -Eq '(판단|decision)( *id)? *#?[0-9]+'; }
 
-# auto_order_message MODEL NOTE OUTCOME RC LINE TIMEOUT_S -> the notice for an automatic order that did not end ok. A cut-off
+# order_message MODEL NOTE OUTCOME RC LINE TIMEOUT_S -> the notice for an order that did not end ok. A cut-off
 # session (time limit) is not "could not solve it": the work may be nearly done and its edits kept as a patch (order 0033).
-auto_order_message() {
+order_message() {
   local kept=""
   case "$5" in *"커밋 안 된 수정: "*) kept=", 하던 수정은 패치로 보관됨" ;; esac
   case "$3:$4" in

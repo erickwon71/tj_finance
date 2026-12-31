@@ -462,10 +462,27 @@ def test_a_job_that_waits_for_the_user_is_not_escalated(line, waits, tmp_path):
     ("test_fail", 0, "FIX_RESULT: test_fail x", ["테스트 실패"], ["못 푼 일", "시간 초과"]),
     ("blocked", 0, "FIX_RESULT: blocked x", ["opus 재시도로도 못 푼 일"], ["시간 초과"]),
 ])
-def test_auto_order_message_tells_a_time_limit_from_a_failure(tmp_path, outcome, rc, line, has, lacks):
-    msg = sh(f'auto_order_message opus 0033_auto_defect {outcome} {rc} "{line}" 7200', tmp_path)
+def test_order_message_tells_a_time_limit_from_a_failure(tmp_path, outcome, rc, line, has, lacks):
+    msg = sh(f'order_message opus 0033_auto_defect {outcome} {rc} "{line}" 7200', tmp_path)
     assert "0033_auto_defect" in msg and len(msg) < 200 and "\n" not in msg
     assert all(h in msg for h in has) and not any(x in msg for x in lacks)
+
+
+@pytest.mark.parametrize("order,auto,outcome,sent", [
+    ("o.md", "", "fail", "시간 초과(120분)"),        # hand-written order cut off
+    ("o.md", "1", "fail", "시간 초과(120분)"),       # automatic order: one notice, not two
+    ("", "", "fail", ""),                            # a queue job is not an order
+    ("o.md", "", "test_fail", ""),                   # goes back to pending, not to blocked
+    ("o.md", "", "ok", ""),
+])
+def test_runner_notifies_for_a_hand_written_order_that_did_not_finish(tmp_path, order, auto, outcome, sent):
+    src = (ROOT / "scripts/fix_runner.sh").read_text(encoding="utf-8")
+    start = src.index('    if [ -n "$auto" ] && [ "$outcome" != ok ]; then')
+    block = src[start:src.index('    [ -n "$new_order" ] && fix_log', start)]
+    out = sh('notify() { echo "SENT $1"; }; file_followup() { return 1; }; '
+             f'order_file="{order}"; auto="{auto}"; auto_src=""; outcome={outcome}; rc=124; line=""; job_timeout=""; RUN_TIMEOUT=7200; '
+             f'MODEL=opus; MODEL_HARD=opus; JOB_NOTE=0099_manual; job_id=x; FOLLOWUP_FILE=/none; logf=/none\n{block}', tmp_path)
+    assert out.count("SENT") == (1 if sent else 0) and sent in out
 
 
 def test_unblock_removes_only_that_job(tmp_path):

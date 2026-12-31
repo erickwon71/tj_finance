@@ -455,6 +455,19 @@ def test_a_job_that_waits_for_the_user_is_not_escalated(line, waits, tmp_path):
     assert sh(f'waits_for_user "{line}" && echo yes || echo no', tmp_path) == ("yes" if waits else "no")
 
 
+@pytest.mark.parametrize("outcome,rc,line,has,lacks", [
+    ("fail", 124, "FIX_RESULT 없음 · 커밋 안 된 수정: /x/a.patch", ["시간 초과(120분)", "패치로 보관"], ["못 푼 일"]),
+    ("fail", 124, "", ["시간 초과(120분)"], ["못 푼 일", "패치"]),
+    ("fail", 1, "", ["결과 없이", "rc=1"], ["못 푼 일", "시간 초과"]),
+    ("test_fail", 0, "FIX_RESULT: test_fail x", ["테스트 실패"], ["못 푼 일", "시간 초과"]),
+    ("blocked", 0, "FIX_RESULT: blocked x", ["opus 재시도로도 못 푼 일"], ["시간 초과"]),
+])
+def test_auto_order_message_tells_a_time_limit_from_a_failure(tmp_path, outcome, rc, line, has, lacks):
+    msg = sh(f'auto_order_message opus 0033_auto_defect {outcome} {rc} "{line}" 7200', tmp_path)
+    assert "0033_auto_defect" in msg and len(msg) < 200 and "\n" not in msg
+    assert all(h in msg for h in has) and not any(x in msg for x in lacks)
+
+
 def test_unblock_removes_only_that_job(tmp_path):
     st = tmp_path / "state"
     sh(f'block_job "{st}" new:note:extra_row a; block_job "{st}" finish:7 b; unblock_job "{st}" new:note:extra_row', tmp_path)

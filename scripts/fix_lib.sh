@@ -75,6 +75,19 @@ auto_order_mark() { mkdir -p "$1"; printf '%s\t%s\n' "$(date '+%H:%M:%S')" "$2" 
 # missing there, not a stronger model.
 waits_for_user() { printf '%s' "$1" | command grep -Eq '(판단|decision)( *id)? *#?[0-9]+'; }
 
+# auto_order_message MODEL NOTE OUTCOME RC LINE TIMEOUT_S -> the notice for an automatic order that did not end ok. A cut-off
+# session (time limit) is not "could not solve it": the work may be nearly done and its edits kept as a patch (order 0033).
+auto_order_message() {
+  local kept=""
+  case "$5" in *"커밋 안 된 수정: "*) kept=", 하던 수정은 패치로 보관됨" ;; esac
+  case "$3:$4" in
+    fail:124)    printf '[fix 러너] 시간 초과(%s분)로 중단: %s - 못 푼 것이 아니라 끝내지 못함%s. blocked 폴더에서 이어서 할지 확인 필요' "$(( $6 / 60 ))" "$2" "$kept" ;;
+    fail:*)      printf '[fix 러너] 결과 없이 끝난 일(rc=%s): %s%s - 지시서 blocked 폴더 확인 필요' "$4" "$2" "$kept" ;;
+    test_fail:*) printf '[fix 러너] 테스트 실패로 멈춘 일: %s%s - 지시서 blocked 폴더 확인 필요' "$2" "$kept" ;;
+    *)           printf '[fix 러너] %s 재시도로도 못 푼 일: %s - 지시서 blocked 폴더 확인 필요' "$1" "$2" ;;
+  esac
+}
+
 # next_order_number -> 4 digits, one above the highest number in any state folder
 next_order_number() {
   local n

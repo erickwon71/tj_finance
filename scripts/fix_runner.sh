@@ -337,7 +337,7 @@ main() {
     # Follow-up orders (fix_lib.sh). An automatic order is not escalated again: the user is told instead.
     job_id="${JOB_KEY:-order:$JOB_NOTE}"; new_order=""
     if [ -n "$auto" ] && [ "$outcome" != ok ]; then
-      if ! waits_for_user "$line"; then notify "[fix 러너] $MODEL 재시도로도 못 푼 일: $JOB_NOTE - 지시서 blocked 폴더 확인 필요"; fi
+      if ! waits_for_user "$line"; then notify "$(auto_order_message "$MODEL" "$JOB_NOTE" "$outcome" "$rc" "$line" "${job_timeout:-$RUN_TIMEOUT}")"; fi
     elif [ "$outcome" = blocked ] && [ "$MODEL" = "$MODEL_HARD" ]; then
       if ! waits_for_user "$line"; then notify "[fix 러너] $MODEL 로도 막힌 지시서: $JOB_NOTE - blocked 폴더 확인 필요"; fi
     elif [ "$outcome" = blocked ]; then

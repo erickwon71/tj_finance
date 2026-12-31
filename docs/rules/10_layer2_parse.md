@@ -9023,7 +9023,7 @@ Q1 은 3개월 컨텍스트와 누적 컨텍스트의 기간이 같고 FY 는 3�
 
 ## R507. ROWSPAN 이어짐 행의 첫 칸이 금액인 열은 라벨 영역이 아니다 (2026-12-31, 적용 계층: 2 — 읽기, R11·LV′ 보완)
 
-> **상태** 유효(소급 재적재 요청) · **적용 계층** 2 · `fin2/extract/report_lines.py::_continuation_amount_column`(스위치 `_R507_CONTINUATION_AMOUNT_COLUMN`), 호출은 `_grid_header_split(note=True)` (주석 경로만)
+> **상태** 유효(소급 재적재, 배치 613 — 2027-01-01 확인: 126필링 실패 0, fixed 3) · **적용 계층** 2 · `fin2/extract/report_lines.py::_continuation_amount_column`(스위치 `_R507_CONTINUATION_AMOUNT_COLUMN`), 호출은 `_grid_header_split(note=True)` (주석 경로만)
 
 **증상** 로젠 `20160509000570` 연결 표 51 지급보증 표: `기타특수관계자`(ROWSPAN) 아래 이어짐 행 `1,200,000 | 일반대출 | 1,000,000` 의 `1,200,000`(담보 및 지급보증액)이 금액이 아니라 **행 라벨**로 적재됐고, 그 열의 값이 사라졌다. 그 열의 첫 데이터 칸이 외화(`$480,000`)이고 나머지 금액은 모두 이어짐 행의 첫 물리 칸이라, LV′ 가 그 열을 금액 열로 센 적이 없었다(행의 첫 물리 칸은 라벨로 보고 제외).
 

@@ -192,7 +192,12 @@ _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
 _MN107_PERIOD_CELL_ROWS = True
 _MN109_BLANK_LABEL_REPEAT = True
-TOOL_VERSION = "mn115"   # mn114: a stored total in a row whose label is a sentence naming a price per share clears its missing cell (SK 20260318001157 table 1126);mn113:a balance row may repeat its balance word in the next cell or print a remark in the '비고' column (휴럼 20211115002419 table 70);mn111: a total printed beside a stacked cell is no missing cell when the DB holds it (_undisplace_stack_totals); mn110 (R501): the value-less '전기말' row of a '당기말' / '전기말' pair under one name is no repeated header, it opens no prior block (에코프로 20170330001241 table 200); mn109 (R476): a repeated period header with a BLANK label cell ('' | 전기말 | 전기) opens the prior block too (mn89 read the labelled form only; 17 reloaded filings gave 197 false missing cells); mn108:a source table already stored in full by another DB table yields no missing cell; mn107 (R495): rows whose period cell beside the name says 전기 are prior rows
+# mn116 (2026-12-31, note missing_row, S-Oil 20150331002919 separate table 110): an amount wrapped inside its bracket
+# ('(&cr;17,463)') is read by _read_source_cell but not by parse_amount, so it was taken for the last text cell of the row.
+# The per-share test then judged the amount instead of the label: the source side kept a '주당' row the DB side skips, and
+# one amount of the twin row ('2. 중간배당액') was reported as a missing cell.
+_MN116_WRAPPED_AMOUNT_IS_NO_LABEL = True
+TOOL_VERSION = "mn116"   # mn116: a wrapped bracketed amount is no label cell (S-Oil 20150331002919 table 110);mn114: a stored total in a row whose label is a sentence naming a price per share clears its missing cell (SK 20260318001157 table 1126);mn113:a balance row may repeat its balance word in the next cell or print a remark in the '비고' column (휴럼 20211115002419 table 70);mn111: a total printed beside a stacked cell is no missing cell when the DB holds it (_undisplace_stack_totals); mn110 (R501): the value-less '전기말' row of a '당기말' / '전기말' pair under one name is no repeated header, it opens no prior block (에코프로 20170330001241 table 200); mn109 (R476): a repeated period header with a BLANK label cell ('' | 전기말 | 전기) opens the prior block too (mn89 read the labelled form only; 17 reloaded filings gave 197 false missing cells); mn108:a source table already stored in full by another DB table yields no missing cell; mn107 (R495): rows whose period cell beside the name says 전기 are prior rows
 # mn108 (2026-12-30, note missing_row, 서울반도체 20230515002933 consolidated table 33 / 아이씨디 20240516002212 table 72):
 # a DB table with no exact counterpart (its source side lost a row or reads label amounts) was paired with a source table
 # that another DB table already holds value for value, and every amount of that table it lacks was reported as missing.
@@ -1435,6 +1440,7 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
                 inner = []
                 for c in row:
                     if (c and mc.parse_amount(c) is None and not _WON_PER_SHARE_CELL.search(c)
+                            and not (_MN116_WRAPPED_AMOUNT_IS_NO_LABEL and _read_source_cell(c) is not None)        # mn116
                             and not (_MN58_NOTE_REF_CELL and _NOTE_REF_CELL.fullmatch(c.strip()))):   # mn57: '446원/주' is an amount cell, no label
                         inner.append(c)
                     elif c and _read_source_cell(c) is not None:

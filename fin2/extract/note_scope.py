@@ -904,6 +904,43 @@ def period_cell_prior_rows(rows) -> dict:
     return {i: key[0] for i, key in prior if key[0] in paired}
 
 
+# R501 (2026-12-31, DH오토넥스 20151112000364 separate table 83, 에코프로 20170330001241 consolidated table 200): in a table of
+# '당기말' / '전기말' row pairs under a ROWSPAN name, the prior row of an entity that is new this year prints nothing. Its label is
+# the period word alone ('전분기'), so R417 read the row as a prior banner and every current row of the entities below was dropped.
+# It is the prior half of a pair, not a banner, when every row of the same entity prints a period word in that column. A real
+# banner under a ROWSPAN group name has its item rows below it, in the same group.
+_R501_BLANK_PRIOR_PAIR_ROW = True
+
+
+def blank_prior_pair_rows(rows) -> set:
+    """R501 - indices of the body `rows` (as in `period_cell_prior_rows`) that are the value-less prior row of a period pair."""
+    if not _R501_BLANK_PRIOR_PAIR_ROW:
+        return set()
+    grid = [[re.sub(r"\s+|&cr;", "", c or "") for c in row] for row in rows]
+    pairs: dict = {}                                    # {(column, first row, last row + 1): the run prints a value}
+    out: list = []
+    for i, k in period_cell_prior_rows(rows).items():
+        left = grid[i][:k]
+
+        def same(j):
+            return 0 <= j < len(grid) and len(grid[j]) > k and grid[j][:k] == left
+
+        lo, hi = i, i + 1
+        while same(lo - 1):
+            lo -= 1
+        while same(hi):
+            hi += 1
+        words = [re.sub(r"[:：]+$", "", r[k]) for r in grid[lo:hi]]
+        current = [bool(_R495_CURRENT_CELL.fullmatch(w)) for w in words]
+        if not any(current) or not all(c or _R495_PRIOR_CELL.fullmatch(w) for c, w in zip(current, words)):
+            continue
+        pairs[(k, lo, hi)] = any(re.search(r"\d", c) for r in grid[lo:hi] for c in r[k + 1:])
+        if not any(grid[i][k + 1:]):
+            out.append((i, k))
+    proved = {k for (k, _, _), printed in pairs.items() if printed}     # a pair with figures shows the column holds pairs
+    return {i for i, k in out if k in proved}
+
+
 def prior_row_block_keys(lines, marks=None) -> set:
     """{(basis, table_seq, row_order)} of the note rows inside a prior-period row block (R411-c/d).
 

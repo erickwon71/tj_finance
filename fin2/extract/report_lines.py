@@ -3094,6 +3094,8 @@ def _emit_note_lines(
                 for _ro, _m in _note_scope.bare_term_grid_marks(
                         header_terms, [(r.row_order, r.account_name) for r in note_rows if r.row_order is not None]):
                     emit_mark((basis, table_seq, _ro, _m))
+            blank_pair_rows = {row_starts[i][0] for i in                                        # R501
+                               _note_scope.blank_prior_pair_rows([cells for _, cells in row_starts])}
             movement_opening = _note_scope.movement_opening_row(                                # R484
                 [(id(r), r.account_name, r.raw_amounts) for r in note_rows if r.account_name])
             period_headers = {at: m for at, texts in blank_rows
@@ -3135,6 +3137,9 @@ def _emit_note_lines(
                     continue                    # dashes only: nothing to emit
                 elif id(row) == movement_opening:
                     continue                    # R484: the opening '전기말' of a movement table names no block
+                elif (row.row_order in blank_pair_rows
+                      and _note_scope.body_period_banner(row.account_name, row.raw_amounts) == 1):
+                    continue                    # R501: the value-less prior row of a '당기말' / '전기말' pair names no block
                 elif _note_scope.body_period_banner(row.account_name, row.raw_amounts) is not None:
                     banner = row.account_name
                     continue                    # a banner prints no amount: no row to emit either way

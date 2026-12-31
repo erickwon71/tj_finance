@@ -88,6 +88,23 @@ order_message() {
   esac
 }
 
+# job_outcome LINE LOG -> ok | test_fail | blocked | usage_limit | fail. usage_limit = the job was stopped by the account's usage,
+# which says nothing about the job: it is not remembered as blocked (72 h), not escalated and not counted as a failure.
+# Older wording ("blocked 5시간 사용량 95%(상한 93%)로 ... 중단", 2026-12-31) and a session cut off by the account limit count too.
+job_outcome() {
+  case "$1" in
+    "FIX_RESULT: ok"*|"FIX_RESULT: reload_requested"*) printf ok ;;
+    "FIX_RESULT: test_fail"*)  printf test_fail ;;
+    "FIX_RESULT: usage_stop"*) printf usage_limit ;;
+    "FIX_RESULT: blocked"*)
+      if printf '%s' "$1" | command grep -Eq '^FIX_RESULT: blocked.{0,30}사용량.{0,20}([0-9]+ ?%|상한|한도|초과)' && ! waits_for_user "$1"; then printf usage_limit
+      else printf blocked; fi ;;
+    "") if jq -e '.is_error == true and ((.result // "") | tostring | test("usage limit|limit reached|hit your .*limit"; "i"))' "$2" >/dev/null 2>&1
+        then printf usage_limit; else printf fail; fi ;;
+    *) printf fail ;;
+  esac
+}
+
 # next_order_number -> 4 digits, one above the highest number in any state folder
 next_order_number() {
   local n

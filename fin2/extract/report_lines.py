@@ -1913,6 +1913,7 @@ def _stacked_subrows(label: str, value_cells, offset: int):
     if k < (2 if _R304_TWO_LINES else 3):
         return None
     cols: dict[int, list[str]] = {}
+    merged = 0                                             # R509: cells left unmarked by the reader
     for c in value_cells:
         if not c.text.strip():
             continue
@@ -1920,9 +1921,12 @@ def _stacked_subrows(label: str, value_cells, offset: int):
         if ((k == 2 and _R304_TWO_LINES) or _R493_LONE_DASH_TALL_STACK) and c.text.strip() == "-":
             continue                                       # R304 / R493: a lone dash prints no amount
         if len(ls) != k:
+            if _R509_ONE_AMOUNT_COLUMN and k >= 3 and len(ls) == 1:
+                merged += 1                                # R509: one print for the whole group, stays on the base row
+                continue
             return None
         cols[c.grid_col - offset] = [x.strip() for x in ls]
-    if not cols:
+    if not cols or (merged and len(cols) != 1):
         return None
     out, stack = [], []                                    # stack: [(indent, text)]
     for j, raw_line in enumerate(lines):
@@ -1930,6 +1934,9 @@ def _stacked_subrows(label: str, value_cells, offset: int):
         if not text:
             continue
         indent = len(raw_line) - len(raw_line.lstrip())
+        if merged:       # R509: the names are one parallel list, a leading space after the line break is not a level
+            out.append((text, {ci: v[j] for ci, v in cols.items()}))
+            continue
         if k == 2 and j == 1 and text.startswith("(") and stack:
             indent = stack[-1][0] + 1                      # R304: '(국고보조금)' qualifies the line above
         while stack and stack[-1][0] >= indent:
@@ -1940,6 +1947,7 @@ def _stacked_subrows(label: str, value_cells, offset: int):
 
 
 _R296C_STACKED_VALUE_CELLS = True                # R296-c: see parser/xml/dart_xml_parser.py
+_R509_ONE_AMOUNT_COLUMN = True                   # R509: see parser/xml/dart_xml_parser.py
 _R493_LONE_DASH_TALL_STACK = True                # R493: see parser/xml/dart_xml_parser.py
 
 
@@ -2958,6 +2966,11 @@ def _grid_body_rows(
             continue
         if sub is not None:
             # R296: one source row packs several logical rows - one RowData per printed line
+            # R509: the cells the reader left unmarked print once for the whole group - one base row, glued label
+            group_cells = {c.grid_col - offset: c.text for c in value_cells
+                           if _R509_ONE_AMOUNT_COLUMN and _STACK not in c.text and c.text.strip() not in ("", "-")}
+            if group_cells:
+                sub = [(label.replace(_STACK, " "), group_cells)] + sub   # same text as its ROWSPAN rows
             for sub_label, line_cells in sub:
                 raw_sub = [""] * (max_idx + 1)
                 for ci, txt in line_cells.items():

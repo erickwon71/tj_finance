@@ -541,6 +541,43 @@ def _mark_stacked_value_cells(tr: bytes, cells: list) -> bytes:
     return out
 
 
+# R509 (2027-01-01): a label cell and ONE amount cell stacked over the same 3+ lines ('토지&cr;건물&cr;기계장치' |
+# '5,441,730&cr;2,763,746&cr;9,822,103') whose neighbours print one merged value for the whole group or a wrapped
+# remark ('대구,산업,농협,&cr;국민,신한은행') were left glued because R296 asks the same line count of every cell
+# (경창산업 20150817000563 table 53, 폴라리스세원 20190530000440 table 41). Only the label and that amount cell are
+# marked; report_lines keeps the other cells on one base row.
+_R509_ONE_AMOUNT_COLUMN = True
+_R509_GROUPED_LINE = re.compile(rb"\(?-?\d{1,3}(?:,\d{3})+\)?")
+
+
+def _mark_one_amount_column(tr: bytes, cells: list, k: int) -> bytes:
+    """R509: exactly one cell prints k lines that are all grouped amounts; no other cell prints two amount lines or
+    a k-line stack with digits (a second column whose line pairing is unknown)."""
+    if not _R509_ONE_AMOUNT_COLUMN or k < 3:
+        return tr
+    names = [x.strip() for x in cells[0].split(b"&cr;")]
+    # a line that opens with '(' goes on from the line above: one name wrapped, not a list (선진 20150813000434
+    # '서울시 강동구 둔촌동&cr;517-3 토지, 건물&cr;(유형자산/투자부동산)' beside three loan amounts)
+    if any(not x or x.startswith(b"(") or _R304_AMOUNT_LINE.fullmatch(x) for x in names):
+        return tr
+    part = []
+    for i in range(1, len(cells)):
+        lines = [x.strip() for x in cells[i].split(b"&cr;")]
+        if len(lines) == k and all(_R509_GROUPED_LINE.fullmatch(x) for x in lines):   # every line an amount
+            part.append(i)
+            continue
+        if sum(1 for x in lines if re.search(rb"\d", x) and _R304_AMOUNT_LINE.fullmatch(x)) > 1:
+            return tr
+        if len(lines) == k and re.search(rb"\d", cells[i]):
+            return tr
+    if len(part) != 1:
+        return tr
+    out = tr
+    for i in (0, part[0]):
+        out = out.replace(cells[i], cells[i].replace(b"&cr;", _R296_MARK), 1)
+    return out
+
+
 def _mark_stacked_rows(raw: bytes) -> bytes:
     """R296 applies to the notes only: the body statements (BS/IS/CF) read the same rows through their
     own path (R246/R258/R274), which must keep seeing the old cell text (코리안리 20180515001565 IS)."""
@@ -559,8 +596,16 @@ def _mark_stacked_rows(raw: bytes) -> bytes:
             return tr
         cells = [(c.group(2)) for c in _CELL_BLOCK.finditer(tr)]
         nested = _NESTED_TAG_NO_SPAN if _R296D_PLAIN_SPAN else _NESTED_TAG
-        if len(cells) < 2 or any(nested.search(c) for c in cells):
+        if len(cells) < 2:
             return tr
+        if any(nested.search(c) for c in cells):
+            # R509: markup only in a neighbour cell ('<P>262,000,000</P><P>JPY 450,000,000</P>') does not stop the
+            # one-column split, as long as that cell stacks no second bare amount
+            if any(nested.search(c) and (i == 0 or b"&cr;" in c or sum(
+                    1 for p in re.split(rb"<[^>]*>", c) if _R509_GROUPED_LINE.fullmatch(p.strip())) > 1)
+                   for i, c in enumerate(cells)):
+                return tr
+            return _mark_one_amount_column(tr, cells, cells[0].count(b"&cr;") + 1)
         k = cells[0].count(b"&cr;") + 1
         if k == 1 and _R296C_STACKED_VALUE_CELLS:
             return _mark_stacked_value_cells(tr, cells)
@@ -584,7 +629,7 @@ def _mark_stacked_rows(raw: bytes) -> bytes:
             if (k == 2 or _R493_LONE_DASH_TALL_STACK) and c.strip() == b"-":
                 continue                                   # R304 / R493: a lone dash prints no amount on any line
             if c.count(b"&cr;") + 1 != k:
-                return tr
+                return _mark_one_amount_column(tr, cells, k)     # R509
             printed += 1 if re.search(rb"\d", c) else 0
         return tr.replace(b"&cr;", _R296_MARK) if printed else tr
 

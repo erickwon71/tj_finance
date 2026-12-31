@@ -8897,7 +8897,7 @@ Q1 은 3개월 컨텍스트와 누적 컨텍스트의 기간이 같고 FY 는 3�
 
 ## R493. 3줄 이상 쌓인 요약 행에서 `-` 하나뿐인 칸은 줄 수 검사에서 뺀다 (2026-12-30, 적용 계층: 2 — 읽기, R296·R304 보완)
 
-> **상태** 유효(소급 재적재 요청, 4필링) · **적용 계층** 2 · `parser/xml/dart_xml_parser.py`(`_R493_LONE_DASH_TALL_STACK`, `_mark_stacked_rows`) + `fin2/extract/report_lines.py`(`_R493_LONE_DASH_TALL_STACK`, `_stacked_subrows`)
+> **상태** 유효(배치 586 재적재 완료 2026-12-31: 4필링, 실패 0, DB 주석 행 = 현행 파서, 이슈 10건 fixed) · **적용 계층** 2 · `parser/xml/dart_xml_parser.py`(`_R493_LONE_DASH_TALL_STACK`, `_mark_stacked_rows`) + `fin2/extract/report_lines.py`(`_R493_LONE_DASH_TALL_STACK`, `_stacked_subrows`)
 >
 > **증상** SYTS `20200330004179` 별도 표 86: 라벨 칸 `환산이익&cr;환산손실&cr;통화선도평가이익&cr;통화선도평가손실`(4줄), 외화·원화 금액 칸은 `-` 하나, 환산손익 칸은 `174,471&cr;(9,098)&cr;-&cr;(24,280)`. `-` 칸이 4줄이 아니라 R296 이 행을 나누지 않았고, 첫 줄 174,471 만 읽혀 `(9,098)`·`(24,280)` 이 행으로 없었다.
 > **규칙** 라벨 칸이 3줄 이상인 행에서 `-` 하나만 인쇄된 칸은 금액을 인쇄하지 않으므로 줄 수 검사에서 뺀다(2줄 행은 R304 가 이미 그렇게 한다). 나머지 금액 칸의 줄 수 조건은 R296 그대로다.

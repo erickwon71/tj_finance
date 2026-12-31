@@ -1614,6 +1614,27 @@ def _body_notes_are_attached(rcept: str, file_path: str) -> bool:
                          {"r": rcept}).first() is not None
 
 
+# R498: R491 stops reading the report's own "other matters" block as notes; a filing with nothing else then has zero note
+# rows on purpose, and the zero-row guard would keep exactly the rows R491 is meant to remove.
+_R498_DROP_OTHER_MATTERS_ROWS = True
+
+
+def _zero_rows_by_r491(extract) -> bool:
+    """R498: is R491 the only reason this extraction has no note rows?
+
+    `extract()` re-reads the same document. With R491 off it must find note tables again: then the document was read
+    well and R491 alone removed them. Still zero = something else went wrong, and the loaded rows are kept."""
+    from fin2.extract import legacy_notes
+
+    if not (_R498_DROP_OTHER_MATTERS_ROWS and legacy_notes._R491_OTHER_MATTERS_BLOCK):
+        return False
+    legacy_notes._R491_OTHER_MATTERS_BLOCK = False
+    try:
+        return any(l.statement == "note" for l in extract())
+    finally:
+        legacy_notes._R491_OTHER_MATTERS_BLOCK = True
+
+
 # R489: a reload also re-reads the saved attachment notes (note_lines.source_doc); before, only the body rows were rewritten
 # and the attachment rows stayed as the parser of their first load had read them.
 _R489_RELOAD_ATTACHMENT_NOTES = True
@@ -1703,11 +1724,14 @@ def _reload_note(rcept: str, reason: str, use_sd: bool = False) -> tuple[str, st
     if not Path(file_path).exists():
         require_store(t.file_path)       # storage down -> SourceUnavailable (OSError): batch_reload defers it
         return "failed", "XML 원문 없음 — 주석은 XML/웹뷰 인쇄본에서만 읽는다"
-    lines, _corrections = extract_xml_with_corrections(
-        file_path, rcept_no=rcept, corp_code=t.corp_code, report_fiscal_year=t.fiscal_year,
-        report_fiscal_period=t.fiscal_period, include_notes=True)
+    def _extract():
+        return extract_xml_with_corrections(
+            file_path, rcept_no=rcept, corp_code=t.corp_code, report_fiscal_year=t.fiscal_year,
+            report_fiscal_period=t.fiscal_period, include_notes=True)[0]
+
+    lines = _extract()
     if (not any(l.statement == "note" for l in lines) and not _only_attachment_notes(rcept)
-            and not _body_notes_are_attached(rcept, file_path)):
+            and not _body_notes_are_attached(rcept, file_path) and not _zero_rows_by_r491(_extract)):
         return "failed", "주석 추출 0행 — 기존 적재를 지우지 않고 중단"
     try:
         with get_session() as s:

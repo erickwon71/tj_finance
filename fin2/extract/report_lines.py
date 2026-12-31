@@ -1752,6 +1752,29 @@ def is_unbalanced_ungrouped_cell(text: str) -> bool:
     return not (len(digits) == 4 and digits[:2] in ("19", "20"))
 
 
+# R505 (2026-12-31): a number printed WITHOUT thousands commas that goes on over a line break ('37327\n6', '18438\n-'),
+# carries a glued short bracket ('5557(6)': two printed lines) or has a space for a comma before a currency remark
+# ('159 475 (INR 9,538)'). No reader takes it (no commas to prove where the number ends), so the cell and often the
+# whole row vanished. The row keeps its place, the print goes to value_raw, no value is read (R6).
+_R505_BROKEN_UNGROUPED = True
+_R505_LINES_RE = re.compile(r"^[(\[]?\s*[-−△▲]?\s*(\d{4,15})\s*[)\]]?(?:[ \t]*\n\s*(?:[-－]|[(\[]?\d{1,15}[)\]]?))+$")
+_R505_GLUED_RE = re.compile(r"^(\d{4,15})\(\d{1,3}\)$")
+_R505_SPACED_RE = re.compile(r"^\(?\d{1,3} \d{3}\)?\s*\(\s*[A-Z]{3}\s*[\d,.]+\s*\)$")
+
+
+def is_broken_ungrouped_cell(text: str) -> bool:
+    t = (text or "").strip()
+    if not (_R505_BROKEN_UNGROUPED and t):
+        return False
+    if _R505_SPACED_RE.match(t):
+        return True
+    m = _R505_LINES_RE.match(t) or _R505_GLUED_RE.match(t)
+    if not m:
+        return False
+    d = m.group(1)
+    return not (len(d) in (4, 6, 8) and d[:2] in ("19", "20"))     # a year or a date ('2017', '201712', '20171231')
+
+
 # R449 (2026-12-26, user approved): a note cell that STARTS with an amount and goes on with print no reader above takes
 # ('61,910,416USD 9,600,0000', '1,166.4원 (USD당 누적이익 ...)', '6,930원(단, ...)', '1316303 (596615)') used to vanish with
 # its row. R444 leaves these out because of the currency mark or the long remark. The row is kept, the print goes to
@@ -3218,7 +3241,10 @@ def _emit_note_lines(
                         or (col_idx < len(row.raw_amounts) and is_amount_first_cell(row.raw_amounts[col_idx]))
                         # R502: an ungrouped number with one bracket only: row kept, print only
                         or (col_idx < len(row.raw_amounts)
-                            and is_unbalanced_ungrouped_cell(row.raw_amounts[col_idx])))
+                            and is_unbalanced_ungrouped_cell(row.raw_amounts[col_idx]))
+                        # R505: an ungrouped number broken by a line break / glued bracket / space: row kept, print only
+                        or (col_idx < len(row.raw_amounts)
+                            and is_broken_ungrouped_cell(row.raw_amounts[col_idx])))
                     raw = row.raw_amounts[col_idx] if col_idx < len(row.raw_amounts) else ""
                     if emit_fx is not None and _R370_NOTE_FX_AMOUNTS:
                         for fx in extract_fx_cell(raw, label=row.account_name,

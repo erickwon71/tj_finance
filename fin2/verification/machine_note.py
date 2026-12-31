@@ -192,7 +192,7 @@ _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
 _MN107_PERIOD_CELL_ROWS = True
 _MN109_BLANK_LABEL_REPEAT = True
-TOOL_VERSION = "mn114"   # mn114: a stored total in a row whose label is a sentence naming a price per share clears its missing cell (SK 20260318001157 table 1126);mn113:a balance row may repeat its balance word in the next cell or print a remark in the '비고' column (휴럼 20211115002419 table 70);mn111: a total printed beside a stacked cell is no missing cell when the DB holds it (_undisplace_stack_totals); mn110 (R501): the value-less '전기말' row of a '당기말' / '전기말' pair under one name is no repeated header, it opens no prior block (에코프로 20170330001241 table 200); mn109 (R476): a repeated period header with a BLANK label cell ('' | 전기말 | 전기) opens the prior block too (mn89 read the labelled form only; 17 reloaded filings gave 197 false missing cells); mn108:a source table already stored in full by another DB table yields no missing cell; mn107 (R495): rows whose period cell beside the name says 전기 are prior rows
+TOOL_VERSION = "mn115"   # mn114: a stored total in a row whose label is a sentence naming a price per share clears its missing cell (SK 20260318001157 table 1126);mn113:a balance row may repeat its balance word in the next cell or print a remark in the '비고' column (휴럼 20211115002419 table 70);mn111: a total printed beside a stacked cell is no missing cell when the DB holds it (_undisplace_stack_totals); mn110 (R501): the value-less '전기말' row of a '당기말' / '전기말' pair under one name is no repeated header, it opens no prior block (에코프로 20170330001241 table 200); mn109 (R476): a repeated period header with a BLANK label cell ('' | 전기말 | 전기) opens the prior block too (mn89 read the labelled form only; 17 reloaded filings gave 197 false missing cells); mn108:a source table already stored in full by another DB table yields no missing cell; mn107 (R495): rows whose period cell beside the name says 전기 are prior rows
 # mn108 (2026-12-30, note missing_row, 서울반도체 20230515002933 consolidated table 33 / 아이씨디 20240516002212 table 72):
 # a DB table with no exact counterpart (its source side lost a row or reads label amounts) was paired with a source table
 # that another DB table already holds value for value, and every amount of that table it lacks was reported as missing.
@@ -1079,6 +1079,15 @@ def _read_db_raw(raw: str):
             return _read_amount(m.group(1))
     if _MN42_MULTI_AMOUNT_RAW and _MULTI_AMOUNT_RAW.fullmatch(raw.strip()):
         return _read_amount(raw.split()[0])
+    from fin2.extract.report_lines import is_broken_ungrouped_cell
+    if is_broken_ungrouped_cell(raw):
+        # mn115: an R505 print-only cell reads like the source cell. The loader folds the line break of
+        # '159 475 (INR 9,538)' into spaces, so that shape is read from its two digit pieces.
+        spaced = re.match(r"(\()?(\d{1,3}) (\d{3})\)?\s*\(", raw.strip())
+        if spaced:
+            value = int(spaced.group(2) + spaced.group(3))
+            return -value if spaced.group(1) else value
+        return _read_source_cell(raw)
     from fin2.extract.report_lines import split_amount_with_tail
     first = split_amount_with_tail(raw)
     if not first and len(raw) >= _RAW_CAP:

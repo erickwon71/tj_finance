@@ -578,6 +578,20 @@ def _mark_one_amount_column(tr: bytes, cells: list, k: int) -> bytes:
     return out
 
 
+# R296-e (2027-01-01): R296-c skipped a row whose cells are each wrapped in ONE plain <P>...</P> (KBG 20211111000029
+# table 10: the name cell and the value cell '1.88%&cr;6.90%&cr;27.15%&cr;10,600' stayed glued). Only the one-line-label
+# path (R296-c) looks through that wrapper; a cell with two paragraphs or any other tag is still markup.
+_R296E_PLAIN_P = True
+_R296E_P_WRAPPER = re.compile(rb"\s*<P\b[^>]*(?<!/)>(.*)</P>\s*", re.DOTALL)
+
+
+def _unwrap_plain_p(cell: bytes) -> bytes:
+    m = _R296E_P_WRAPPER.fullmatch(cell)
+    if not m or re.search(rb"</?P\b", m.group(1)):
+        return cell
+    return m.group(1)
+
+
 def _mark_stacked_rows(raw: bytes) -> bytes:
     """R296 applies to the notes only: the body statements (BS/IS/CF) read the same rows through their
     own path (R246/R258/R274), which must keep seeing the old cell text (코리안리 20180515001565 IS)."""
@@ -599,6 +613,12 @@ def _mark_stacked_rows(raw: bytes) -> bytes:
         if len(cells) < 2:
             return tr
         if any(nested.search(c) for c in cells):
+            if _R296E_PLAIN_P and _R296C_STACKED_VALUE_CELLS:
+                inner = [_unwrap_plain_p(c) for c in cells]
+                if inner[0].count(b"&cr;") == 0 and not any(nested.search(c) for c in inner):
+                    marked = _mark_stacked_value_cells(tr, inner)
+                    if marked != tr:
+                        return marked
             # R509: markup only in a neighbour cell ('<P>262,000,000</P><P>JPY 450,000,000</P>') does not stop the
             # one-column split, as long as that cell stacks no second bare amount
             if any(nested.search(c) and (i == 0 or b"&cr;" in c or sum(

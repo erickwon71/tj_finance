@@ -740,8 +740,30 @@ def balance_mark(label: str | None, raw_amounts):
     """R453 - the mark the extractor hands over for a balance row, None for any other row."""
     kind = balance_row_kind(label)
     if kind is None:
-        return None
+        return _dated_balance_mark(label, raw_amounts)
     return kind, any((a or "").strip() for a in (raw_amounts or ())), row_marker(label) is not None
+
+
+# R500 (2026-12-31, 디앤디파마텍 20260814002436 separate table 79): '일자 | 구 분 | 자본금 ...' - the row label is the date alone and the
+# balance word ('전기초', '전반기말', '당기초') sits in the next cell, so no row of the table was a balance row and the prior block
+# was loaded as current. The verification side reads the date column already (machine_note._balance_seq, mn83).
+_R500_DATE_LABEL_BALANCE = True
+_WORD_CHAR = re.compile(r"[가-힣A-Za-z]")
+
+
+def _dated_balance_mark(label: str | None, raw_amounts):
+    """R500 - the balance mark of a row whose label is one date and whose first value cell is the balance word. Every other
+    cell must be free of words (a row with an item name of its own is no balance row). Behind a date column the word is no
+    exact marker (R453: the same rule as a '2013.03.31>전기말' label)."""
+    if not _R500_DATE_LABEL_BALANCE or not raw_amounts:
+        return None
+    if not _DATE_TEXT.fullmatch(re.sub(r"\s+|&cr;", "", label or "")):
+        return None
+    cells = [(a or "").replace("&cr;", "").strip() for a in raw_amounts]
+    kind = balance_row_kind(cells[0])
+    if kind is None or any(_WORD_CHAR.search(c) for c in cells[1:]):
+        return None
+    return kind, any(cells[1:]), False
 
 
 # R471 (2026-12-28, 이수앱지스 20140515000758 separate table 148): the allowance table prints one row block per fiscal term as the row

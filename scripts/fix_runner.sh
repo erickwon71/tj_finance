@@ -282,10 +282,13 @@ main() {
     run_claude "$job_text" "$MODEL" "$logf" "$EFFORT" "$job_timeout"
     rc=$?
     line="$(result_line "$logf")"
+    outcome="$(job_outcome "$line" "$logf")"
     fix_log "job 종료(rc=$rc): ${line:-FIX_RESULT 없음}"
     printf '%s\t%s\t%s\t%s\t%s\n' "$(date '+%F %T')" "$JOB_KIND" "$JOB_NOTE" "$rc" "${line:-none}" >> "$RUNS_TSV"
 
-    if [ -z "$line" ] && [ "$JOB_KIND" != resume ]; then
+    # a batch left open is taken over by the next job; a returned order goes on with its own batch instead
+    if { [ -z "$line" ] && [ "$JOB_KIND" != resume ] && [ "$outcome" != usage_limit ]; } ||
+       { [ "$outcome" = usage_limit ] && [ -z "$order_file" ]; }; then
       if q_now="$(queue_json)"; then
         for id in $(record_orphans "$STATE_DIR" "$job_start" "$JOB_ARG" "$q_now" "$logf"); do
           fix_log "배치 $id 이 open 으로 남음 - 다음 회차에 이어받는다"
@@ -295,12 +298,6 @@ main() {
       fi
     fi
 
-    case "$line" in
-      "FIX_RESULT: ok"*|"FIX_RESULT: reload_requested"*) outcome=ok ;;
-      "FIX_RESULT: test_fail"*)                          outcome=test_fail ;;
-      "FIX_RESULT: blocked"*)                            outcome=blocked ;;
-      *)                                                 outcome=fail ;;
-    esac
     [ -n "$task" ] && "${VQ[@]}" runner record --task "$task" --key "$cost_key" --outcome "$outcome" --model "$MODEL" \
       ${EFFORT:+--effort "$EFFORT"} ${escalated:+--escalated} --log "$logf" >/dev/null 2>&1
     # An order that goes back to pending resumes with its edits; in every other case the tree is cleaned for the next job.
@@ -313,13 +310,14 @@ main() {
     if [ -n "$order_file" ]; then
       case "$outcome" in
         ok)        move_order "$order_file" done "${line#FIX_RESULT: }" >/dev/null ;;
+        usage_limit) move_order "$order_file" pending "사용량 때문에 중단, 다시 대기. 앞 회차가 남긴 커밋·open 배치가 있는지 먼저 확인하고 이어서 한다: ${line#FIX_RESULT: }" >/dev/null ;;
         test_fail) if [ -n "$auto" ]; then move_order "$order_file" blocked "${line#FIX_RESULT: }" >/dev/null   # one try only
                    else move_order "$order_file" pending "테스트 실패로 되돌림: ${line#FIX_RESULT: }" >/dev/null; fi ;;
         *)         move_order "$order_file" blocked "${line:-FIX_RESULT 없음(rc=$rc)}" >/dev/null ;;
       esac
     fi
 
-    if [ "$JOB_KIND" = resume ] && [ "$outcome" != ok ]; then
+    if [ "$JOB_KIND" = resume ] && [ "$outcome" != ok ] && [ "$outcome" != usage_limit ]; then
       notify "[fix 러너] 배치 $JOB_ARG 이어받기도 끝내지 못함 - open 상태 확인 필요 (앞 로그: ${resume_log##*/})"
     fi
 
@@ -336,7 +334,9 @@ main() {
 
     # Follow-up orders (fix_lib.sh). An automatic order is not escalated again: the user is told instead.
     job_id="${JOB_KEY:-order:$JOB_NOTE}"; new_order=""
-    if [ -n "$auto" ] && [ "$outcome" != ok ]; then
+    if [ "$outcome" = usage_limit ]; then        # the job comes back by itself; only a defect it wrote down is filed
+      new_order="$(file_followup defect "$job_id" "$FOLLOWUP_FILE" "$MODEL_HARD" "$line" "$logf")" || new_order=""
+    elif [ -n "$auto" ] && [ "$outcome" != ok ]; then
       if ! waits_for_user "$line"; then notify "$(order_message "$MODEL" "$JOB_NOTE" "$outcome" "$rc" "$line" "${job_timeout:-$RUN_TIMEOUT}")"; fi
     elif [ -n "$order_file" ] && [ "$outcome" = fail ]; then      # a hand-written order: it went to blocked/ without a word
       notify "$(order_message "$MODEL" "$JOB_NOTE" "$outcome" "$rc" "$line" "${job_timeout:-$RUN_TIMEOUT}")"
@@ -349,6 +349,15 @@ main() {
       new_order="$(file_followup defect "$job_id" "$FOLLOWUP_FILE" "$MODEL_HARD" "$line" "$logf")" || new_order=""
     fi
     [ -n "$new_order" ] && fix_log "후속 지시서 생성: $(basename "$new_order") - $(order_field "$new_order" title)"
+    if [ "$outcome" = usage_limit ]; then
+      # Wait here as well: when the session's limit is stricter than the runner's budget, the same job would start again at once.
+      n="$(fail_count "$STATE_DIR/consecutive_usage_stops" fail)"
+      fix_log "사용량 때문에 중단(막힘으로 기록하지 않음, 연속 ${n}회) - ${IDLE_WAIT}s 뒤 다시 잡는다"
+      [ "$n" -eq 3 ] && notify "[fix 러너] 사용량 때문에 연속 ${n}회 중단: $JOB_NOTE - 러너 예산과 세션 상한이 맞는지 확인 필요"
+      sleep "$IDLE_WAIT"
+      continue
+    fi
+    fail_count "$STATE_DIR/consecutive_usage_stops" ok >/dev/null
     if [ "$outcome" = ok ]; then
       fail_count "$STATE_DIR/consecutive_blocked" ok >/dev/null
       fail_count "$STATE_DIR/consecutive_failures" ok >/dev/null

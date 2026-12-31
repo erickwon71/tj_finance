@@ -468,6 +468,44 @@ def test_order_message_tells_a_time_limit_from_a_failure(tmp_path, outcome, rc, 
     assert all(h in msg for h in has) and not any(x in msg for x in lacks)
 
 
+@pytest.mark.parametrize("line,log,want", [
+    ("FIX_RESULT: ok 배치 1", "{}", "ok"),
+    ("FIX_RESULT: reload_requested 598 13667", "{}", "ok"),
+    ("FIX_RESULT: test_fail x", "{}", "test_fail"),
+    ("FIX_RESULT: usage_stop 5시간 95%", "{}", "usage_limit"),
+    ("FIX_RESULT: blocked 5시간 사용량 95%(상한 93%)로 코드 수정·배치 생성 전에 중단(배치·판단 없음)", "{}", "usage_limit"),   # 2026-12-31
+    ("FIX_RESULT: blocked 원인 미확정 · 만든 판단 없음", "{}", "blocked"),
+    ("FIX_RESULT: blocked mn32 원인 미확정, 판정 대기, 필링 20180514004531. 조사를 더 하지 않은 까닭은 원문 부족이고 사용량 95% 와는 무관", "{}", "blocked"),
+    ("FIX_RESULT: blocked 사용량 상한 변경 필요 · 판단 #12", "{}", "blocked"),       # waits for the user's answer
+    ("", '{"is_error": true, "result": "Claude AI usage limit reached|1798700000"}', "usage_limit"),
+    ("", '{"is_error": false, "result": "the usage limit reached text of a normal answer"}', "fail"),
+    ("", "", "fail"),                                                                    # killed by the time limit
+])
+def test_job_outcome_tells_a_usage_stop_from_a_blocked_job(tmp_path, line, log, want):
+    f = tmp_path / "log.json"
+    f.write_text(log, encoding="utf-8")
+    for lc in ("C", "ko_KR.UTF-8"):
+        assert sh(f'job_outcome "{line}" "{f}"', tmp_path, {"LC_ALL": lc}) == want
+
+
+def test_a_usage_stop_returns_the_order_and_blocks_nothing(tmp_path):
+    src = (ROOT / "scripts/fix_runner.sh").read_text(encoding="utf-8")
+    start = src.index('    if [ -n "$order_file" ]; then\n      case "$outcome" in')
+    block = src[start:src.index('    if [ "$outcome" = ok ]; then\n      fail_count', start)]
+    st = tmp_path / "state"
+    st.mkdir()
+    run = tmp_path / "orders" / "running"
+    run.mkdir(parents=True)
+    (run / "0099_x.md").write_text("---\ntitle: x\n---\n", encoding="utf-8")
+    out = sh('notify() { echo "SENT $1"; }; fix_log() { echo "LOG $1"; }; sleep() { echo "SLEEP $1"; }; '
+             f'STATE_DIR="{st}"; IDLE_WAIT=1800; JOB_KIND=order; JOB_KEY=order:x; JOB_NOTE=0099_x; auto=1; auto_src=""; '
+             f'order_file="{run}/0099_x.md"; outcome=usage_limit; rc=0; line="FIX_RESULT: usage_stop 95%"; MODEL=opus; MODEL_HARD=opus; '
+             f'FOLLOWUP_FILE=/none; logf=/none\nfor once in 1; do\n{block}\ndone', tmp_path)
+    assert "SENT" not in out and "SLEEP 1800" in out
+    assert not (st / "blocked_jobs.tsv").exists() and not (st / "consecutive_blocked").exists()
+    assert "사용량 때문에 중단" in (tmp_path / "orders/pending/0099_x.md").read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("order,auto,outcome,sent", [
     ("o.md", "", "fail", "시간 초과(120분)"),        # hand-written order cut off
     ("o.md", "1", "fail", "시간 초과(120분)"),       # automatic order: one notice, not two
@@ -477,7 +515,7 @@ def test_order_message_tells_a_time_limit_from_a_failure(tmp_path, outcome, rc, 
 ])
 def test_runner_notifies_for_a_hand_written_order_that_did_not_finish(tmp_path, order, auto, outcome, sent):
     src = (ROOT / "scripts/fix_runner.sh").read_text(encoding="utf-8")
-    start = src.index('    if [ -n "$auto" ] && [ "$outcome" != ok ]; then')
+    start = src.index('    if [ "$outcome" = usage_limit ]; then        # the job comes back')
     block = src[start:src.index('    [ -n "$new_order" ] && fix_log', start)]
     out = sh('notify() { echo "SENT $1"; }; file_followup() { return 1; }; '
              f'order_file="{order}"; auto="{auto}"; auto_src=""; outcome={outcome}; rc=124; line=""; job_timeout=""; RUN_TIMEOUT=7200; '

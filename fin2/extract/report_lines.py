@@ -2038,6 +2038,26 @@ def is_foreign_amount_cell(text: str) -> bool:
     return bool(t) and len(t) <= 200 and _R499_FOREIGN_CELL.match(t) is not None
 
 
+# R507 (notes only): an amount column whose first body cell is foreign ('$480,000') and whose other amounts sit on
+# ROWSPAN continuation rows ('1,200,000' is then the row's first physical cell) is never counted by LV', so it is taken
+# as part of the label region and the printed amounts are stored as row labels.
+_R507_CONTINUATION_AMOUNT_COLUMN = True
+
+
+def _continuation_amount_column(body_rows, offset: int) -> int | None:
+    """R507 - the leftmost column (>0, left of `offset`) that is printed as the first physical cell of a ROWSPAN
+    continuation row as a comma-grouped amount and holds nothing but amounts or dashes in the whole body."""
+    for col in range(1, offset):
+        cells = [(k, c.text.strip()) for row in body_rows
+                 for k, c in enumerate([x for x in row if not x.inherited]) if c.grid_col == col and c.text.strip()]
+        if not any(k == 0 and _GROUPED_AMOUNT_CELL.fullmatch(t) for k, t in cells):
+            continue
+        if all(_GROUPED_AMOUNT_CELL.fullmatch(t) or _DASH_CELL.match(t) or is_foreign_amount_cell(t)
+               for _, t in cells):
+            return col
+    return None
+
+
 def _grid_header_split(table, *, use_header_span: bool = False, note: bool = False):
     """`expand_table_grid`로 표를 펼치고 헤더 구간(n_header)·라벨 영역 폭(offset=LV′)·
     헤더 그리드 폭(width)을 계산한다 — **한 곳에서만** 한다.
@@ -2148,6 +2168,10 @@ def _grid_header_split(table, *, use_header_span: bool = False, note: bool = Fal
     offset = 0
     while offset < width and offset not in amount_cols:
         offset += 1
+    if note and _R507_CONTINUATION_AMOUNT_COLUMN:
+        col = _continuation_amount_column(body_rows, offset)
+        if col is not None:
+            offset = col
     # 본문에 금액 후보가 전혀 없으면(amount_cols 공집합) offset==width 로 끝나 호출자가
     # 빈 결과를 낸다 — 구 버전의 "n_amounts==0 → {}" 조기 반환과 동치.
 

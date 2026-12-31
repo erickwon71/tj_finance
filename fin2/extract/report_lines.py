@@ -44,7 +44,7 @@ from parser.xml.table_extractor import (
     parse_header_columns, fold_spanned_header_columns, select_by_header_columns, drop_mismatched_granularity_columns,
     update_dual_closing_runs, resolve_collapsed_period_span, resolve_truncated_period_header,
     HeaderColumn, _repair_dot_grouped_cells, apply_source_typo_fixes,
-    unresolved_dot_cell_indices,
+    unresolved_dot_cell_indices, _MULTI_DOT_GROUPED_RE,
 )
 
 # ★R116(2026-09-14, 사용자 원문대조로 확정) — 형지I&C 20160516001490·드림시큐리티
@@ -2050,6 +2050,9 @@ def is_foreign_amount_cell(text: str) -> bool:
 # ROWSPAN continuation rows ('1,200,000' is then the row's first physical cell) is never counted by LV', so it is taken
 # as part of the label region and the printed amounts are stored as row labels.
 _R507_CONTINUATION_AMOUNT_COLUMN = True
+# R510 (notes only): an amount printed with dots for thousands ('1.600.000') is not read as a number (R446), so a
+# column whose only figures look like that was taken as part of the label region and the print became the row name.
+_R510_MULTI_DOT_AMOUNT_COLUMN = True
 
 
 def _continuation_amount_column(body_rows, offset: int) -> int | None:
@@ -2168,6 +2171,9 @@ def _grid_header_split(table, *, use_header_span: bool = False, note: bool = Fal
                 amount_cols.add(c.grid_col)
                 real_amount_cols.add(c.grid_col)
             elif is_malformed_comma_amount_cell(c.text):   # R414: a comma-broken amount is still an amount column
+                amount_cols.add(c.grid_col)
+                real_amount_cols.add(c.grid_col)
+            elif note and _R510_MULTI_DOT_AMOUNT_COLUMN and _MULTI_DOT_GROUPED_RE.match(c.text.strip()):   # R510
                 amount_cols.add(c.grid_col)
                 real_amount_cols.add(c.grid_col)
             elif c.text.strip() in _LABEL_REGION_PLACEHOLDERS:

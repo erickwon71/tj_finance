@@ -197,7 +197,11 @@ _MN109_BLANK_LABEL_REPEAT = True
 # The per-share test then judged the amount instead of the label: the source side kept a '주당' row the DB side skips, and
 # one amount of the twin row ('2. 중간배당액') was reported as a missing cell.
 _MN116_WRAPPED_AMOUNT_IS_NO_LABEL = True
-TOOL_VERSION = "mn117"   # mn117 (R471-d): the shared term test (`note_scope.bare_term_no`) reads more spellings ('제42기당분기', '제14기(2013년)', '제8(당)기말'), so the older blocks below are prior on the source side too; mn116: a wrapped bracketed amount is no label cell (S-Oil 20150331002919 table 110);mn114: a stored total in a row whose label is a sentence naming a price per share clears its missing cell (SK 20260318001157 table 1126);mn113:a balance row may repeat its balance word in the next cell or print a remark in the '비고' column (휴럼 20211115002419 table 70);mn111: a total printed beside a stacked cell is no missing cell when the DB holds it (_undisplace_stack_totals); mn110 (R501): the value-less '전기말' row of a '당기말' / '전기말' pair under one name is no repeated header, it opens no prior block (에코프로 20170330001241 table 200); mn109 (R476): a repeated period header with a BLANK label cell ('' | 전기말 | 전기) opens the prior block too (mn89 read the labelled form only; 17 reloaded filings gave 197 false missing cells); mn108:a source table already stored in full by another DB table yields no missing cell; mn107 (R495): rows whose period cell beside the name says 전기 are prior rows
+# mn118 (2027-01-01, note missing_row, 대신증권 20220516001852 separate table 106): the label '2<newline>우선주희석주당순이익
+# (단위:원)' was read as the amount 2 (first amount in front), so the row had no label and escaped the per-share test.
+_MN118_WRAPPED_ORDINAL_LABEL = True
+_WRAPPED_ORDINAL_LABEL = re.compile(r"\d\s*(?:\n|&cr;)\s*우선주")
+TOOL_VERSION = "mn118"   # mn118: a label wrapped after its ordinal ('2' / '우선주...') is a label (대신증권 20220516001852 table 106); mn117 (R471-d): the shared term test (`note_scope.bare_term_no`) reads more spellings ('제42기당분기', '제14기(2013년)', '제8(당)기말'), so the older blocks below are prior on the source side too; mn116: a wrapped bracketed amount is no label cell (S-Oil 20150331002919 table 110);mn114: a stored total in a row whose label is a sentence naming a price per share clears its missing cell (SK 20260318001157 table 1126);mn113:a balance row may repeat its balance word in the next cell or print a remark in the '비고' column (휴럼 20211115002419 table 70);mn111: a total printed beside a stacked cell is no missing cell when the DB holds it (_undisplace_stack_totals); mn110 (R501): the value-less '전기말' row of a '당기말' / '전기말' pair under one name is no repeated header, it opens no prior block (에코프로 20170330001241 table 200); mn109 (R476): a repeated period header with a BLANK label cell ('' | 전기말 | 전기) opens the prior block too (mn89 read the labelled form only; 17 reloaded filings gave 197 false missing cells); mn108:a source table already stored in full by another DB table yields no missing cell; mn107 (R495): rows whose period cell beside the name says 전기 are prior rows
 # mn108 (2026-12-30, note missing_row, 서울반도체 20230515002933 consolidated table 33 / 아이씨디 20240516002212 table 72):
 # a DB table with no exact counterpart (its source side lost a row or reads label amounts) was paired with a source table
 # that another DB table already holds value for value, and every amount of that table it lacks was reported as missing.
@@ -985,11 +989,18 @@ _PAREN_MINUS = re.compile(r"^\(-\d{1,3}(?:,\d{3})*\)$")
 _TRAILING_DOT = re.compile(r"^[(\-]*\d{1,3}(?:,\d{3})+\.\)?$")
 
 
+def _is_wrapped_ordinal_label(cell: str) -> bool:
+    """mn118 - '2<newline>우선주...': a label text, although `parse_amount` reads its leading ordinal."""
+    return bool(_MN118_WRAPPED_ORDINAL_LABEL and _WRAPPED_ORDINAL_LABEL.match(cell.strip()))
+
+
 def _read_source_cell(cell: str):
     """mn11 - `_read_amount` of a source cell, else of what the loader reads from it: the first amount in front
     of an R294 tail, or a number whose digits are split by white space (R150 / `parse_amount`)."""
     if not cell:
         return _read_amount(cell)
+    if _is_wrapped_ordinal_label(cell):
+        return None                              # mn118: a label wrapped after its ordinal, no amount 2
     if _MN47_NEWLINE_SPLIT and "\n" in cell and re.fullmatch(r"[\d,()\-]+(?:\s*\n\s*[\d,()\-]+)+", cell.strip()):
         joined47 = re.sub(r"\s*\n\s*", " ", cell.strip())     # mn47: a real line break inside the digits ('2\n0,785,058' = 20,785,058)
         if _read_source_cell(joined47) not in (None, mc._EMPTY) and _read_source_cell(joined47) != _read_source_cell(joined47.split(" ")[0]):
@@ -1431,7 +1442,7 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
                     continue
                 blank_row = bool(flags_ok and blank_flags[row_no])        # mn31 / R375
                 # mn22: a cell the loader reads as an amount ('1,500,000 USD 4,000,000') is no label
-                label = next((c for c in row if c and mc.parse_amount(c) is None
+                label = next((c for c in row if c and (mc.parse_amount(c) is None or _is_wrapped_ordinal_label(c))   # mn118
                               and _read_source_cell(c) is None), "")
                 if _MN40_STUB_CODE_LABEL and row and _STUB_CODE.match(row[0] or "") and len(row) > 2:
                     label = row[0]              # mn40: a bare-digit code in the leading cell is the row label
@@ -1439,7 +1450,7 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
                 # (the last text cell BEFORE the first amount: a trailing remark column is no label)
                 inner = []
                 for c in row:
-                    if (c and mc.parse_amount(c) is None and not _WON_PER_SHARE_CELL.search(c)
+                    if (c and (mc.parse_amount(c) is None or _is_wrapped_ordinal_label(c)) and not _WON_PER_SHARE_CELL.search(c)   # mn118
                             and not (_MN116_WRAPPED_AMOUNT_IS_NO_LABEL and _read_source_cell(c) is not None)        # mn116
                             and not (_MN58_NOTE_REF_CELL and _NOTE_REF_CELL.fullmatch(c.strip()))):   # mn57: '446원/주' is an amount cell, no label
                         inner.append(c)

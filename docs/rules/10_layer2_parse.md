@@ -8861,7 +8861,7 @@ Q1 은 3개월 컨텍스트와 누적 컨텍스트의 기간이 같고 FY 는 3�
 
 ## R488. 상위 머리가 당기 낱말이어도 그 아래 `당기말 | 전기말` 짝의 뒤 열은 전기다 (2026-12-30, 적용 계층: 2 — 읽기·적재 범위)
 
-> **상태** 유효(소급 재적재 요청, 50필링) · **적용 계층** 2 · `fin2/extract/note_scope.py::prior_columns_under_current_header`(스위치 `_R488_PAIR_UNDER_CURRENT_HEADER`), 호출은 `report_lines._emit_note_lines` → `lines.note_prior_columns` → `scope_extracted_lines`. 기계 `machine_note._prior_columns`(mn100, 같은 함수). R411·R469 보완
+> **상태** 유효(소급 재적재 완료: 배치 575 50필링 · 배치 591 2필링, 실패 0, 591 이슈 12건 fixed) · **적용 계층** 2 · `fin2/extract/note_scope.py::prior_columns_under_current_header`(스위치 `_R488_PAIR_UNDER_CURRENT_HEADER`), 호출은 `report_lines._emit_note_lines` → `lines.note_prior_columns` → `scope_extracted_lines`. 기계 `machine_note._prior_columns`(mn100, 같은 함수). R411·R469 보완
 >
 > **증상** 조일알미늄 20220317000830 별도 표 75 는 `당기말` 묶음 아래 `채권 | 채무`, 그 아래 `당기말 | 전기말` 을 찍는다. 열 경로의 첫 기간 낱말이 이기므로 `당기말>채권>전기말`(154,000천원)·`당기말>채무>전기말`(122,094천원)이 당기로 적재됐다.
 > **규칙** 경로의 첫 기간 낱말이 당기이고 뒤 마디에 전기 낱말 하나(`전기`·`전분기말` …)나 전기 기수(`제72(전)기`)가 있는 열은, **바로 왼쪽 열**이 같은 상위 경로의 당기 짝이면 전기다. 당기 짝은 같은 자리에 당기 낱말·당기 기수가 있는 열이다. 같은 낱말이 겹치면 한 단으로 줄므로(`당기>당기` → `당기`), 상위 경로가 당기 낱말로 끝나고 나머지 마디가 같은 열도 짝이다. 금액이 없는 열도 짝으로 센다.

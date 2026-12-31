@@ -17,6 +17,7 @@ def test_paren_marker_opens_prior_block():
 
 def test_switch_off_keeps_old_reading(monkeypatch):
     monkeypatch.setattr(mn, "_MN61_PAREN_MARKER", False)
+    monkeypatch.setattr(mn, "_MN112_PRIOR_SPAN_TO_TABLE_END", False)    # mn112 reads '(전기)' on its own
     assert mn._prior_block_rows(PAREN_GRID) == set()
 
 

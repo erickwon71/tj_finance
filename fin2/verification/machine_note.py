@@ -192,7 +192,7 @@ _MN65_BANNER_WORD = re.compile(r"^(?:전년동(?:분기|반기|기)|(?:전|당)(
 _MN65_LOADER_BANNER_ROW = True   # mn65: a row that prints only a period word the loader (R417 body_period_banner) reads as a banner opens/closes a block
 _MN107_PERIOD_CELL_ROWS = True
 _MN109_BLANK_LABEL_REPEAT = True
-TOOL_VERSION = "mn111"   # mn111: a total printed beside a stacked cell is no missing cell when the DB holds it (_undisplace_stack_totals); mn110 (R501): the value-less '전기말' row of a '당기말' / '전기말' pair under one name is no repeated header, it opens no prior block (에코프로 20170330001241 table 200); mn109 (R476): a repeated period header with a BLANK label cell ('' | 전기말 | 전기) opens the prior block too (mn89 read the labelled form only; 17 reloaded filings gave 197 false missing cells); mn108:a source table already stored in full by another DB table yields no missing cell; mn107 (R495): rows whose period cell beside the name says 전기 are prior rows
+TOOL_VERSION = "mn112"   # mn111: a total printed beside a stacked cell is no missing cell when the DB holds it (_undisplace_stack_totals); mn110 (R501): the value-less '전기말' row of a '당기말' / '전기말' pair under one name is no repeated header, it opens no prior block (에코프로 20170330001241 table 200); mn109 (R476): a repeated period header with a BLANK label cell ('' | 전기말 | 전기) opens the prior block too (mn89 read the labelled form only; 17 reloaded filings gave 197 false missing cells); mn108:a source table already stored in full by another DB table yields no missing cell; mn107 (R495): rows whose period cell beside the name says 전기 are prior rows
 # mn108 (2026-12-30, note missing_row, 서울반도체 20230515002933 consolidated table 33 / 아이씨디 20240516002212 table 72):
 # a DB table with no exact counterpart (its source side lost a row or reads label amounts) was paired with a source table
 # that another DB table already holds value for value, and every amount of that table it lacks was reported as missing.
@@ -708,6 +708,10 @@ def _stacked_prior_end_rows(grid) -> set:
 # mn72 (c, 20221110000069 consolidated table 162): the last row of the '<전기>' block is printed '당기말' (with amounts). The loader's banner runs
 # on until '<당기>'; here that row closed the block and the prior end balance was expected in the DB.
 _MN72_BRACKETED_SPAN = True
+# mn112 (2026-12-31, note missing_row, 안트로젠 20260515000044 separate table 84): the '<당분기>' block is printed first and
+# the '<전기>' block last, its end row misprinted '당기말'. No '<당기>' row closes the span, so '당기말' ended the prior block
+# and its balances were expected in the DB. With a bracketed current row above, the span runs to the end of the table.
+_MN112_PRIOR_SPAN_TO_TABLE_END = True
 
 
 def _bracketed_prior_spans(grid) -> set:
@@ -716,16 +720,28 @@ def _bracketed_prior_spans(grid) -> set:
     if not _MN72_BRACKETED_SPAN:
         return out
     start = None
+    current_above = False
     for i, row in enumerate(grid):
         if not row or not re.match(r"\s*[<〈\[(（「『]", row[0] or "") or any(c and c.strip() and c != row[0] for c in row[1:]):
             continue
         word = _bare_marker(row[0])
         if word in _PRIOR_MARKS and start is None:
             start = i
-        elif word in _CURRENT_MARKS and start is not None:
-            out.update(range(start, i))
-            start = None
+        elif word in _CURRENT_MARKS:
+            if start is not None:
+                out.update(range(start, i))
+                start = None
+            current_above = True
+    if (_MN112_PRIOR_SPAN_TO_TABLE_END and start is not None and current_above
+            and not any(_opens_current_block(row) for row in grid[start + 1:])):
+        out.update(range(start, len(grid)))
     return out
+
+
+def _opens_current_block(row) -> bool:
+    """mn112 - a row that starts with a current-period word and prints no amount ('당기', '당분기 변동액')."""
+    return (bool(row) and re.sub(r"\s+|&cr;", "", row[0] or "").startswith("당")
+            and not any(c != row[0] and _read_source_cell(c) is not None for c in row[1:] if c))
 
 
 # mn70 (2026-12-26, R453): a roll-forward table printed as 전기초 / 전기말 / [당기초] / 당기말 balance rows. The machine had the same

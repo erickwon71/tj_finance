@@ -777,6 +777,24 @@ _R471_BARE_TERM_ROW_BLOCKS = True
 _R471C_BARE_QUARTER_BRACKET = True
 _BARE_TERM_HEAD = re.compile(r"^제(\d{1,3})(?:\([1-4]분\)|\(반\)" + (r"|\(분\)" if _R471C_BARE_QUARTER_BRACKET else "")
                              + r")?기(?:말|초|[1-4]?분기(?:말)?|반기(?:말)?)?$")
+# R471-d (2027-01-01, order 0034): the same tables spell the term with more period words, a date or the period word in brackets:
+# '제42기당분기', '제47기 기말', '제15기 1분기(2014년)', '제14기(2013년12월31일)', '제8(당)기말', '제44(당) 1분기말', '제20기(K-IFRS)'. One unread
+# spelling left every older block of the table stored as current. After the number only period words, digits of a period and
+# brackets that hold a period may follow ('제13기 정기주주총회' stays unread), and '제3분기' (a quarter, not a term) is no term.
+# The table test of `term_block_marks` is unchanged.
+_R471D_TERM_SPELLINGS = True
+_TERM_SPELLING = re.compile(
+    r"^제(\d{1,3})(?=[기당전(])(?=.*기)"
+    r"(?:\((?:[\d.,~∼\-'’`/*년도월일기분반당전말초연간상하현재누적계Q]|K?-?IFRS|K-?GAAP|주)*\)"
+    r"|[1-4](?:/4)?(?=분기|Q)|[기당전말초연년간상하반분누적계Q*])+$")
+
+
+def bare_term_no(head: str | None, spellings: bool = True) -> int | None:
+    """R471 - the fiscal-term number of a first label cell that names a term and nothing else, else None.
+    `spellings` = read the R471-d spellings too."""
+    word = re.sub(r"\s+|&cr;", "", head or "")
+    m = _BARE_TERM_HEAD.match(word) or (_TERM_SPELLING.match(word) if spellings and _R471D_TERM_SPELLINGS else None)
+    return int(m.group(1)) if m else None
 
 
 def bare_term_grid_marks(header_rows, body_rows) -> list:
@@ -794,14 +812,21 @@ def bare_term_grid_marks(header_rows, body_rows) -> list:
 
 def term_block_marks(seq) -> dict:
     """R471 - {key: 1 prior / 0 current} of the fiscal-term rows of ONE table. `seq` = [(key, first label cell, rest of the label)]
-    in row order. Empty unless the table qualifies. Shared with the verification side (`machine_note._prior_block_rows`)."""
+    in row order. Empty unless the table qualifies. Shared with the verification side (`machine_note._prior_block_rows`).
+    R471-d: a table that does not qualify with the wider spellings is judged by the plain ones as before, so no block that was
+    left out comes back ('제 41기 당분기' / '제 39기' / '제 38기' of 20140529000267: the N-1 term is misprinted)."""
     if not _R471_BARE_TERM_ROW_BLOCKS:
         return {}
+    seq = list(seq)
+    return _term_block_marks(seq, True) or _term_block_marks(seq, False)
+
+
+def _term_block_marks(seq, spellings: bool) -> dict:
     found: list = []
     for key, head, sub in seq:
-        m = _BARE_TERM_HEAD.match(re.sub(r"\s+|&cr;", "", head or ""))
-        if m:
-            found.append((key, int(m.group(1)), re.sub(r"\s+|&cr;", "", sub or "")))
+        no = bare_term_no(head, spellings)
+        if no is not None:
+            found.append((key, no, re.sub(r"\s+|&cr;", "", sub or "")))
     if not found:
         return {}
     top = found[0][1]

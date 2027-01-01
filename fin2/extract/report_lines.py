@@ -2077,6 +2077,15 @@ _R525_DASH_LINES_END_HEADER = True
 _R525_DASH_LINES_CELL = re.compile(r"\s*(?:-[ \t]*\n\s*)+\d{1,3}(?:,\d{3})+\s*")
 
 
+# R527-b (2027-01-01): a cell that prints two or more grouped amounts and nothing else, on lines of their own or side by
+# side ('29,000,000\n25,200,000', '12,000,000  6,240,000  3,600,000'), is no column title.
+# The header test folds the lines into one text, and `is_pair_amount_cell` refuses the cell because R427 reads its first
+# line, so a first data row whose only amounts are such cells was read as header and vanished (20180515002077 table 24).
+# Where the boundary lies is all this decides; the cell is read as before.
+_R527B_STACKED_AMOUNTS_END_HEADER = True
+_R527B_STACKED_AMOUNTS = re.compile(r"\s*\(?-?\d{1,3}(?:,\d{3})+\)?(?:\s+\(?-?\d{1,3}(?:,\d{3})+\)?)+\s*")
+
+
 def _grid_header_split(table, *, use_header_span: bool = False, note: bool = False):
     """`expand_table_grid`로 표를 펼치고 헤더 구간(n_header)·라벨 영역 폭(offset=LV′)·
     헤더 그리드 폭(width)을 계산한다 — **한 곳에서만** 한다.
@@ -2110,6 +2119,8 @@ def _grid_header_split(table, *, use_header_span: bool = False, note: bool = Fal
             break
         if note and _R525_DASH_LINES_END_HEADER and any(_R525_DASH_LINES_CELL.fullmatch(t) for t in physical_raw[1:]):
             break                                                          # R525: '-\n464,121' prints an amount
+        if note and _R527B_STACKED_AMOUNTS_END_HEADER and any(_R527B_STACKED_AMOUNTS.fullmatch(t) for t in physical_raw[1:]):
+            break                                                          # R527-b: '29,000,000\n25,200,000'
         if len(physical_texts) > 1 and any(_NUMBER_PATTERN.search(t) or _PAIR_AMOUNT_CELL.match(t)
                                            or split_amount_with_tail(t) is not None or is_stacked_amount_cell(t)
                                            or is_split_grouped_amount(t)

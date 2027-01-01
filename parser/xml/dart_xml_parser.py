@@ -630,6 +630,40 @@ def _is_centred_name_currency_stack(cells: list) -> bool:
     return won and fx
 
 
+# R527 (2027-01-01): a two-line row ('보통주&cr;우선주' | '112,582,792주&cr;3,837,847주(*)' | '281,457&cr;9,595' | '44%&cr;44%',
+# S-Oil 20160330004075 table 122) was left glued because R304 takes bare numbers only. As the first data row it was then read
+# as table header and vanished. A cell may print a unit word / % / footnote mark when BOTH its lines carry the same unit
+# ('1,234&cr;(12%)' is one value with its rate, no second row) and another cell of the row prints two bare grouped amounts.
+_R527_UNIT_LINES = True
+_SPAN_TAG = re.compile(rb"</?SPAN\b[^>]*>")
+
+
+def _r527_unit_line_res() -> tuple:
+    out = []
+    for enc in ("utf-8", "cp949"):
+        out.append(re.compile(rb"\(?-?[\d,]+(?:\.\d+)?\)?\s*(" + "주|좌|원|%".encode(enc) + rb")?\s*(?:\((?:\*+\s*\d{0,2}|"
+                              + "주".encode(enc) + rb"\s*\d{1,2})\))?"))
+    return tuple(out)
+
+
+_R527_UNIT_LINE = _r527_unit_line_res()
+
+
+def _is_same_unit_pair(cell: bytes) -> bool:
+    """R527: both lines of the cell are a number with the same unit word (or dash / empty). SPAN wrappers are no markup
+    here, as in R296-d ('<SPAN>123,841&cr;</SPAN> <SPAN>4,222</SPAN>', 20151116001376 table 52)."""
+    lines = [x.strip() for x in _SPAN_TAG.sub(b"", cell).split(b"&cr;")]
+    for rx in _R527_UNIT_LINE:
+        found = [rx.fullmatch(x) for x in lines if x and x != b"-"]
+        if found and all(found) and len({m.group(1) for m in found}) == 1:
+            return True
+    return False
+
+
+def _has_two_grouped_amounts(cells: list) -> bool:
+    return any(all(_R509_GROUPED_LINE.fullmatch(x.strip()) for x in c.split(b"&cr;")) for c in cells if b"&cr;" in c)
+
+
 def _mark_stacked_rows(raw: bytes) -> bytes:
     """R296 applies to the notes only: the body statements (BS/IS/CF) read the same rows through their
     own path (R246/R258/R274), which must keep seeing the old cell text (코리안리 20180515001565 IS)."""
@@ -678,9 +712,14 @@ def _mark_stacked_rows(raw: bytes) -> bytes:
             # text (no amount), and every value cell prints two lines that are amounts, dashes or empty
             if any(not x.strip() or _R304_AMOUNT_LINE.fullmatch(x.strip()) for x in cells[0].split(b"&cr;")):
                 return tr
+            # a second label line in brackets qualifies the first one (R304); its unit cells stay as they were
+            units_ok = (_R527_UNIT_LINES and not cells[0].split(b"&cr;")[1].strip().startswith(b"(")
+                        and _has_two_grouped_amounts([_SPAN_TAG.sub(b"", c) for c in cells[1:]]))
             for c in cells[1:]:
                 if c.strip() != b"-" and c.replace(b"&cr;", b"").strip() and not all(
                         _R304_VALUE_LINE.fullmatch(x.strip()) for x in c.split(b"&cr;")):
+                    if units_ok and c.count(b"&cr;") == 1 and _is_same_unit_pair(c):
+                        continue                           # R527
                     return tr
         printed = 0
         for c in cells[1:]:

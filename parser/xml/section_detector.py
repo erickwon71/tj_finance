@@ -376,6 +376,25 @@ def _extract_note_heading(text: str) -> Optional[tuple[int, str]]:
     return (int(loose.group(1)), title) if title else None
 
 
+# R522 (2027-01-01): a two-digit heading number may be split over two tags (<SPAN>3</SPAN><SPAN>1. 현금흐름표</SPAN>,
+# SH에너지화학 20141127000423) and then reads '3 1. 현금흐름표', which is no heading. The digits are joined only when the
+# joined number continues the numbering (at most 3 ahead), so a stray 'a b.' text never jumps over the next notes.
+_R522_SPLIT_HEADING_NUMBER = True
+_R522_MAX_STEP = 3
+_SPLIT_HEADING_NUMBER = re.compile(r"^\s*([1-9])\s+(\d)\s*[.．]\s*(?!\d)")
+
+
+def next_note_heading(text: str, note_no: int) -> Optional[tuple[int, str]]:
+    """`_extract_note_heading`, or (R522) the heading whose split number continues `note_no`."""
+    head = _extract_note_heading(text)
+    if head is not None or not _R522_SPLIT_HEADING_NUMBER:
+        return head
+    m = _SPLIT_HEADING_NUMBER.match(text)
+    if m is None or not note_no < int(m.group(1) + m.group(2)) <= note_no + _R522_MAX_STEP:
+        return None
+    return _extract_note_heading(f"{m.group(1)}{m.group(2)}. {text[m.end():]}")
+
+
 def assign_note_tables_with_titles(
     root: etree._Element,
 ) -> dict[str, list[tuple[etree._Element, Optional[str]]]]:
@@ -411,10 +430,12 @@ def assign_note_tables_with_titles(
                 head = _extract_note_heading(txt)
                 if head is not None:
                     note_no = head[0]            # <P> 가드와 번호 기준을 공유
+            elif len(txt) < 60 and (head := next_note_heading(txt, note_no)) is not None:      # R522
+                note_no, note_title = head[0], f"{head[0]}. {head[1]}"[:255]
         elif tag == "P" and current in DART_NOTE_SECTIONS:
             # <TITLE> 우선. <P> 는 <TITLE> 이 주석 제목을 주지 못한 보고서를 메운다.
             txt = " ".join("".join(el.itertext()).split())
-            head = _extract_note_heading(txt)
+            head = next_note_heading(txt, note_no)
             # 단조 증가 가드: 주석 번호는 순차적이므로 현재 번호보다 큰 것만 채택한다.
             # 주석 본문 안의 '1. …' 같은 열거 항목이 헤딩으로 오인되는 것을 막는 핵심 장치.
             if head is not None and head[0] > note_no:

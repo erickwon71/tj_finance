@@ -6526,7 +6526,7 @@ R212 소급 백필의 대상 목록(`docs/qa/eps_fractional_targets_2026-10-02.*
 
 ## R511. 빈 줄로 가운데 맞춘 합계 이름 칸 옆의 통화별 합계 칸은 줄로 나누지 않는다 (2027-01-01, 적용 계층: 2 — 읽기, R296 보완)
 
-> **상태** 유효(소급 재적재 요청) · **적용 계층** 2 · `parser/xml/dart_xml_parser.py`(`_R511_CENTRED_NAME_CURRENCY_STACK`, `_is_centred_name_currency_stack`, `_mark_stacked_rows`)
+> **상태** 유효(재적재 완료: 배치 625, 1필링, 실패 0, 저장 행 = 재추출, 기계 재대조 0건, fixed 1) · **적용 계층** 2 · `parser/xml/dart_xml_parser.py`(`_R511_CENTRED_NAME_CURRENCY_STACK`, `_is_centred_name_currency_stack`, `_mark_stacked_rows`)
 >
 > **왜** 합계 행 이름을 `&cr;합 계&cr;` 로 세로 가운데에 찍고 값 칸에 통화별 합계를 쌓은 표(`3,600,000&cr;USD 36,960,232.00&cr;CNY 199,100,000.00`)에서, R296 이 3줄을 3개 논리 행으로 나눠 원화 합계를 빈 이름 줄에 붙였다. 빈 이름 행은 싣지 않으므로 `3,600,000` 이 DB 에서 사라졌다(오스템 20210322000776 별도 표 171, note missing_row).
 >

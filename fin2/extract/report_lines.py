@@ -3402,6 +3402,7 @@ def _emit_note_lines(
                                  or own_unit == "non_money"
                                  or (fx_row and tail_first is None)                   # R514
                                  or _units.row_label_is_tailed_share_count(row.account_name, row_col_labels.get(col_idx))  # R508
+                                 or _units.cell_is_maturity_year(row_col_labels.get(col_idx), raw)      # R531
                                  or (col_idx in rate_group_cols                       # R458: a rate in such a column
                                      and not _CELL_OWN_WON_RE.search(raw.strip())
                                      and _units.cell_stays_non_money(row.account_name, raw)))

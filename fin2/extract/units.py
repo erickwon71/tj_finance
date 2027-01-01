@@ -337,6 +337,23 @@ def cell_stays_non_money(row_label: str | None, raw: str | None) -> bool:
     return bool(_R458_RATE_ROW_RE.search(row) or _R458_OTHER_UNIT_ROW_RE.search(row))
 
 
+# R531 (2027-01-01, 케이프 20140829001537 table 37 '이자율 | 만기 | 당반기말', 캠시스 20140829001724): a maturity column of a 천원 table prints
+# bare years ('2014'), which got the table unit: 2014 stored as 2,014,000 won (5,796 cells in 537 filings). Such a cell is a date: value_won
+# NULL, the print stays in value_raw. Both must hold: the innermost header IS a maturity / expiry name (not '만기보유금융자산', '만기 합계' or
+# the '1년이내' columns of a maturity analysis) and the cell is exactly four digits 1990-2070 without a comma. Switch for the A/B.
+_R531_MATURITY_YEAR_CELLS = True
+_R531_COL_RE = re.compile(
+    r"(?:차입금,)?(?:최장)?(?:만기|만료)(?:일자|일|연도|년도|월|시기)?(?:\((?:년|년도|연도|\*+\d*|주\d*)\))*")
+_R531_YEAR_RE = re.compile(r"199\d|20[0-6]\d|2070")
+
+
+def cell_is_maturity_year(col_label: str | None, raw: str | None) -> bool:
+    """R531 - a bare year printed in a maturity / expiry column: a date, no amount."""
+    if not (_R531_MATURITY_YEAR_CELLS and col_label and _R531_YEAR_RE.fullmatch((raw or "").strip())):
+        return False
+    return bool(_R531_COL_RE.fullmatch(re.sub(r"\s+", "", col_label.split(">")[-1])))
+
+
 # R473 (2026-12-28, 20221114002298 table 214, 20260318001110 table 744): '이자율' is the ONLY non-money mark of the column path and
 # the cells themselves print amounts - '자산>매매목적>이자율' (interest-rate derivatives), a sensitivity sentence over 40 characters
 # ('... 이자율이 1% 변동시 ... 손익에 미치는 영향'), '대체지표 이자율로의 전환대상>부채', '이자율(%)>사채액면금액'. The name alone cannot tell such a

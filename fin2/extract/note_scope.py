@@ -161,6 +161,23 @@ def current_term_no(tables) -> int | None:
     return max(count, key=lambda k: (count[k], k)) if count else None
 
 
+# R503 (2026-12-31, 20190814001698 separate table 14): one table of the filing misprints the current term ('제24(당)기' in a 25th-term
+# half-year report), so the inferred current number is 24. A table that prints '<제25(당)반기말>' rows / '<제24(전)기말>' rows names its
+# current term only in a banner ROW, never in a column path: the R462 guard applied and the prior block was loaded as current.
+_R503_CURRENT_TERM_BANNER_LIFTS_GUARD = True
+
+
+def is_current_term_banner_row(grid_row) -> bool:
+    """R503 - a grid row whose only printed cell is its leading cell and that cell starts with a current fiscal term."""
+    cells = list(grid_row or ())
+    if not _R503_CURRENT_TERM_BANNER_LIFTS_GUARD or not cells:
+        return False
+    printed = [c for c in cells if not c.inherited and (c.text or "").strip()]
+    if len(printed) != 1 or printed[0] is not cells[0]:
+        return False
+    return names_current_term(re.sub(r"\s+", "", printed[0].text))
+
+
 def term_guard(labels, current_no: int | None) -> int | None:
     """R462 - the `unread_from` of `period_rank` for one table: `current_no`, or None when a column names the current term."""
     return None if current_no is None or any(names_current_term(l) for l in labels) else current_no
@@ -1063,7 +1080,8 @@ def _term_guards(lines) -> dict:
         if l.statement == "note":
             labels.setdefault((l.basis, l.table_seq), set()).add(l.col_label)
     no = current_term_no(labels.values())
-    guards = {key: term_guard(ls, no) for key, ls in labels.items()}
+    named = getattr(lines, "note_current_term_tables", None) or ()          # R503
+    guards = {key: term_guard(ls, no) for key, ls in labels.items() if key not in named}
     return {key: g for key, g in guards.items() if g is not None}
 
 

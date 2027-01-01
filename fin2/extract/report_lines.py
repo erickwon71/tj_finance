@@ -3062,7 +3062,7 @@ _R370_NOTE_FX_AMOUNTS = True
 
 def _emit_note_lines(
     root, *, emit, corp_code, rcept_no, report_fiscal_year, report_fiscal_period, emit_fx=None,
-    body_table_ids=None, emit_mark=None, emit_prior_column=None,
+    body_table_ids=None, emit_mark=None, emit_prior_column=None, emit_current_term_table=None,
 ) -> None:
     """주석 섹션(연결/별도) 표를 tree 로 전사한다 — **본문과 동일 원칙**(충실전사·판단 없음).
 
@@ -3171,6 +3171,9 @@ def _emit_note_lines(
                                             blank_label_rows=blank_rows, row_starts=row_starts)
                 if below_banner_labels is not None:
                     opening_banner = _note_scope.swallowed_prior_banner(grid_rows[:n_header], width, note_rows)  # R467
+            if emit_current_term_table is not None and any(
+                    _note_scope.is_current_term_banner_row(r) for r in grid_rows):           # R503
+                emit_current_term_table((basis, table_seq))
             if emit_prior_column is not None:                                                  # R488
                 for _col in _note_scope.prior_columns_under_current_header(note_col_labels):
                     emit_prior_column((basis, table_seq, _col))
@@ -3722,6 +3725,7 @@ def _extract_report_lines_impl(
             report_fiscal_year=report_fiscal_year, report_fiscal_period=report_fiscal_period,
             emit_fx=lines.note_fx.append, emit_mark=lines.note_row_marks.append,
             emit_prior_column=lines.note_prior_columns.add,
+            emit_current_term_table=lines.note_current_term_tables.add,
             body_table_ids={id(t) for tws in groups.values() for t, _u, _k in tws},
         )
         # R411: current-period cells and non-policy notes only (reading scope, no value change)

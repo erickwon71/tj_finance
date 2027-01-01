@@ -92,6 +92,8 @@ class ReportLineList(list):
         self.note_term_guards: dict[tuple, int] = {}
         # R488: (basis, table_seq, col_index) of the note columns that are the prior half of a '당기말 | 전기말' pair under a current header
         self.note_prior_columns: set[tuple] = set()
+        # R503: (basis, table_seq) of the note tables that print a current fiscal term as a banner row
+        self.note_current_term_tables: set[tuple] = set()
 
 
 def _norm(raw: str | None) -> str:

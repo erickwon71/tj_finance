@@ -122,10 +122,37 @@ _OTHER_MATTERS_HEADING = re.compile(
     r"(?:기타\s*\d\s*[.．]\s*)?(?:채무\s*증권|기업\s*어음\s*증권)\s*(?:의\s*)?발행\s*실적)")
 
 
-def _implicit_opener(txt: str, generic: bool = True) -> bool:
+# R504 (2026-12-31): when a standard note opening is printed behind it, the block heading itself is no note opening
+# section ('1. 회계정보에 관한 사항 가. 대손충당금 설정현황' ... '1. 당사의 개요' ... '2. 재무제표 작성기준':
+# 오리엔트정공 20140515001594). The zone then opens at the first real note heading behind the block.
+_R504_BLOCK_HEADING_OPENS_NOTHING = True
+_ACCOUNTING_INFO_HEADING = re.compile(r"^\s*\d{1,2}\s*[.．]\s*(?:회계|재무)\s*정보에\s*관한\s*사항")
+# R504: '1. 당사의 개요' opens the notes like '1. 회사의 개요' - only behind the block (its shareholder table is a note table)
+_OUR_COMPANY_START = re.compile(r"^\s*\d{1,2}\s*[.．]\s*당사의\s*개요")
+
+
+def _note_opening_follows_block(elements, clean=None) -> bool:
+    """R504: a standard note-opening heading is printed BEHIND the accounting-information block. Without one the block
+    may itself carry the notes (브이티 20140515001138) or the notes start at a sub-number ('3.1.1', 광진실업
+    20140814000037), so nothing is changed there."""
+    block = False
+    for tag, el in elements:
+        if tag not in ("P", "TITLE"):
+            continue
+        raw = "".join(el.itertext())
+        txt = " ".join((clean(raw) if clean else raw).split())
+        if block and (_IMPLICIT_START.match(txt) or _IMPLICIT_START_LONG.match(txt) or _OUR_COMPANY_START.match(txt)):
+            return True
+        block = block or bool(_ACCOUNTING_INFO_HEADING.match(txt))
+    return False
+
+
+def _implicit_opener(txt: str, generic: bool = True, skip_blocks: bool = False) -> bool:
     if _IMPLICIT_START.match(txt) or _IMPLICIT_START_LONG.match(txt):
         return True
     if not (generic and _R416C_GENERIC_OPENER):
+        return False
+    if skip_blocks and _ACCOUNTING_INFO_HEADING.match(txt):
         return False
     head = _extract_note_heading(txt)
     return head is not None and head[0] <= _GENERIC_OPEN_MAX_NO and len(txt) <= 400
@@ -159,6 +186,8 @@ def _implicit_zones(elements, body_table_ids: set[int], fixed_kind: Optional[str
     note_no = 0
     if generic and _R491_OTHER_MATTERS_BLOCK and _other_matters_only(elements, clean):
         generic = False
+    after_block = _R504_BLOCK_HEADING_OPENS_NOTHING and _note_opening_follows_block(elements, clean)   # R504
+    skip_blocks = generic and after_block
     for tag, el in elements:
         raw = "".join(el.itertext())
         txt = " ".join((clean(raw) if clean else raw).split())     # `clean`: a tree that keeps '&cr;' as text (the machine)
@@ -185,7 +214,8 @@ def _implicit_zones(elements, body_table_ids: set[int], fixed_kind: Optional[str
                 kinds.add(SEC_CONSOL_NOTE if m.group(1) == "연결" else SEC_SEP_NOTE)
                 continue
         if current is None:
-            if len(kinds) == 1 and tag in ("P", "TITLE") and _implicit_opener(txt, generic):
+            if len(kinds) == 1 and tag in ("P", "TITLE") and (
+                    _implicit_opener(txt, generic, skip_blocks) or (after_block and _OUR_COMPANY_START.match(txt))):
                 current, note_title, note_no = next(iter(kinds)), None, 0
             else:
                 continue

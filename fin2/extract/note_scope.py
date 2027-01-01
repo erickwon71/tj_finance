@@ -753,6 +753,44 @@ def prior_table_totals(keys, kinds, events, labels) -> set:
     return set(below)
 
 
+# R512 (2027-01-01, 상상인 20220816002380 separate table 32): a movement table prints a current block and then a prior block, and
+# both carry the same rows UNDER their end balance ('당반기말장부가액' / '취득원가' / '감가상각누계액' / '전기초장부가액' / ... /
+# '전반기말장부가액' / '취득원가' / '감가상각누계액'). The prior end balance closes only itself (R453: BLOCK_ONLY_ROW), so the
+# rows below it were stored as current figures. They are prior only when the table itself proves it: every row below the last
+# prior end repeats a row printed between the current end balance and the prior opening balance.
+_R512_ROWS_UNDER_PRIOR_END = True
+
+
+def rows_under_prior_end(keys, kinds, markers, labels) -> set:
+    """R512 - the rows below the last prior end balance that belong to the prior block. `keys` = the row keys of ONE table in
+    row order, `kinds` = {key: balance kind}, `markers` = {key: row marker}, `labels` = {key: label}."""
+    if not _R512_ROWS_UNDER_PRIOR_END:
+        return set()
+    ends = [i for i, key in enumerate(keys) if kinds.get(key) == PRIOR_END]
+    if not ends:
+        return set()
+    end = ends[-1]
+    opening = next((i for i in range(end - 1, -1, -1) if kinds.get(keys[i]) == PRIOR_OPEN), None)
+    if opening is None:
+        return set()
+    current_end = next((i for i in range(opening - 1, -1, -1) if kinds.get(keys[i]) == CURRENT_END), None)
+    if current_end is None:
+        return set()
+    below, above = keys[end + 1:], keys[current_end + 1:opening]
+    # a value-less banner between the blocks (blank spacer row read as prior) starts the prior block: the current rows end there
+    above = above[:next((i for i, k in enumerate(above) if k not in labels and markers.get(k) == 1), len(above))]
+    if not below or not above:
+        return set()
+    if any(kinds.get(k) is not None or markers.get(k) is not None for k in below + above):
+        return set()
+    if any(kinds.get(k) in (CURRENT_OPEN, CURRENT_END) for k in keys[opening:end]):
+        return set()
+    names = {re.sub(r"\s+", "", labels.get(k) or "") for k in above} - {""}
+    if not all(re.sub(r"\s+", "", labels.get(k) or "") in names for k in below):
+        return set()
+    return set(below)
+
+
 def balance_mark(label: str | None, raw_amounts):
     """R453 - the mark the extractor hands over for a balance row, None for any other row."""
     kind = balance_row_kind(label)
@@ -1092,7 +1130,10 @@ def prior_row_block_keys(lines, marks=None) -> set:
             out.add(key)
     for tab, seq in balance.items():                   # R482
         keys = [k for k in ordered if (k[0], k[1]) == tab]
-        out |= prior_table_totals(keys, {s[0]: s[1] for s in seq}, events, labels)
+        kinds = {s[0]: s[1] for s in seq}
+        out |= prior_table_totals(keys, kinds, events, labels)
+        if tab not in movement:
+            out |= rows_under_prior_end(keys, kinds, marker, labels)      # R512
     return out | cell_rows
 
 

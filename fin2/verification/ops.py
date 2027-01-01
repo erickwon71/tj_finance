@@ -1635,6 +1635,26 @@ def _zero_rows_by_r491(extract) -> bool:
         legacy_notes._R491_OTHER_MATTERS_BLOCK = True
 
 
+# R516: until R434 a sentence like '※ 재무제표에 대한 주석은 첨부된 검토보고서를 참조하시기 바랍니다' opened a note zone, so the
+# report's own 'other matters' tables behind it (bad debt, inventory, debt securities) were loaded as notes.
+_R516_DROP_ROWS_OF_REFERRED_NOTES = True
+
+
+def _notes_only_referred(file_path: str) -> bool:
+    """R516: may a zero-row extraction replace the loaded body rows because the document prints no notes at all?
+
+    True only when the statement section sends the reader elsewhere for the notes and prints neither a note marker nor a
+    note heading. The attachment need not be loaded (unlike R468): the rows are no notes either way."""
+    if not _R516_DROP_ROWS_OF_REFERRED_NOTES:
+        return False
+    from fin2.extract.legacy_notes import notes_only_referred
+    from parser.xml.dart_xml_parser import _parse_xml_file
+    from parser.xml.section_detector import assign_note_tables_with_titles
+
+    root = _parse_xml_file(Path(file_path))
+    return root is not None and not assign_note_tables_with_titles(root) and notes_only_referred(root)
+
+
 # R489: a reload also re-reads the saved attachment notes (note_lines.source_doc); before, only the body rows were rewritten
 # and the attachment rows stayed as the parser of their first load had read them.
 _R489_RELOAD_ATTACHMENT_NOTES = True
@@ -1731,7 +1751,8 @@ def _reload_note(rcept: str, reason: str, use_sd: bool = False) -> tuple[str, st
 
     lines = _extract()
     if (not any(l.statement == "note" for l in lines) and not _only_attachment_notes(rcept)
-            and not _body_notes_are_attached(rcept, file_path) and not _zero_rows_by_r491(_extract)):
+            and not _body_notes_are_attached(rcept, file_path) and not _zero_rows_by_r491(_extract)
+            and not _notes_only_referred(file_path)):
         return "failed", "주석 추출 0행 — 기존 적재를 지우지 않고 중단"
     try:
         with get_session() as s:

@@ -63,6 +63,10 @@ _R434B_SYMBOL_MARKER = True
 _SYMBOL_MARKER_RE = re.compile(
     r"(?:(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩⅪⅫ]+\.|\d+[.)]|\([0-9가-하]\)|[가-하][.)]|[▣■□◆◇●○◎▶▷※★☆])\s*)*"
     r"(?:당반기|당분기|당기|당)?(?:연결|별도|개별)?재무제표(?:등)?(?:에대한|의대한|에관한|의)?주석(?:사항)?(?:등)?(?:-계속)?")
+# R515-b: '1) 연결 제무제표 주석' / '2) 별도 제무제표 주석' (지엔씨에너지 20141124000082) - the misprint of 재무제표, basis printed.
+# Not '제무제표에 대한 주석사항': there the next line sends the reader to the attached report (유나이티드 20140829000363).
+_R515B_MISPRINTED_MARKER = True
+_MISPRINTED_MARKER_RE = re.compile(r"(?:(?:\d+|[가-하])[.)])*(?:연결|별도|개별)제무제표주석")
 
 
 def _is_note_marker(text: str, symbol: bool = True) -> bool:
@@ -71,6 +75,8 @@ def _is_note_marker(text: str, symbol: bool = True) -> bool:
         return True
     compact = re.sub(r"\s+", "", text)
     if len(compact) <= _MARKER_MAX_LEN and _ABOUT_MARKER_RE.fullmatch(compact) is not None:
+        return True
+    if symbol and _R515B_MISPRINTED_MARKER and _MISPRINTED_MARKER_RE.fullmatch(compact) is not None:
         return True
     # R434-b: '▣연결재무제표 주석' / '▣별도재무제표 주석' (a bullet symbol, no '에 대한') is the printed zone marker too
     return (symbol and _R434B_SYMBOL_MARKER and len(compact) <= _MARKER_MAX_LEN and _SYMBOL_MARKER_RE.fullmatch(compact) is not None
@@ -88,7 +94,7 @@ def _marker_kind(text: str) -> Optional[str]:
         return SEC_SEP_NOTE
     if "연결" in head:
         return SEC_CONSOL_NOTE
-    if "재무제표" in head:
+    if "재무제표" in head or "개별제무제표" in head:
         return SEC_SEP_NOTE
     return None
 
@@ -99,6 +105,58 @@ def _has_note_marker(elements, symbol: bool = True) -> bool:
         if txt and len(txt) <= _MARKER_MAX_LEN and _is_note_marker(txt, symbol) and _marker_kind(txt) is not None:
             return True          # a bare '주석' opens nothing (R6), so it is no marker
     return False
+
+
+# R515 (2027-01-01): the zone marker and the first note may be printed in ONE paragraph ('4. 재무제표에 대한 주석4.1. 일반사항
+# 서울옵토디바이스주식회사(이하 ...': 서울바이오시스 20140515000140). The 40-character limit of `_has_note_marker` (R434) sent
+# such a document to the marker-less path, which found nothing. Only a marker followed directly by an enumerated heading
+# counts; a sentence that sends the reader to an attached report is never one.
+_R515_GLUED_MARKER = True
+_GLUED_MARKER_RE = re.compile(
+    r"(?:(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩⅪⅫ]+\.|\d+[.)]|[가-하][.)]|※)*)\(?(?:연결|별도|개별)?\)?재무제표에?대한주석(?:사항)?[=\-]*"
+    r"(?:\(?\d{1,2}[.)]|[가-하][.)])")
+_REFERENCE_WORD = re.compile(r"첨부|별첨|참조|참고|생략|동일")
+_REFERENCE_SPAN = 110               # printed characters in which a reference sentence names the other document
+
+
+def _is_reference_sentence(txt: str) -> bool:
+    """'※ 재무제표에 대한 주석은 첨부된 검토보고서를 참조하시기 바랍니다': a marker phrase, but the notes are elsewhere."""
+    return len(txt) > _MARKER_MAX_LEN and _is_note_marker(txt) and _REFERENCE_WORD.search(txt[:_REFERENCE_SPAN]) is not None
+
+
+def _is_glued_marker(txt: str) -> bool:
+    return (_R515_GLUED_MARKER and len(txt) > _MARKER_MAX_LEN and _GLUED_MARKER_RE.match(re.sub(r"\s+", "", txt[:200])) is not None
+            and not _is_reference_sentence(txt) and _marker_kind(txt) is not None)
+
+
+def _has_glued_marker(elements) -> bool:
+    return any(tag in ("P", "TITLE") and _is_glued_marker(" ".join("".join(el.itertext()).split())) for tag, el in elements)
+
+
+def notes_only_referred(root) -> bool:
+    """R516: does the section print no notes of its own, only sentences sending the reader to another report?
+
+    True needs a reference sentence and NO note marker (short or glued) and NO note heading anywhere in the section."""
+    return only_referred(iter_section_elements(root, SEC_LEGACY_FS))
+
+
+def only_referred(elements, clean=None) -> bool:
+    """`notes_only_referred` on the section elements (`clean`: see `_implicit_zones`; the machine shares this test)."""
+    referred = False
+    for tag, el in elements:
+        raw = "".join(el.itertext())
+        txt = " ".join((clean(raw) if clean else raw).split())
+        if tag == "TABLE":
+            if len(txt) <= _MARKER_MAX_LEN and _is_note_marker(txt) and _marker_kind(txt) is not None:
+                return False                               # a one-cell heading table is a marker too (R416)
+        elif _is_reference_sentence(txt):
+            referred = True
+        elif len(txt) > _MARKER_MAX_LEN and "주석" in txt[:_MARKER_MAX_LEN] and _REFERENCE_WORD.search(txt[:_REFERENCE_SPAN]):
+            continue                                       # '1) 연결재무제표에 관한 주석- ... 검토보고서의 주석을 참고하여 주시기 바랍니다'
+        elif ((_is_note_marker(txt) and _marker_kind(txt) is not None) or _NOTE_ONLY_HEADING.match(txt)
+              or _IMPLICIT_START_LONG.match(txt)):
+            return False
+    return referred
 
 
 # R491 (2026-12-30): the report's own "other matters" block may be printed right after the statements
@@ -248,8 +306,13 @@ def _legacy_core(
     note_title: Optional[str] = None
     note_no = 0
     elements = iter_section_elements(root, SEC_LEGACY_FS)
+    implicit: dict[str, list[tuple]] = {}
+    glued = False
     if _R416C_IMPLICIT_ZONES and not _has_note_marker(elements, symbol):
-        return _implicit_zones(elements, body_table_ids)
+        implicit = _implicit_zones(elements, body_table_ids)
+        glued = _has_glued_marker(elements)                # R515
+        if not glued:
+            return implicit
     for tag, el in elements:
         if tag == "TABLE":
             txt = " ".join("".join(el.itertext()).split())
@@ -265,6 +328,9 @@ def _legacy_core(
             continue
         txt = " ".join("".join(el.itertext()).split())
         if not txt:
+            continue
+        if glued and _is_reference_sentence(txt):          # R515: the notes of this basis are in another report
+            current = None
             continue
         if _is_note_marker(txt, symbol):
             kind = _marker_kind(txt)
@@ -285,6 +351,8 @@ def _legacy_core(
         if head is not None and head[0] > note_no:        # same monotonic guard as the section pass
             note_no, name = head
             note_title = f"{note_no}. {name}"[:255]
+    for kind, tables in implicit.items():                  # R515: a basis without a glued marker keeps its implicit zone
+        result.setdefault(kind, tables)
     return result
 
 

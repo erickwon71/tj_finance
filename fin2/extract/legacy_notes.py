@@ -69,6 +69,29 @@ _R515B_MISPRINTED_MARKER = True
 _MISPRINTED_MARKER_RE = re.compile(r"(?:(?:\d+|[가-하])[.)])*(?:연결|별도|개별)제무제표주석")
 
 
+# R529 (2027-01-01): note headings numbered with the word itself: '주석1) 재무제표 작성기준', '주석2) ...', '주석3) 위험관리' (일신석재
+# 20141113000370). None of the heading patterns knew the form, so the document counted as one without any note heading: R491
+# opened no zone and the zero-row guard (R498) then deleted the loaded note rows. The word is dropped before the heading
+# patterns are tried; the closing bracket is required, so a reference ('주석 16 참조', '주석 6. 재고자산을 참조') is no heading.
+_R529_NOTE_WORD_NUMBER = True
+_NOTE_WORD_NUMBER = re.compile(r"^\s*주석\s*(\d{1,2})\s*[)）]\s*(?=[가-힣])")
+
+
+def _plain_heading(txt: str) -> str:
+    """R529: '주석1) 재무제표 작성기준' -> '1. 재무제표 작성기준'; any other text is returned unchanged."""
+    return _NOTE_WORD_NUMBER.sub(r"\1. ", txt, count=1) if _R529_NOTE_WORD_NUMBER else txt
+
+
+# R529: the next heading may be glued to the end of the paragraph before it ('... 근거를 사용하였습니다. 주석2) 유의적인 회계정책').
+_NOTE_WORD_NUMBER_TAIL = re.compile(r"[.다]\s*주석\s*(\d{1,2})\s*[)）]\s*([가-힣][가-힣\s]{1,29})$")
+
+
+def _zone_heading(txt: str) -> str:
+    """R529, inside an open zone only: the heading that governs what FOLLOWS this paragraph, else the text itself."""
+    m = _NOTE_WORD_NUMBER_TAIL.search(txt) if _R529_NOTE_WORD_NUMBER else None
+    return f"{m.group(1)}. {m.group(2)}" if m else _plain_heading(txt)
+
+
 def _is_note_marker(text: str, symbol: bool = True) -> bool:
     text = text.replace("[", "").replace("]", "")           # '2-2. [재무제표]에 대한 주석'
     if is_legacy_note_marker(text):
@@ -172,7 +195,7 @@ def only_referred(elements, clean=None) -> bool:
             referred = True
         elif len(txt) > _MARKER_MAX_LEN and "주석" in txt[:_MARKER_MAX_LEN] and _REFERENCE_WORD.search(txt[:_REFERENCE_SPAN]):
             continue                                       # '1) 연결재무제표에 관한 주석- ... 검토보고서의 주석을 참고하여 주시기 바랍니다'
-        elif ((_is_note_marker(txt) and _marker_kind(txt) is not None) or _NOTE_ONLY_HEADING.match(txt)
+        elif ((_is_note_marker(txt) and _marker_kind(txt) is not None) or _NOTE_ONLY_HEADING.match(_plain_heading(txt))
               or _IMPLICIT_START_LONG.match(txt)):
             return False
     return referred
@@ -243,7 +266,7 @@ def _other_matters_only(elements, clean=None) -> bool:
             continue
         raw = "".join(el.itertext())
         txt = " ".join((clean(raw) if clean else raw).split())
-        if _NOTE_ONLY_HEADING.match(txt) or _IMPLICIT_START_LONG.match(txt) or _NOTE_ONLY_WORDING.search(txt):
+        if _NOTE_ONLY_HEADING.match(_plain_heading(txt)) or _IMPLICIT_START_LONG.match(txt) or _NOTE_ONLY_WORDING.search(txt):
             return False
         block = block or bool(_OTHER_MATTERS_HEADING.match(txt))
     return block
@@ -265,6 +288,7 @@ def _implicit_zones(elements, body_table_ids: set[int], fixed_kind: Optional[str
         generic = False
     after_block = _R504_BLOCK_HEADING_OPENS_NOTHING and _note_opening_follows_block(elements, clean)   # R504
     skip_blocks = generic and after_block
+    word_numbered = False                                          # R529: the open zone numbers its notes '주석1)', '주석2)'
     for tag, el in elements:
         raw = "".join(el.itertext())
         txt = " ".join((clean(raw) if clean else raw).split())     # `clean`: a tree that keeps '&cr;' as text (the machine)
@@ -292,12 +316,18 @@ def _implicit_zones(elements, body_table_ids: set[int], fixed_kind: Optional[str
                 continue
         if current is None:
             if len(kinds) == 1 and tag in ("P", "TITLE") and (
-                    _implicit_opener(txt, generic, skip_blocks) or (after_block and _OUR_COMPANY_START.match(txt))):
+                    _implicit_opener(_plain_heading(txt), generic, skip_blocks) or (after_block and _OUR_COMPANY_START.match(txt))):
                 current, note_title, note_no = next(iter(kinds)), None, 0
+                word_numbered = _plain_heading(txt) != txt
             else:
                 continue
+        elif word_numbered and tag in ("P", "TITLE") and _OTHER_MATTERS_HEADING.match(txt):
+            # R529: a plain '1. 대손충당금 설정현황' is outside that numbering: the report's own block starts, the notes are over
+            current, generic = None, False
+            continue
         if tag not in ("P", "TITLE"):
             continue
+        txt = _zone_heading(txt)                               # R529
         if tag == "TITLE":
             if _NUMBERED_NOTE_TITLE.match(txt) and len(txt) < 60:
                 note_title = txt[:255]
@@ -460,6 +490,7 @@ def _legacy_core(
             current = referred                             # R523
         if current is None or tag not in ("P", "TITLE"):
             continue
+        txt = _zone_heading(txt)                               # R529
         if tag == "TITLE":
             if _NUMBERED_NOTE_TITLE.match(txt) and len(txt) < 60:
                 note_title = txt[:255]

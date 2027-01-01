@@ -304,7 +304,8 @@ _MN122_REFERENCE_OPENS_NOTHING = True
 # loader's own tests (`legacy_notes.reference_marks`, `is_debt_form_table`). Otherwise every table the loader now leaves out
 # would be reported missing.
 _MN125_REFERENCE_CLOSES_ZONE = True
-TOOL_VERSION = "mn125"   # supersedes the value above (R523)
+# mn126 (2027-01-01, R529): the shared zone test reads '주석1) 재무제표 작성기준' (일신석재 20141113000370) as a note opening.
+TOOL_VERSION = "mn126"   # supersedes the value above (R529)
 # mn94 (2026-12-29, note extra_table, KB금융 20180515001957 table 277): the qualifier strip of mn53 read the zero balance row
 # '전기말(기업회계기준서 제1109호 반영전) | -' as a prior banner and dropped the current adjustment rows below it. A printed dash
 # is a value: the loader (body_period_banner) takes no row with any amount text for a banner.

@@ -2,6 +2,7 @@
 import xml.etree.ElementTree as ET
 
 import parser.xml.dart_xml_parser as dxp
+from parser.common.amount_normalizer import parse_amount
 
 
 def _text(body: str, title: str = "3. 재무제표 주석") -> str:
@@ -36,6 +37,13 @@ def test_only_one_piece_is_tagged():
 
 def test_untagged_line_break_is_left_alone():
     assert _text("7,359\n,390 <SPAN>A</SPAN>").split() == ["7,359", ",390", "A"]
+
+
+def test_partly_joined_lone_number_is_left_to_the_reader():
+    # 20140829001008 separate table 4 '단기투자자산' (20,000): empty SPANs cut the run, '2 / 0,000' would be read by nobody
+    text = _text("<SPAN>2</SPAN>\n<SPAN></SPAN>\n<SPAN></SPAN>\n<SPAN>0,</SPAN>\n<SPAN>000</SPAN>")
+    assert text.split() == ["2", "0,", "000"]
+    assert parse_amount(text) == 20000
 
 
 def test_split_without_a_comma_is_left_alone():

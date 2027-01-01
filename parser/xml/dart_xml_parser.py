@@ -357,6 +357,8 @@ _R532_GAP = rb"(?:</SPAN>\s*" + _R532_OPEN + rb"|</SPAN>[ \t\r]*\n\s*|[ \t\r]*\n
 _R532_ANY = re.compile(rb"," + _R532_GAP + rb"\d|" + _R532_GAP + rb",")        # cheap test: most files have no such split
 _R532_RUN = re.compile(rb"(?<![\d,.])\d[\d,]*(?:" + _R532_GAP + rb"[\d,]+)+(?![\d.])")
 _R532_GAP_RE = re.compile(_R532_GAP)
+_ANY_TAG = re.compile(rb"<[^<>]*>")
+_R532_ONE_NUMBER = re.compile(rb"\(?-?\d{1,3}(?:,\d{3})+\)?")
 _R532_TAG_PAIR = re.compile(rb"</SPAN>\s*" + _R532_OPEN)
 
 
@@ -381,7 +383,13 @@ def _join_span_split_amount(raw: bytes) -> bytes:
 
     def cell(m):
         i = bisect.bisect_right(starts, m.start()) - 1
-        return m.group(0) if i < 0 or not notes[i] or b"</SPAN>" not in m.group(2) else _R532_RUN.sub(run, m.group(0))
+        if i < 0 or not notes[i] or b"</SPAN>" not in m.group(2):
+            return m.group(0)
+        out = _R532_RUN.sub(run, m.group(0))
+        # a cell that prints ONE number is read from all its pieces (R442, 3+ of them); joining only some of the pieces ('2', two
+        # empty SPANs, '0,' + '000': 20140829001008) would leave '2 / 0,000', which no reader takes - such a cell stays as it is
+        pieces = _ANY_TAG.sub(b"", out).split()
+        return m.group(0) if len(pieces) > 1 and _R532_ONE_NUMBER.fullmatch(b"".join(pieces)) else out
 
     return _CELL_BLOCK.sub(cell, raw)
 

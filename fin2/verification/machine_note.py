@@ -179,6 +179,7 @@ from fin2.extract.note_scope import body_period_banner as _body_period_banner
 from fin2.extract.note_scope import period_cell_prior_rows as _period_cell_prior_rows
 from fin2.extract.note_scope import blank_prior_pair_rows as _blank_prior_pair_rows
 from fin2.extract.note_scope import period_pair_prior_rows as _period_pair_prior_rows
+from fin2.extract.note_scope import period_total_prior_rows as _period_total_prior_rows
 _MN61_PAREN_MARKER = True              # mn61: a block marker may be printed in round brackets ('(당기)', '(전기)')
 _MN62_BANNER_WORD = re.compile(r"^[전당]\d?(?:분기|반기|기)(?:초말|말|초)?[>〉]?$")   # mn62: the whole lead is one period word ('전1분기>'), not '전기손익인식금융자산'
 _MN62_ANY_BANNER_ROW = True            # mn62: any short amount-free row that the loader reads as a period banner ('전 1분기>') opens a block
@@ -306,6 +307,8 @@ _MN122_REFERENCE_OPENS_NOTHING = True
 _MN125_REFERENCE_CLOSES_ZONE = True
 # mn126 (2027-01-01, R529): the shared zone test reads '주석1) 재무제표 작성기준' (일신석재 20141113000370) as a note opening.
 TOOL_VERSION = "mn126"   # supersedes the value above (R529)
+# mn127 (2027-01-01, R530): the prior total row ('전기 합계') below '당기 합계' and the rows between them are prior, as in the loader.
+TOOL_VERSION = "mn127"   # supersedes the value above (R530)
 # mn94 (2026-12-29, note extra_table, KB금융 20180515001957 table 277): the qualifier strip of mn53 read the zero balance row
 # '전기말(기업회계기준서 제1109호 반영전) | -' as a prior banner and dropped the current adjustment rows below it. A printed dash
 # is a value: the loader (body_period_banner) takes no row with any amount text for a banner.
@@ -1483,7 +1486,8 @@ def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
                         and _repeated_header_banner(marker_grid, i) is not None)):      # mn109
                     marker_grid[i][k] = ""                  # the word of this row opens no block
         prior_rows = (_prior_block_rows(marker_grid) | set(period_rows)      # mn34 (a)
-                      | _period_pair_prior_rows(grid_filled))                # mn123 (R517)
+                      | _period_pair_prior_rows(grid_filled)                 # mn123 (R517)
+                      | _period_total_prior_rows(grid_filled))               # mn127 (R530)
         for copies, target in ((False, st.amounts), (True, st.alt_amounts)):
             grid = mb._own_grid(tb, clean=_clean, copies=copies)
             flags_ok = len(grid) == len(blank_flags)

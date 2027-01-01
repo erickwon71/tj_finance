@@ -3284,7 +3284,8 @@ def _emit_note_lines(
             if emit_mark is not None:                                                          # R495
                 ends = [start for start, _ in row_starts[1:]] + [len(note_rows)]
                 _cells = [cells for _, cells in row_starts]
-                for i in {*_note_scope.period_cell_prior_rows(_cells), *_note_scope.period_pair_prior_rows(_cells)}:   # R517
+                for i in {*_note_scope.period_cell_prior_rows(_cells), *_note_scope.period_pair_prior_rows(_cells),   # R517
+                          *_note_scope.period_total_prior_rows(_cells)}:                       # R530
                     for _ro in range(row_starts[i][0], ends[i]):
                         emit_mark((basis, table_seq, _ro, _note_scope.PRIOR_CELL_ROW))
             if emit_mark is not None:                                                          # R471-c

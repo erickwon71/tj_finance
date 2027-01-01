@@ -1081,6 +1081,73 @@ def period_pair_prior_rows(rows) -> set:
     return prior
 
 
+# R530 (2027-01-01, order 0064): a table closes the current figures with '당기 합계' and prints the prior total below it, alone ('당기말 계' /
+# '전기말 계') or under the prior rows ('당기 합계' / '특수강' / '자동차부품' / '전기 합계'). The period word carries the total word, so it is no
+# exact marker (R411-c) and no balance word (R453), and the prior figures were stored as current ones.
+_R530_PERIOD_TOTAL_ROWS = True
+_R530_TOTAL = r"(?:합계|총계|소계|총합계|계)(?:액|금액)?"
+_R530_PERIOD_TOTAL = re.compile(
+    r"[<(\[]?(전|당)(?:기|[1-4]?분기|반기)(?:말|누적)?[>)\]]?" + _R530_TOTAL + r"[>)\]]?(?:\([^()]*\))?")
+_R530_BARE_TOTAL = re.compile(_R530_TOTAL + r"(?:\([^()]*\))?")
+_R530_CHANGE_ROW = re.compile(r"증감|증가|감소|차이|변동|차액")
+
+
+def _r530_item(label: str) -> str:
+    """The item name without its period: '2014.1.1~3.31' and '2015.1.1~3.31', '전 2/4분기' and '당 2/4분기' are the same item."""
+    return re.sub(r"\d+", "#", re.sub(r"^전(?=\d|기|분기|반기)", "당", label))
+
+
+def period_total_prior_rows(rows) -> set:
+    """R530 - indices of the prior rows told by a prior total row ('전기 합계'). `rows` = one list of cell texts per source row (header
+    rows may be included). Three printed shapes, nothing else:
+      (a) the prior total right below the current total or a bare '합계': that row only;
+      (b) rows between '당기 합계' and '전기 합계': the whole lower block, when at least half of its items are printed above '당기 합계'
+          too or name a prior fiscal term themselves ('<제21(전)기>'); an item only the prior period had is no objection;
+      (c) a table of such total rows only, in any order.
+    A change row ('증감') right below the prior total makes the table a calculation: nothing is taken out.
+    Shared with the verification side."""
+    if not _R530_PERIOD_TOTAL_ROWS:
+        return set()
+    seq = []                                                # (index, label, 1 prior total / 0 current total / None)
+    for i, row in enumerate(rows):
+        cells = [re.sub(r"\s+|&cr;", "", c or "") for c in row]
+        label = next((c for c in cells if c), "")
+        if not label or (_DASH_ONLY.fullmatch(label)):
+            continue
+        m = _R530_PERIOD_TOTAL.fullmatch(label)
+        printed = any(_R517_PRINTED_VALUE.fullmatch(c) for c in cells)
+        if m is not None:                                   # a total row may print two stacked amounts in one cell
+            printed = printed or any(c != label and re.search(r"\d", c) for c in cells)
+        seq.append((i, label, None if m is None or not printed else int(m.group(1) == "전"), printed))
+    if not any(kind == 1 for _, _, kind, _ in seq):
+        return set()
+    out: set = set()
+    body = [kind for _, _, kind, printed in seq if printed]
+    totals_only = None not in body and 0 in body
+    for at, (i, _, kind, _) in enumerate(seq):
+        if kind != 1:
+            continue
+        if at + 1 < len(seq) and _R530_CHANGE_ROW.search(seq[at + 1][1]):
+            continue
+        if totals_only:                                                                         # (c)
+            out.add(i)
+            continue
+        if at == 0:
+            continue
+        if seq[at - 1][2] == 0 or (seq[at - 1][3] and _R530_BARE_TOTAL.fullmatch(seq[at - 1][1])):      # (a)
+            out.add(i)
+            continue
+        start = next((j for j in range(at - 1, -1, -1) if seq[j][2] is not None), None)         # (b)
+        if start is None or seq[start][2] != 0:
+            continue
+        above = {_r530_item(label) for _, label, _, _ in seq[:start]}
+        between = seq[start + 1:at]
+        if 2 * sum(_r530_item(label) in above or period_rank(label) == 1 for _, label, _, _ in between) >= len(between):
+            out.update(j for j, _, _, _ in between)
+            out.add(i)
+    return out
+
+
 def prior_row_block_keys(lines, marks=None) -> set:
     """{(basis, table_seq, row_order)} of the note rows inside a prior-period row block (R411-c/d).
 

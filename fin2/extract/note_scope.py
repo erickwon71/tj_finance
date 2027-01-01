@@ -1044,6 +1044,43 @@ def blank_prior_pair_rows(rows) -> set:
     return {i for i, k in out if k in proved}
 
 
+# R517 (2027-01-01, 서연이화 20190401004335 separate table 65): a maturity table prints one row per period, '당기말 확정급여채무' and
+# below it '전기말 확정급여채무'. The period word carries the item name, so it is no exact marker (R411-c) and the prior row was stored
+# as a current figure. Such a row is prior when the WHOLE table is a comparison: every body row is '당…말 X' or '전…말 X' and each prior
+# row stands below the current row of the same X. Any other row leaves the table as it was: '당기말 이연법인세부채' / '전기말
+# 이연법인세부채' / '증가(감소)' is a calculation that needs the opening balance, and a table led by '전기말 X' is a movement table.
+_R517_PERIOD_PAIR_TABLE = True
+_R517_END_ROW = re.compile(r"(전|당)(?:기|[1-4]?분기|반기)말(.+)")
+_R517_PRINTED_VALUE = re.compile(r"[(△-]?\d{1,3}(?:,\d{3})*(?:\.\d+)?[)%]?|[-‐‑‒–—―－]+")
+
+
+def period_pair_prior_rows(rows) -> set:
+    """R517 - indices of the prior rows of a table made of '당…말 X' / '전…말 X' rows only. `rows` = one list of cell texts per
+    source row (a dash row counts as a row). Header rows on top are skipped: they print no amount and no dash.
+    Shared with the verification side."""
+    if not _R517_PERIOD_PAIR_TABLE:
+        return set()
+    current: set = set()
+    prior: set = set()
+    for i, row in enumerate(rows):
+        cells = [re.sub(r"\s+|&cr;", "", c or "") for c in row]
+        label = next((c for c in cells if c), "")
+        if not label:
+            continue
+        m = _R517_END_ROW.fullmatch(label)
+        if m is None:
+            if current or prior or any(_R517_PRINTED_VALUE.fullmatch(c) for c in cells):
+                return set()
+            continue
+        if m.group(1) == "당":
+            current.add(m.group(2))
+        elif m.group(2) in current:
+            prior.add(i)
+        else:
+            return set()
+    return prior
+
+
 def prior_row_block_keys(lines, marks=None) -> set:
     """{(basis, table_seq, row_order)} of the note rows inside a prior-period row block (R411-c/d).
 

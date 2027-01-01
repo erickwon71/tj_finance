@@ -3196,7 +3196,8 @@ def _emit_note_lines(
             corner_texts = [r[0].text for r in grid_rows[:n_header or 0] if r]                 # R476
             if emit_mark is not None:                                                          # R495
                 ends = [start for start, _ in row_starts[1:]] + [len(note_rows)]
-                for i in _note_scope.period_cell_prior_rows([cells for _, cells in row_starts]):
+                _cells = [cells for _, cells in row_starts]
+                for i in {*_note_scope.period_cell_prior_rows(_cells), *_note_scope.period_pair_prior_rows(_cells)}:   # R517
                     for _ro in range(row_starts[i][0], ends[i]):
                         emit_mark((basis, table_seq, _ro, _note_scope.PRIOR_CELL_ROW))
             if emit_mark is not None:                                                          # R471-c

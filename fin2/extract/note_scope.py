@@ -873,7 +873,35 @@ def term_block_marks(seq) -> dict:
     if not _R471_BARE_TERM_ROW_BLOCKS:
         return {}
     seq = list(seq)
-    return _term_block_marks(seq, True) or _term_block_marks(seq, False)
+    return _worded_term_marks(seq) or _term_block_marks(seq, True) or _term_block_marks(seq, False)
+
+
+# R471-f (2027-01-02, order 0079, TCC스틸 20190329003396 consolidated table 3): the printed term NUMBER can be wrong while the printed
+# period word is right: '제 61(당) 기' / '제 60(전) 기' / ... / '제 60(당) 기' / '제 59(전) 기', '제40(당)기1분기' / '제40(전)기', '제 58당) 기'
+# (lost bracket), or the term is spelled '23기(전기말)'. When EVERY fiscal-term row of the table prints 당 or 전 and the first one prints
+# 당, the word alone decides and the numbers are not compared.
+_R471F_PERIOD_WORD_DECIDES = True
+_WORDED_TERM = re.compile(
+    r"^(?=제|\d{1,3}기)제?\d{1,3}(?:기(?:말|[1-4]?분기|반기)?)?\(?(전전?|당)(?:기|[1-4]?분기|반기)?(?:말|초)?\)"
+    r"(?:[기말초반분누적계1-4]|\([\d.,~년월일*주]*\)|\*)*$")
+_WORDED_TERM_LIKE = re.compile(r"^제?\d{1,3}\D{0,3}[당전]")       # names a period word but is not read above
+
+
+def _worded_term_marks(seq) -> dict:
+    """R471-f - {key: 1 prior / 0 current} by the printed period word, empty unless every term row prints one."""
+    if not _R471F_PERIOD_WORD_DECIDES:
+        return {}
+    marks: dict = {}
+    for key, head, _ in seq:
+        word = re.sub(r"\s+|&cr;", "", head or "")
+        m = _WORDED_TERM.match(word)
+        if m is not None:
+            marks[key] = 0 if m.group(1) == "당" else 1
+            if len(marks) == 1 and marks[key] == 1:        # ascending table: left as before
+                return {}
+        elif bare_term_no(word) is not None or _WORDED_TERM_LIKE.match(word):
+            return {}
+    return marks if 1 in marks.values() else {}
 
 
 def _term_block_marks(seq, spellings: bool) -> dict:

@@ -216,7 +216,12 @@ _STATEMENT_ANCHOR_COLS = ("total_assets", "total_liabilities", "total_equity", "
                           "operating_income", "net_income", "cfo", "cfi", "cff")
 
 
-def build_corp(session, corp: str, year_min: int = 2015,
+# First fiscal year of the verified range (2015+ -> 2014+, user decision 2026-12-06). With 2015 as the
+# default a rebuild skipped FY2014: 691 corps had FY2014 rows older than their FY2015 rows (2027-01-01).
+DEFAULT_YEAR_MIN = 2014
+
+
+def build_corp(session, corp: str, year_min: int = DEFAULT_YEAR_MIN,
                bases=("consolidated", "separate")) -> int:
     """Build std_v3 rows for one corp. Returns number of rows written."""
     n = 0

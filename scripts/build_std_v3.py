@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sqlalchemy import text
 from collector.db import get_session, engine
 from collector.models import Base, StdFinancialV3, ExtendedFactV3
-from fin2.layer3.build import build_corp
+from fin2.layer3.build import DEFAULT_YEAR_MIN, build_corp
 from fin2.standardize.calendar_v3 import calendarize_corp_v3
 
 
@@ -52,7 +52,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--corp", help="쉼표구분 corp_code (지정 시 그것만)")
     ap.add_argument("--all", action="store_true", help="report_lines 보유 전 corp")
-    ap.add_argument("--year-min", type=int, default=2015)
+    ap.add_argument("--year-min", type=int, default=DEFAULT_YEAR_MIN,
+                    help=f"first fiscal year to rebuild (default {DEFAULT_YEAR_MIN}; full retro rebuilds use 1990)")
     ap.add_argument("--shard", help="a/n 분할")
     ap.add_argument("--limit", type=int)
     ap.add_argument("--no-calendar", action="store_true",

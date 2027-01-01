@@ -207,7 +207,7 @@ _WRAPPED_ORDINAL_LABEL = re.compile(r"\d\s*(?:\n|&cr;)\s*우선주")
 # drops the prior term block (R411); here the term was not the leading word of an exact marker, so its amounts stayed
 # current and were reported missing. See _nested_term_prior_spans.
 _MN119_NESTED_TERM_PRIOR = True
-TOOL_VERSION = "mn123"   # mn123 (R517): the '전기말 X' rows of a table made of '당기말 X' / '전기말 X' rows only are prior, by the loader's own function (서연이화 20190401004335 table 65); mn122 (R516): see _MN122_REFERENCE_OPENS_NOTHING; mn121 (R471-e): the shared term test also marks a (전) term block below a (당) one with no shared item label (에스엠국일 20240516000579 table 68);mn120 (R504): the shared implicit zones open at '1. 당사의 개요' behind the accounting-information block (오리엔트정공 20140515001594 table 9); mn119: a prior fiscal term printed beside a rowspan category opens a prior block over the term cell's own rows (세진티에스 20170512002784 table 4); mn118: a label wrapped after its ordinal ('2' / '우선주...') is a label (대신증권 20220516001852 table 106); mn117 (R471-d): the shared term test (`note_scope.bare_term_no`) reads more spellings ('제42기당분기', '제14기(2013년)', '제8(당)기말'), so the older blocks below are prior on the source side too; mn116: a wrapped bracketed amount is no label cell (S-Oil 20150331002919 table 110);mn114: a stored total in a row whose label is a sentence naming a price per share clears its missing cell (SK 20260318001157 table 1126);mn113:a balance row may repeat its balance word in the next cell or print a remark in the '비고' column (휴럼 20211115002419 table 70);mn111: a total printed beside a stacked cell is no missing cell when the DB holds it (_undisplace_stack_totals); mn110 (R501): the value-less '전기말' row of a '당기말' / '전기말' pair under one name is no repeated header, it opens no prior block (에코프로 20170330001241 table 200); mn109 (R476): a repeated period header with a BLANK label cell ('' | 전기말 | 전기) opens the prior block too (mn89 read the labelled form only; 17 reloaded filings gave 197 false missing cells); mn108:a source table already stored in full by another DB table yields no missing cell; mn107 (R495): rows whose period cell beside the name says 전기 are prior rows
+TOOL_VERSION = "mn125"   # mn125 (R523): see _MN125_REFERENCE_CLOSES_ZONE; mn123 (R517): the '전기말 X' rows of a table made of '당기말 X' / '전기말 X' rows only are prior, by the loader's own function (서연이화 20190401004335 table 65); mn122 (R516): see _MN122_REFERENCE_OPENS_NOTHING; mn121 (R471-e): the shared term test also marks a (전) term block below a (당) one with no shared item label (에스엠국일 20240516000579 table 68);mn120 (R504): the shared implicit zones open at '1. 당사의 개요' behind the accounting-information block (오리엔트정공 20140515001594 table 9); mn119: a prior fiscal term printed beside a rowspan category opens a prior block over the term cell's own rows (세진티에스 20170512002784 table 4); mn118: a label wrapped after its ordinal ('2' / '우선주...') is a label (대신증권 20220516001852 table 106); mn117 (R471-d): the shared term test (`note_scope.bare_term_no`) reads more spellings ('제42기당분기', '제14기(2013년)', '제8(당)기말'), so the older blocks below are prior on the source side too; mn116: a wrapped bracketed amount is no label cell (S-Oil 20150331002919 table 110);mn114: a stored total in a row whose label is a sentence naming a price per share clears its missing cell (SK 20260318001157 table 1126);mn113:a balance row may repeat its balance word in the next cell or print a remark in the '비고' column (휴럼 20211115002419 table 70);mn111: a total printed beside a stacked cell is no missing cell when the DB holds it (_undisplace_stack_totals); mn110 (R501): the value-less '전기말' row of a '당기말' / '전기말' pair under one name is no repeated header, it opens no prior block (에코프로 20170330001241 table 200); mn109 (R476): a repeated period header with a BLANK label cell ('' | 전기말 | 전기) opens the prior block too (mn89 read the labelled form only; 17 reloaded filings gave 197 false missing cells); mn108:a source table already stored in full by another DB table yields no missing cell; mn107 (R495): rows whose period cell beside the name says 전기 are prior rows
 # mn108 (2026-12-30, note missing_row, 서울반도체 20230515002933 consolidated table 33 / 아이씨디 20240516002212 table 72):
 # a DB table with no exact counterpart (its source side lost a row or reads label amounts) was paired with a source table
 # that another DB table already holds value for value, and every amount of that table it lacks was reported as missing.
@@ -299,6 +299,11 @@ _MN95_SENTENCE_IS_NO_MARKER = True
 # mn122 (2027-01-01, R516): a document whose only marker phrases are sentences sending the reader to an attached report
 # (세원정공 20140303000364) prints no notes; the bad debt / inventory tables behind such a sentence are no note tables.
 _MN122_REFERENCE_OPENS_NOTHING = True
+# mn125 (2027-01-01, R523): a line that only sends the reader to the attached report ('별첨 연결재무제표에 대한 주석 참조', 아시아종묘
+# 20141229000301) closes a zone instead of opening one, and the report form's debt securities tables are no note tables - the
+# loader's own tests (`legacy_notes.reference_marks`, `is_debt_form_table`). Otherwise every table the loader now leaves out
+# would be reported missing.
+_MN125_REFERENCE_CLOSES_ZONE = True
 # mn94 (2026-12-29, note extra_table, KB금융 20180515001957 table 277): the qualifier strip of mn53 read the zero balance row
 # '전기말(기업회계기준서 제1109호 반영전) | -' as a prior banner and dropped the current adjustment rows below it. A printed dash
 # is a value: the loader (body_period_banner) takes no row with any amount text for a banner.
@@ -1350,7 +1355,6 @@ def _legacy_zone_tables(root) -> list:
     out: list = []
     elements: list = []                     # mn84: (TAG, element) of the section, the shape `legacy_notes` reads
     inside = False
-    current = None
     for el in root.iter():
         tag = el.tag.lower() if isinstance(el.tag, str) else ""
         if tag.startswith("section"):
@@ -1372,9 +1376,21 @@ def _legacy_zone_tables(root) -> list:
         if nested:
             continue
         elements.append((tag.upper(), el))
+    clean = lambda t: t.replace("&cr;", " ")                                         # noqa: E731
+    closing, ignored = ln.reference_marks(elements, clean) if _MN125_REFERENCE_CLOSES_ZONE else (set(), set())
+    current = referred = None
+    for upper_tag, el in elements:
+        tag = upper_tag.lower()
+        if id(el) in ignored:
+            referred = ln.ignored_marker_kind(" ".join(clean("".join(el.itertext())).split())) or referred
+            continue
         txt = " ".join("".join(el.itertext()).split())
         # mn36: the printed line breaks '&cr;' are no text; '&cr;나. 연결재무제표 주석&cr;' is the marker '나. 연결재무제표 주석'
         marker_txt = " ".join(txt.replace("&cr;", " ").split())
+        if id(el) in closing:
+            referred = ln._marker_kind(marker_txt) or current or referred
+            current = None
+            continue
         if tag == "table":
             if len(txt) <= ln._MARKER_MAX_LEN and marker_txt and ln._is_note_marker(marker_txt):
                 current = ln._marker_kind(marker_txt)
@@ -1384,6 +1400,8 @@ def _legacy_zone_tables(root) -> list:
             continue
         if marker_txt and ln._is_note_marker(marker_txt):
             current = ln._marker_kind(marker_txt)
+        elif current is None and referred is not None and tag in ("p", "title") and ln.reopens_notes(marker_txt):
+            current = referred
     # mn95: like the loader, only a SHORT line is a zone marker. Without one the walk above may still have opened a
     # LATE zone at a sentence that quotes the notes ('당사는 재무제표에 대한 주석 11에서 설명하는 바와 같이 ...'), and the
     # note tables in front of it, which the loader reads through the implicit zones, had no source. They are ADDED to
@@ -1392,7 +1410,7 @@ def _legacy_zone_tables(root) -> list:
     if _MN122_REFERENCE_OPENS_NOTHING and out and ln.only_referred(elements, clean=lambda t: t.replace("&cr;", " ")):
         out = []                                # mn122 (R516): the walk above opened at '주석은 첨부된 검토보고서를 참조 ...'
     if (not out or sentence_opened) and _MN84_IMPLICIT_ZONES and ln._R416C_IMPLICIT_ZONES \
-            and not ln._has_note_marker(elements):
+            and not ln._has_note_marker(elements, skip=closing | ignored):
         # mn84: no statement table ids here; the loader's title test closes a zone, the data table check is below
         # only a real note opening ('일반 사항', '작성기준', '회계정책') opens a zone here, never the loader's generic
         # numbered heading: that one also opens on '대손충당금 설정현황', whose tables are no financial-statement notes
@@ -1410,7 +1428,7 @@ def _legacy_zone_tables(root) -> list:
         walked = {id(el) for _, el in out}
         order = {id(el): i for i, (_, el) in enumerate(elements)}
         out = sorted(out + [x for x in found if id(x[1]) not in walked], key=lambda x: order.get(id(x[1]), 0))
-    return out
+    return [x for x in out if not ln.is_debt_form_table(x[1])] if _MN125_REFERENCE_CLOSES_ZONE else out
 
 
 def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:

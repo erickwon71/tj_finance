@@ -1620,19 +1620,24 @@ _R498_DROP_OTHER_MATTERS_ROWS = True
 
 
 def _zero_rows_by_r491(extract) -> bool:
-    """R498: is R491 the only reason this extraction has no note rows?
+    """R498: is R491 (or R523, which drops the tables behind a line that only refers to the attached report) the only reason
+    this extraction has no note rows?
 
-    `extract()` re-reads the same document. With R491 off it must find note tables again: then the document was read
-    well and R491 alone removed them. Still zero = something else went wrong, and the loaded rows are kept."""
+    `extract()` re-reads the same document. With these rules off it must find note tables again: then the document was read
+    well and the rules alone removed them. Still zero = something else went wrong, and the loaded rows are kept."""
     from fin2.extract import legacy_notes
 
     if not (_R498_DROP_OTHER_MATTERS_ROWS and legacy_notes._R491_OTHER_MATTERS_BLOCK):
         return False
-    legacy_notes._R491_OTHER_MATTERS_BLOCK = False
+    switches = ("_R491_OTHER_MATTERS_BLOCK", "_R523_REFERENCE_IS_NO_MARKER", "_R523B_DEBT_FORM_TABLES")
+    saved = {name: getattr(legacy_notes, name) for name in switches}
+    for name in switches:
+        setattr(legacy_notes, name, False)
     try:
         return any(l.statement == "note" for l in extract())
     finally:
-        legacy_notes._R491_OTHER_MATTERS_BLOCK = True
+        for name, value in saved.items():
+            setattr(legacy_notes, name, value)
 
 
 # R516: until R434 a sentence like '※ 재무제표에 대한 주석은 첨부된 검토보고서를 참조하시기 바랍니다' opened a note zone, so the

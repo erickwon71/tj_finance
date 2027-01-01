@@ -95,5 +95,7 @@ def test_ops_reads_the_document_and_honours_the_switch(tmp_path, monkeypatch):
 def test_machine_opens_no_zone_at_a_reference_sentence(monkeypatch):
     doc = "<body><section-1><title>XI. 재무제표 등</title>" + REF_S + _note_table("매출채권") + "</section-1></body>"
     assert mn._legacy_zone_tables(html.fromstring(doc)) == []
+    monkeypatch.setattr(mn, "_MN125_REFERENCE_CLOSES_ZONE", False)          # R523 covers the same sentence; each switch alone
+    assert mn._legacy_zone_tables(html.fromstring(doc)) == []
     monkeypatch.setattr(mn, "_MN122_REFERENCE_OPENS_NOTHING", False)
     assert len(mn._legacy_zone_tables(html.fromstring(doc))) == 1

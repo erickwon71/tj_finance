@@ -99,8 +99,10 @@ def _marker_kind(text: str) -> Optional[str]:
     return None
 
 
-def _has_note_marker(elements, symbol: bool = True) -> bool:
+def _has_note_marker(elements, symbol: bool = True, skip: frozenset | set = frozenset()) -> bool:
     for tag, el in elements:
+        if id(el) in skip:                                 # R523
+            continue
         txt = " ".join("".join(el.itertext()).split())
         if txt and len(txt) <= _MARKER_MAX_LEN and _is_note_marker(txt, symbol) and _marker_kind(txt) is not None:
             return True          # a bare '주석' opens nothing (R6), so it is no marker
@@ -293,6 +295,87 @@ def _implicit_zones(elements, body_table_ids: set[int], fixed_kind: Optional[str
     return result
 
 
+# R523 (2027-01-01): a printed line that only SENDS the reader to the attached report is no zone marker, whatever its length or
+# tag: the one-cell table '별첨 연결재무제표에 대한 주석 참조' under every statement (아시아종묘 20141229000301: cash flow statement and
+# balance sheet read as notes), the SPAN '2. 재무제표에 대한 주석' inside the paragraph '2. 재무제표에 대한 주석- ... 검토보고서의 주석을
+# 참고하시기 바랍니다' (비에이치아이 20140828000624: bad debt, inventory and debt securities tables read as notes), and a marker line
+# whose next line is such a sentence. It closes an open zone; only a standard note opening ('1. 회사의 개요') behind it opens one again.
+_R523_REFERENCE_IS_NO_MARKER = True
+# '재무제표에 대한 주석 17을 참조' quotes one note from inside the notes: it refers to nothing outside
+_QUOTES_ONE_NOTE = re.compile(r"주석\(?\d+(?:[^\d.]|$)")
+# only ANOTHER document counts: 'III. 재무에 관한 사항을 참조' (20140530001750) and '- 계속 34. 현금흐름표 ... 동일합니다' (20140515000393)
+# stand in front of, or inside, notes printed in this very section
+_OTHER_DOCUMENT = re.compile(r"첨부|별첨|(?:검토|감사)\s*보고")
+# a note subject behind a reference line: some notes are printed here after all ('- . 유형자산', 20140813000396). Bad debt, inventory
+# and debt securities are left out: the report form prints those itself.
+_NOTE_SUBJECT = re.compile(
+    r"^[\s\d().\-·가-하]{0,10}?(?:유형\s*자산|무형\s*자산|투자\s*부동산|현금\s*및\s*현금|차입금|범주별|금융\s*상품의|법인세|퇴직\s*급여|"
+    r"확정\s*급여|특수\s*관계|우발|영업\s*부문|부문\s*정보|부문별|주당|자본금|판매비|비용의\s*성격|관계\s*기업|종속\s*기업|연결\s*대상)")
+# R523-b: the report form's own tables of issued debt securities ('5. 채무증권 발행실적 등') are never notes
+_R523B_DEBT_FORM_TABLES = True
+_DEBT_FORM_TABLE = re.compile(
+    r"(?:\(기준일:[^()]{0,30}\))?(?:\(단위:[^()]{0,20}\))?(?:발행회사증권종류발행방법발행일자|잔여만기(?:10일이하10일초과|1년이하1년초과))")
+
+
+def _text_of(el, clean=None) -> str:
+    raw = "".join(el.itertext())
+    return " ".join((clean(raw) if clean else raw).split())
+
+
+def _sends_elsewhere(txt: str) -> bool:
+    return (_is_note_marker(txt) and _REFERENCE_WORD.search(txt[:_REFERENCE_SPAN]) is not None
+            and _OTHER_DOCUMENT.search(txt[:_REFERENCE_SPAN]) is not None
+            and _QUOTES_ONE_NOTE.search(re.sub(r"\s+", "", txt[:_REFERENCE_SPAN])) is None)
+
+
+def reference_marks(elements, clean=None) -> tuple[set[int], set[int]]:
+    """R523: (`id()` of the elements that send the reader elsewhere, `id()` of the marker elements that belong to them)."""
+    closing: set[int] = set()
+    ignored: set[int] = set()
+    if not _R523_REFERENCE_IS_NO_MARKER:
+        return closing, ignored
+    fresh: list = []                                       # marker lines with no text or table behind them yet
+    for tag, el in elements:
+        if id(el) in ignored:
+            continue
+        txt = _text_of(el, clean)
+        if not txt:
+            continue
+        if tag == "TABLE" and len(txt) > _MARKER_MAX_LEN:
+            fresh = []
+        elif _sends_elsewhere(txt):
+            closing.add(id(el))
+            ignored.update(id(d) for d in el.iterdescendants())
+            ignored.update(id(d) for m in fresh for d in m.iter())
+            fresh = []
+        elif len(txt) <= _MARKER_MAX_LEN and _is_note_marker(txt) and _marker_kind(txt) is not None:
+            fresh.append(el)
+        elif fresh and len(txt) <= _REFERENCE_SPAN and _OTHER_DOCUMENT.search(txt) and _REFERENCE_WORD.search(txt):
+            closing.add(id(el))
+            ignored.update(id(d) for d in el.iterdescendants())
+            ignored.update(id(d) for m in fresh for d in m.iter())
+            fresh = []
+        elif not any(el in m.iterdescendants() for m in fresh):
+            fresh = []
+    return closing, ignored
+
+
+def ignored_marker_kind(txt: str) -> Optional[str]:
+    """R523: the basis a marker line inside a reference names ('2. 재무제표에 대한 주석' of '... 연결재무제표 및 재무제표에 대한 주석은 첨부된 ...')."""
+    return _marker_kind(txt) if len(txt) <= _MARKER_MAX_LEN and _is_note_marker(txt) else None
+
+
+def reopens_notes(txt: str) -> bool:
+    """R523: a note opening or a note subject printed behind a reference line: notes are in this document after all."""
+    return bool(_IMPLICIT_START.match(txt) or _IMPLICIT_START_LONG.match(txt) or _OUR_COMPANY_START.match(txt)
+                or _NOTE_SUBJECT.match(txt))
+
+
+def is_debt_form_table(table) -> bool:
+    """R523-b: a '채무증권 발행실적' / '미상환 잔액' table of the report form, by its fixed printed header."""
+    return _R523B_DEBT_FORM_TABLES and _DEBT_FORM_TABLE.match(re.sub(r"\s+", "", "".join(table.itertext()))[:120]) is not None
+
+
 def _legacy_core(
     root, body_table_ids: set[int], symbol: bool,
 ) -> dict[str, list[tuple]]:
@@ -308,12 +391,26 @@ def _legacy_core(
     elements = iter_section_elements(root, SEC_LEGACY_FS)
     implicit: dict[str, list[tuple]] = {}
     glued = False
-    if _R416C_IMPLICIT_ZONES and not _has_note_marker(elements, symbol):
-        implicit = _implicit_zones(elements, body_table_ids)
+    closing, ignored = reference_marks(elements)           # R523
+    if _R416C_IMPLICIT_ZONES and not _has_note_marker(elements, symbol, closing | ignored):
+        # a document whose only markers were references opens at a standard note opening, never at '3. 대손충당금 설정현황'
+        # (also when every reference is a long sentence: 동부증권 20140814001137 '3. 대 손충당금 설정 현황')
+        prints_notes = any(tag in ("P", "TITLE") and reopens_notes(_text_of(el)) for tag, el in elements)
+        was_marked = _has_note_marker(elements, symbol)    # True only when R523 took the markers away
+        referred_only = _R523_REFERENCE_IS_NO_MARKER and (was_marked or (only_referred(elements) and not prints_notes))
+        implicit = _implicit_zones(elements, body_table_ids, generic=not referred_only)
         glued = _has_glued_marker(elements)                # R515
-        if not glued:
+        if not glued and not (was_marked and prints_notes):
             return implicit
+    referred: Optional[str] = None                         # R523: basis of the last reference line
     for tag, el in elements:
+        if id(el) in ignored:
+            referred = ignored_marker_kind(_text_of(el)) or referred
+            continue
+        if id(el) in closing:
+            referred = _marker_kind(_text_of(el)) or current or referred
+            current, note_title, note_no = None, None, 0
+            continue
         if tag == "TABLE":
             txt = " ".join("".join(el.itertext()).split())
             if len(txt) <= _MARKER_MAX_LEN and _is_note_marker(txt, symbol):
@@ -338,6 +435,8 @@ def _legacy_core(
                 note_title, note_no = None, 0
             current = kind
             continue
+        if current is None and referred is not None and tag in ("P", "TITLE") and reopens_notes(txt):
+            current = referred                             # R523
         if current is None or tag not in ("P", "TITLE"):
             continue
         if tag == "TITLE":
@@ -364,10 +463,10 @@ def legacy_note_tables_with_titles(
     no marker, the separate notes carry '2) 별도 재무제표 주석'). Nothing found before is dropped: a basis the new
     reading does not produce keeps the tables of the old reading."""
     res = _legacy_core(root, body_table_ids, True)
-    if not _R434B_SYMBOL_MARKER:
-        return res
-    old = _legacy_core(root, body_table_ids, False)
-    for kind, tables in old.items():
-        if kind not in res:
-            res[kind] = tables
-    return res
+    if _R434B_SYMBOL_MARKER:
+        old = _legacy_core(root, body_table_ids, False)
+        for kind, tables in old.items():
+            if kind not in res:
+                res[kind] = tables
+    kept = {kind: [t for t in tables if not is_debt_form_table(t[0])] for kind, tables in res.items()}     # R523-b
+    return {kind: tables for kind, tables in kept.items() if tables}

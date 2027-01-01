@@ -179,9 +179,10 @@ def _row_code(label: str | None) -> str | None:
 
 
 def extract_fx_cell(raw: str | None, *, label: str | None, col_label: str | None,
-                    declaration: str | None = None) -> list[FxAmount]:
+                    declaration: str | None = None, row_is_foreign: bool = False) -> list[FxAmount]:
     """The major-currency amounts printed in one note cell. [] when the cell has none or its
-    currency is not certain."""
+    currency is not certain. `row_is_foreign` (R514): the row's code is the unit of the cell, as if the
+    column header said foreign amount -> evidence row_code."""
     text = _norm(raw)
     if not text or len(text) > 200:
         return []
@@ -200,10 +201,11 @@ def extract_fx_cell(raw: str | None, *, label: str | None, col_label: str | None
             out.append(FxAmount(len(out), code, -amt if neg else amt, ev,
                                 declared_scale_for(code, decl), whole.strip()[:64]))
         return out
-    return _header_based(text, label, col_label, decl)
+    return _header_based(text, label, col_label, decl, row_is_foreign)
 
 
-def _header_based(text: str, label: str | None, col_label: str | None, decl: str | None):
+def _header_based(text: str, label: str | None, col_label: str | None, decl: str | None,
+                  row_is_foreign: bool = False):
     m = _PURE_NUM_RE.match(text)
     if not m:
         return []
@@ -219,7 +221,7 @@ def _header_based(text: str, label: str | None, col_label: str | None, decl: str
     row = _row_code(label)
     if hdr and row and hdr != row:
         return []
-    marked = any("외화" in s for s in segs)
+    marked = row_is_foreign or any("외화" in s for s in segs)
     row_marked = any("외화" in s for s in row_segs)
     if hdr and marked:
         ev = "header_foreign"

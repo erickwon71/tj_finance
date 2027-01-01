@@ -3292,10 +3292,12 @@ def _emit_note_lines(
                         or (col_idx < len(row.raw_amounts)
                             and is_broken_ungrouped_cell(row.raw_amounts[col_idx])))
                     raw = row.raw_amounts[col_idx] if col_idx < len(row.raw_amounts) else ""
+                    fx_row = (cu.row_is_foreign_amount(row.account_name, col_idx)                # R514
+                              and not _CELL_OWN_WON_RE.search(raw.strip()))
                     if emit_fx is not None and _R370_NOTE_FX_AMOUNTS:
                         for fx in extract_fx_cell(raw, label=row.account_name,
                                                   col_label=row_col_labels.get(col_idx),
-                                                  declaration=cu.raw_decl):
+                                                  declaration=cu.raw_decl, row_is_foreign=fx_row):
                             emit_fx(NoteFxRow(
                                 corp_code=corp_code, rcept_no=rcept_no,
                                 report_fiscal_year=report_fiscal_year,
@@ -3309,6 +3311,7 @@ def _emit_note_lines(
                     own_unit = _units.row_label_own_unit(row.account_name)            # R302
                     share_row = (_units.row_label_is_share_count(row.account_name)    # R300
                                  or own_unit == "non_money"
+                                 or (fx_row and tail_first is None)                   # R514
                                  or _units.row_label_is_tailed_share_count(row.account_name, row_col_labels.get(col_idx))  # R508
                                  or (col_idx in rate_group_cols                       # R458: a rate in such a column
                                      and not _CELL_OWN_WON_RE.search(raw.strip())

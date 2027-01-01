@@ -424,6 +424,31 @@ def column_mark_is_currency_only(col_label: str | None) -> bool:
     return not column_is_non_money(">".join(_R497_CURRENCY_MARK_RE.sub("", s) or "-" for s in segs))
 
 
+# R514 (2027-01-01, 한화엔진 20160516002971 table 122 '(단위 : USD, EUR, JPY, 천원)', row 'KEB하나은행 | USD | 24,634,980'): a commitment /
+# guarantee table prints the currency of each ROW in its own column and one amount column for all of them. The declaration names that
+# currency beside 천원, so the USD row is in USD, but the amount column got the won unit: 24,634,980 USD stored as 24,634,980,000 won.
+# Such a cell is no won amount (value_won NULL, print in value_raw, foreign amount in note_fx_amounts). Only where the declared
+# currency has no other place in the table (no foreign column, no won-equivalent column) and the column is a limit, guarantee,
+# drawn or plain amount. Valuation, gain/loss and asset/liability columns keep the won reading: there the currency rows add up to
+# the printed total (668 of the 678 columns where they do), so the code names the exposure, not the unit. Switch for the A/B.
+_R514_CURRENCY_CODE_ROWS = True
+_R514_ROW_RE = re.compile(r"[(\[]?(" + _R497_CODE + r"|RMB)[)\]]?")
+_R514_NOT_ROW_RE = re.compile(r"원화|환산|환율|민감도")
+_R514_OTHER_READING_COL_RE = re.compile(_R497_CODE + r"|RMB|\$|달러|외화|엔화|위안|유로|원화|환산|환율|KRW")
+_R514_COL_RE = re.compile(r"한도|약정|보증(?!금$)|실행|사용|최고액|부보|담보|설정|차입금|대출|여신|잔액|잔여|계약금액|^금액")
+_R514_NOT_COL_RE = re.compile(r"손익|이익|손실|평가|공정가치|장부|자산|부채|자본|매도|매입")
+_R514_NAMES = {"USD": ("USD", "달러", "US$"), "EUR": ("EUR", "유로"), "JPY": ("JPY", "엔"), "CNY": ("CNY", "RMB", "위안"),
+               "RMB": ("RMB", "CNY", "위안")}
+
+
+def row_currency_code(row_label: str | None) -> str | None:
+    """R514 - the currency code that is the whole last segment of the row label ('KEB하나은행>USD'), else None."""
+    if not row_label or _R514_NOT_ROW_RE.search(re.sub(r"\s+", "", row_label)):
+        return None
+    m = _R514_ROW_RE.fullmatch(row_label.split(">")[-1].strip())
+    return m.group(1) if m else None
+
+
 # R300 - a ROW whose label (last segment) names a share count ('발행주식수', '가중평균유통보통주식수(주)',
 # '발행한 주식의 수') holds shares, not won, whatever the column header says: the header of such a table
 # is the period ('당분기말>50,000,000주>500원'), so the column rule above never fires and the count was
@@ -689,6 +714,21 @@ class ColumnUnits:
         if not column_is_money(label):
             return SRC_UNDET
         return SRC_INHERITED if self.inherited else SRC_COL_MONEY
+
+    def row_is_foreign_amount(self, row_label: str | None, col_idx: int) -> bool:
+        """R514 - True when the row's own currency code, not the won unit of the mixed declaration, is the unit of this cell."""
+        if not _R514_CURRENCY_CODE_ROWS or self.kind != MIXED:
+            return False
+        code = row_currency_code(row_label)
+        if code is None:
+            return False
+        decl = " ".join(self.tokens).upper()         # the unit tokens, not the prose of a caption ('지급보증 USD 340,000')
+        if not any(n in decl for n in _R514_NAMES.get(code, (code,))):
+            return False
+        if any(_R514_OTHER_READING_COL_RE.search(s) for lbl in self.col_labels.values() for s in label_segments(lbl)):
+            return False
+        segs = [re.sub(r"\s+", "", s) for s in label_segments(self.col_labels.get(col_idx))]
+        return bool(segs and _R514_COL_RE.search(segs[-1]) and not any(_R514_NOT_COL_RE.search(s) for s in segs))
 
     def won_equivalent_unit(self, row_label: str | None, col_idx: int, raw: str | None) -> tuple[int, str] | None:
         """R497 - (multiplier, unit_source) of a cell in a currency column whose ROW says the amount is won, else None.

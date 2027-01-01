@@ -145,6 +145,22 @@ def is_split_grouped_amount(text: str) -> bool:
     return bool(_R442_JOINED_RE.fullmatch("".join(parts)))
 
 
+_R524_SPACE_GROUPED_ENDS_HEADER = True   # R524: '300 000' counts as an amount cell where the table header ends
+
+
+def is_space_grouped_amount(text: str) -> bool:
+    """R524 - True when `text` is one amount whose thousands are separated by spaces ('300 000', '860 400 551').
+
+    Exactly the cells `parse_amount_decimal` already joins (R278, R278-b): FY2014+ filings only (`r278b_scope`), and two
+    identical pieces ('137 137') are two values. A cell with a line break is left alone."""
+    if not (_R524_SPACE_GROUPED_ENDS_HEADER and _R278B_ACTIVE) or not text or "\n" in text.strip():
+        return False
+    toks = text.split()
+    if len(toks) < 2 or not re.fullmatch(r"[1-9]\d{0,2}", toks[0]) or not all(re.fullmatch(r"\d{3}", t) for t in toks[1:]):
+        return False
+    return len(toks) > 2 or toks[0] != toks[1]
+
+
 def _is_complete_number(tok: str) -> bool:
     """토큰 하나가 **온전한 금액 표기**인가 — 부호·괄호를 벗긴 뒤 3자리 그룹 또는 무콤마
     정수/소수. 한 셀 안에 이런 토큰이 둘 이상이면 이어붙이면 안 된다(`parse_amount` R1)."""

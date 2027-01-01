@@ -267,6 +267,7 @@ from parser.common.amount_normalizer import (
     detect_unit_declaration, parse_amount, parse_amount_decimal, fractional_or_none,
     normalize_account_name, strip_cell_whitespace, is_malformed_comma_amount_cell, _CELL_OWN_WON_RE)
 from parser.common.amount_normalizer import is_split_grouped_amount   # R442
+from parser.common.amount_normalizer import is_space_grouped_amount   # R524
 from parser.common.amount_normalizer import r278b_scope as _r278b_scope   # R278-b (FY2014+ two-piece space thousands)
 
 from parser.xml.section_detector import (
@@ -2097,6 +2098,8 @@ def _grid_header_split(table, *, use_header_span: bool = False, note: bool = Fal
         # R442: a split amount ('2,442,38 0') is an amount too - else the first data row is read as header
         physical_raw = [c.text for c in row if not c.inherited]      # R291-b: the line break is needed
         if len(physical_texts) > 1 and any(is_pair_amount_cell(t) for t in physical_raw[1:] if _R291B_TWO_LINE_PAIR):
+            break
+        if any(is_space_grouped_amount(t) for t in physical_raw[1:]):      # R524: '300 000' is an amount
             break
         if len(physical_texts) > 1 and any(_NUMBER_PATTERN.search(t) or _PAIR_AMOUNT_CELL.match(t)
                                            or split_amount_with_tail(t) is not None or is_stacked_amount_cell(t)

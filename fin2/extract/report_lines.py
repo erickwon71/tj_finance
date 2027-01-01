@@ -2621,12 +2621,37 @@ _CAP_NONE_NOW_CLAUSE = re.compile(r"당\s*(?:기|분\s*기|반\s*기)\s*말?\s*�
                                   r"(?=전\s*전?\s*기|전\s*분\s*기|전\s*반\s*기|직전\s*기)")
 
 
+# R526 (2027-01-01, 대성홀딩스 20211123000312 consolidated table 34 '가. 매도가능증권의 내역 -전기의 보고기간종료일 현재 … 다음과 같습니다'):
+# (a) a sub-heading may be joined to the sentence by a dash. (b) '보고기간' alone is the CURRENT reporting period, but the reporting date
+# named right behind a prior word ('전기의 보고기간종료일 현재', '전기 보고기간말 현재') is the prior period's own: it is read as '전기말 현재'.
+# A short heading glued in front of that phrase ('6-5 상품선물전분기 보고기간종료일 현재') is cut off.
+_R526_PRIOR_REPORTING_DATE = True
+_CAP_DASHED_HEADING = re.compile(r"(?:내역|현황|내용|명세|정보)\s*[-\u2013\u2014\u2015\u2212\uff0d]\s*"
+                                 r"(?=전\s*전?\s*기|전\s*분\s*기|전\s*반\s*기|직전\s*기)")
+_CAP_PRIOR_REPORTING_DATE = re.compile(r"(전\s*전?\s*기|전\s*분\s*기|전\s*반\s*기|직전\s*기)\s*(?:말\s*)?(?:의\s*)?보고\s*기간\s*(?:종료일|말)\s*"
+                                       r"(?=(?:현재|기준)(?![가-힣]))")
+_CAP_GLUED_NOUN = re.compile(r"[가-힣)](?<![와과및은는이가의])$")
+
+
+def _own_reporting_date(sentence: str) -> str:
+    """R526 (b): `sentence` with the prior period's own reporting date written as '전기말', without a short heading glued to it."""
+    m = _CAP_PRIOR_REPORTING_DATE.search(sentence) if _R526_PRIOR_REPORTING_DATE else None
+    if m is None:
+        return sentence
+    head, rest = sentence[:m.start()], f"{m.group(1)}말 {sentence[m.end():]}"
+    if len(head) <= 30 and _CAP_GLUED_NOUN.search(head) and not re.search(r"당|분\s*기|반\s*기|보고\s*기간|현재", head):
+        return rest
+    return head + rest
+
+
 def _after_glued_heading(sentence: str) -> str:
     """R477-b: `sentence` without the sub-heading glued in front of its prior-period word, and without a leading 'the current
     period has none' clause; unchanged when there is neither."""
     if not _R477B_GLUED_HEADING:
         return sentence
     cuts = list(_CAP_GLUED_HEADING.finditer(sentence))
+    if not cuts and _R526_PRIOR_REPORTING_DATE:
+        cuts = list(_CAP_DASHED_HEADING.finditer(sentence))                # R526 (a)
     cut = sentence[cuts[-1].end():] if cuts else sentence
     m = _CAP_NONE_NOW_CLAUSE.search(cut)
     return cut[m.end():] if m else cut
@@ -2644,7 +2669,7 @@ def _prior_caption_sentence(table, body_rows, labels, fiscal_year: int | None) -
     def recent_year(t):
         return fiscal_year is not None and any(int(y) >= fiscal_year for y in re.findall(r"(?<!\d)20\d\d(?!\d)", t or ""))
 
-    last = _last_sentence(txt)
+    last = _own_reporting_date(_last_sentence(txt))                        # R526 (b)
     m = _CAP_SENTENCE.match(last)
     if m is None:
         cut = _after_glued_heading(last)                                   # R477-b

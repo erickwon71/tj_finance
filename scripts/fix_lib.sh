@@ -66,7 +66,8 @@ move_order() {
 # next to its own job. The session writes a draft (FOLLOWUP_FILE); the RUNNER turns it into an order for the stronger model.
 # The draft gives title and text only: model, origin and source are set here, so a session cannot raise its own rights.
 # One try per blocked job: an automatic order that blocks stays in blocked/ and the user is told.
-FIX_AUTO_ORDERS_PER_DAY="${FIX_AUTO_ORDERS_PER_DAY:-5}"   # the only definition (user decision 2026-12-27; was 2)
+# TEMPORARY 50 to clear the pending backlog (user decision 2027-01-01); set back to 5 once it is cleared.
+FIX_AUTO_ORDERS_PER_DAY="${FIX_AUTO_ORDERS_PER_DAY:-50}"   # the only definition
 auto_order_count() { local f; f="$1/auto_orders_$(date +%Y-%m-%d)"; if [ -s "$f" ]; then wc -l < "$f" | tr -d ' '; else printf 0; fi; }
 auto_order_allowed() { [ "$(auto_order_count "$1")" -lt "$FIX_AUTO_ORDERS_PER_DAY" ]; }
 auto_order_mark() { mkdir -p "$1"; printf '%s\t%s\n' "$(date '+%H:%M:%S')" "$2" >> "$1/auto_orders_$(date +%Y-%m-%d)"; }

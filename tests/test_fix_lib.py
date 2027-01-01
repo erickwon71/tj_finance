@@ -426,7 +426,7 @@ def test_defect_needs_a_title_and_is_filed_once(tmp_path):
 def test_daily_limit_holds_automatic_orders_only(tmp_path):
     _file(tmp_path)
     order(tmp_path, "0009_user.md", "title: from the user\nmodel: opus")
-    pick = f'STATE_DIR="{tmp_path}/state"; basename "$(pick_order)"'
+    pick = f'FIX_AUTO_ORDERS_PER_DAY=5; STATE_DIR="{tmp_path}/state"; basename "$(pick_order)"'   # own limit: the default may change
     assert sh(pick, tmp_path) == "0001_auto_blocked.md"
     sh(f'for j in a b c d; do auto_order_mark "{tmp_path}/state" $j; done', tmp_path)
     assert sh(f'auto_order_count "{tmp_path}/state"', tmp_path) == "4"

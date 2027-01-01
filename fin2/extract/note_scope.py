@@ -840,10 +840,16 @@ def term_block_marks(seq) -> dict:
 
 def _term_block_marks(seq, spellings: bool) -> dict:
     found: list = []
+    words: list = []                                   # R471-e: the printed term words, parallel to `found`
+    unread_current = False                             # R471-e: a current term this reader cannot read ('제 58당) 기')
     for key, head, sub in seq:
         no = bare_term_no(head, spellings)
+        word = re.sub(r"\s+|&cr;", "", head or "")
         if no is not None:
             found.append((key, no, re.sub(r"\s+|&cr;", "", sub or "")))
+            words.append(word)
+        elif _UNREAD_CURRENT_TERM.match(word):
+            unread_current = True
     if not found:
         return {}
     top = found[0][1]
@@ -851,9 +857,26 @@ def _term_block_marks(seq, spellings: bool) -> dict:
         return {}
     newest = {sub for _, no, sub in found if no == top and sub}
     before = {sub for _, no, sub in found if no == top - 1 and sub}
-    if not newest & before:
+    if not newest & before and (unread_current or not _prints_both_period_words(found, words, top)):
         return {}
     return {key: 0 if no == top else 1 for key, no, _ in found}
+
+
+# R471-e (2027-01-01, 에스엠국일 20240516000579 consolidated table 68): '제47(당) 1분기 | ... | 03월 31일' / '제46(전) 기 | ... | 12월
+# 31일' print one row per term, but the balance date is part of the row label, so the two blocks share no item label and the
+# prior row was stored as current. When the company prints the words itself - the first term row says '(당)' and EVERY older
+# term row says '(전)' - the shared-label proof is not needed.
+_R471E_PRINTED_PERIOD_WORDS = True
+# a current term with a lost bracket ('제 58당) 기', 20160330002186 separate table 5) is a current row below a prior one:
+# a table holding such a word is not read by R471-e
+_UNREAD_CURRENT_TERM = re.compile(r"제\d{1,3}\D{0,3}당")
+
+
+def _prints_both_period_words(found, words, top: int) -> bool:
+    if not _R471E_PRINTED_PERIOD_WORDS or "(당" not in words[0]:
+        return False
+    older = [word for (_, no, _), word in zip(found, words) if no < top]
+    return bool(older) and all("(전" in word for word in older)
 
 
 # R476 (2026-12-29, 인포뱅크 20141128001754 consolidated table 12): the table prints its period words as a header row above each block

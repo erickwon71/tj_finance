@@ -9102,7 +9102,7 @@ Q1 은 3개월 컨텍스트와 누적 컨텍스트의 기간이 같고 FY 는 3�
 
 ## R524. 천단위가 공백으로 인쇄된 금액(`300 000`)도 표 머리를 끝내는 금액 칸이다 (2027-01-01, 적용 계층: 2 — 읽기, R278-b·R442 보완)
 
-> **상태** 유효(소급 재적재 요청) · **적용 계층** 2 · `parser/common/amount_normalizer.py::is_space_grouped_amount`(스위치 `_R524_SPACE_GROUPED_ENDS_HEADER`), 호출은 `fin2/extract/report_lines.py::_grid_header_split`
+> **상태** 유효(소급 재적재 완료 2027-01-02: 배치 641, 1필링 done · fixed 1) · **적용 계층** 2 · `parser/common/amount_normalizer.py::is_space_grouped_amount`(스위치 `_R524_SPACE_GROUPED_ENDS_HEADER`), 호출은 `fin2/extract/report_lines.py::_grid_header_split`
 >
 > **규칙** R278·R278-b 가 한 숫자로 읽는 칸(첫 조각 1~3자리·0 으로 시작하지 않음 + 정확히 3자리 조각들)이 행의 둘째 칸부터 하나라도 있으면 그 행은 데이터 행이고 표 머리는 그 앞에서 끝난다. FY2014+ 필링만(`r278b_scope`), 같은 두 조각(`137 137`)과 줄바꿈이 있는 칸은 제외한다.
 > **왜** 에스에이티 20151116001163 `Ⅰ. 식별가능한 취득자산 | 300 000`(연결 표 10·별도 표 18): R278-b 는 값을 읽지만 머리/본문 경계가 이 칸을 금액으로 보지 않아(R442 는 쉼표를 요구) 당기 행이 머리로 삼켜졌다. 행이 DB 에 없고 다음 행들의 열 라벨이 `금 액>300 000` 이 됐다. 같은 행에 `-` 나 쉼표 금액이 있으면 원래 경계가 맞아 이 결함이 없다.

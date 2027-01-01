@@ -2086,6 +2086,20 @@ _R527B_STACKED_AMOUNTS_END_HEADER = True
 _R527B_STACKED_AMOUNTS = re.compile(r"\s*\(?-?\d{1,3}(?:,\d{3})+\)?(?:\s+\(?-?\d{1,3}(?:,\d{3})+\)?)+\s*")
 
 
+# R528 (2027-01-01): such a cell may also hold lines that print a short number or a dash ('978,832\n22\n7,524',
+# 20190515002204 table 63), and the reader drops the line break after a closing bracket ('(180,933)10,293,442',
+# 20200515001046 table 22). Two grouped amounts are still required. A lone dash counts only on a line of its own:
+# '1,000 - 2,000' may be the title of a range column.
+_R528_SHORT_LINES_END_HEADER = True
+_R528_LINE = re.compile(r"(?:(?:\(-?\d{1,3}(?:,\d{3})+\)\s*|-?\d{1,3}(?:,\d{3})+(?=\s|\(|-{2}|$)\s*|-{2,}\s*)+|\(?-?\d{1,3}\)?|-)")
+_R528_GROUPED = re.compile(r"\d{1,3}(?:,\d{3})+")
+
+
+def _is_stacked_number_lines(text: str) -> bool:
+    lines = [ln.strip() for ln in (text or "").split("\n") if ln.strip()]
+    return len(_R528_GROUPED.findall(text or "")) >= 2 and all(_R528_LINE.fullmatch(ln) for ln in lines)
+
+
 def _grid_header_split(table, *, use_header_span: bool = False, note: bool = False):
     """`expand_table_grid`로 표를 펼치고 헤더 구간(n_header)·라벨 영역 폭(offset=LV′)·
     헤더 그리드 폭(width)을 계산한다 — **한 곳에서만** 한다.
@@ -2121,6 +2135,8 @@ def _grid_header_split(table, *, use_header_span: bool = False, note: bool = Fal
             break                                                          # R525: '-\n464,121' prints an amount
         if note and _R527B_STACKED_AMOUNTS_END_HEADER and any(_R527B_STACKED_AMOUNTS.fullmatch(t) for t in physical_raw[1:]):
             break                                                          # R527-b: '29,000,000\n25,200,000'
+        if note and _R527B_STACKED_AMOUNTS_END_HEADER and _R528_SHORT_LINES_END_HEADER and any(_is_stacked_number_lines(t) for t in physical_raw[1:]):
+            break                                                          # R528: '978,832\n22\n7,524'
         if len(physical_texts) > 1 and any(_NUMBER_PATTERN.search(t) or _PAIR_AMOUNT_CELL.match(t)
                                            or split_amount_with_tail(t) is not None or is_stacked_amount_cell(t)
                                            or is_split_grouped_amount(t)

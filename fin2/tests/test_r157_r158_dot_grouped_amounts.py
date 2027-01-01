@@ -326,7 +326,7 @@ def test_nulling_is_wired_into_both_paths():
     te = (_ROOT / "parser/xml/table_extractor.py").read_text(encoding="utf-8")
     rl = (_ROOT / "fin2/extract/report_lines.py").read_text(encoding="utf-8")
     assert "unresolved_dot_cell_indices(amount_cells, label)" in te
-    assert "unresolved_dot_cell_indices(raw_amounts, label)" in rl
+    assert "unresolved_dot_cell_indices(raw_amounts, label, decimal_cols)" in rl      # R518 added the third argument
 
 
 # ───────────────── R158-b (batch: A group, issue #87278) ─────────────────

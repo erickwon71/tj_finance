@@ -44,7 +44,7 @@ from parser.xml.table_extractor import (
     parse_header_columns, fold_spanned_header_columns, select_by_header_columns, drop_mismatched_granularity_columns,
     update_dual_closing_runs, resolve_collapsed_period_span, resolve_truncated_period_header,
     HeaderColumn, _repair_dot_grouped_cells, apply_source_typo_fixes,
-    unresolved_dot_cell_indices, _MULTI_DOT_GROUPED_RE,
+    unresolved_dot_cell_indices, is_decimal_price_label, _MULTI_DOT_GROUPED_RE,
 )
 
 # ★R116(2026-09-14, 사용자 원문대조로 확정) — 형지I&C 20160516001490·드림시큐리티
@@ -2768,6 +2768,7 @@ def _grid_body_rows(
     blank_first_label_fallback: bool = False,
     blank_label_rows: list | None = None,
     row_starts: list | None = None,
+    decimal_cols: frozenset = frozenset(),                  # R518: 기준가 / 환율 columns print real decimals
 ) -> list[RowData]:
     """`expand_table_grid`의 본문(헤더 이후) 그리드 행을 `RowData`로 변환한다(R11) —
     주석(`_emit_note_lines`, T2.4)·SCE(`_emit_sce_lines`, T2.5) **공용**. T1.4가 "L 규칙은
@@ -2960,7 +2961,7 @@ def _grid_body_rows(
                 raw_sub = _join_split_leading_digit_by_row_sum(raw_sub)
                 raw_sub = _repair_dot_grouped_cells(raw_sub, sub_label, no_dot_repair_cols)
                 amt_sub = [parse_amount(t, multiplier) if t else None for t in raw_sub]
-                for _i in unresolved_dot_cell_indices(raw_sub, sub_label):
+                for _i in unresolved_dot_cell_indices(raw_sub, sub_label, decimal_cols):
                     if _i < len(amt_sub):
                         amt_sub[_i] = None
                 out.append(RowData(
@@ -2985,7 +2986,7 @@ def _grid_body_rows(
                 raw_sub = _join_split_leading_digit_by_row_sum(raw_sub)
                 raw_sub = _repair_dot_grouped_cells(raw_sub, sub_label, no_dot_repair_cols)
                 amt_sub = [parse_amount(t, multiplier) if t else None for t in raw_sub]
-                for _i in unresolved_dot_cell_indices(raw_sub, sub_label):
+                for _i in unresolved_dot_cell_indices(raw_sub, sub_label, decimal_cols):
                     if _i < len(amt_sub):
                         amt_sub[_i] = None
                 out.append(RowData(
@@ -3014,7 +3015,7 @@ def _grid_body_rows(
             amounts[idx] = parse_amount(txt, multiplier) if txt else None
         # ★R160 — 해결되지 않은 마침표 셀은 값을 버린다(결측). 이 경로도 반드시
         #   같이 적용해야 한다 — R158 때 한 경로만 고쳐 SCE 가 샌 전례가 있다.
-        for _i in unresolved_dot_cell_indices(raw_amounts, label):
+        for _i in unresolved_dot_cell_indices(raw_amounts, label, decimal_cols):
             if _i < len(amounts):
                 amounts[_i] = None
 
@@ -3131,6 +3132,7 @@ def _emit_note_lines(
                 # 옛 `_build_col_labels`도 이 경우 {} 를 냈지만 그때도 `extract_rows`는
                 # 독립적으로 계속 값을 뽑았다(그 동작 보존). 표 전체를 본문으로, offset=0.
                 note_col_labels: dict[int, str] = {}
+                decimal_cols = frozenset()                                          # R518
                 note_rows = _grid_body_rows(table, grid_rows, 0, 0, multiplier=1,
                                             blank_first_label_fallback=True,
                                             blank_label_rows=blank_rows, row_starts=row_starts)
@@ -3161,12 +3163,13 @@ def _emit_note_lines(
                 if len(_own_rows) < n_header:
                     _own = _label_dict_from_header(_own_rows, n_header, offset, width)
                     below_banner_labels = {i: _own.get(i) for i in note_col_labels}
+                decimal_cols = frozenset(i for i, lbl in note_col_labels.items() if is_decimal_price_label(lbl))     # R518
                 # R293: no '.'-restoration in columns whose header says non-monetary (rates)
                 nm_cols = frozenset(i for i, lbl in note_col_labels.items()
                                     if _units.column_is_non_money(lbl)
                                     or _units.column_is_interest_rate_group(lbl))     # R458
                 note_rows = _grid_body_rows(table, grid_rows, n_header, offset, multiplier=1,
-                                            no_dot_repair_cols=nm_cols,
+                                            no_dot_repair_cols=nm_cols, decimal_cols=decimal_cols,
                                             blank_first_label_fallback=True,
                                             blank_label_rows=blank_rows, row_starts=row_starts)
                 if below_banner_labels is not None:
@@ -3270,7 +3273,7 @@ def _emit_note_lines(
                 # (`_unreadable_markers`) had it; here `amounts[i]` is None for such a cell and the
                 # loop below dropped it without a trace (every foreign-currency amount column of the
                 # 외화 노출 tables: 4.5k JPY cells and more).
-                unreadable = {i for i in unresolved_dot_cell_indices(row.raw_amounts, row.account_name)
+                unreadable = {i for i in unresolved_dot_cell_indices(row.raw_amounts, row.account_name, decimal_cols)
                               if i < len(row.amounts)}
                 for col_idx, amount in enumerate(row.amounts):
                     if _is_note_table_ref_column_label(note_col_labels.get(col_idx)):

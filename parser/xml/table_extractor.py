@@ -2039,6 +2039,21 @@ _DOT_THEN_COMMA_RE = re.compile(
 _R446_MULTI_DOT_GROUPING = True
 _MULTI_DOT_GROUPED_RE = re.compile(r"^[(\[]?\s*[-−△▲]?\s*\d{1,3}(?:\.\d{3}){2,}\s*[)\]]?$")
 
+# R518 - R160 for a cell that prints its own won unit ('18.500원', '13.057원/주'). `_DOT_GROUPED_RE` wants a bare number,
+#   so the suffix let the cell through and 18,500 won was stored as 19. Only the thousands-separator shape counts: exactly
+#   three digits after the dot and no leading zero. '10.0466원', '6,149.72원/주' and '0.025원' are printed decimals (R415, R433).
+#   A fund base price or an exchange rate has real decimals too ('1.008원': 720,000 x 1.008 = the printed fair value), so a row or
+#   column named 기준가 / 환율 stays out.
+_R518_DOT_GROUP_OWN_WON = True
+_DOT_GROUP_OWN_WON_RE = re.compile(
+    r"^\(?\s*[-−△▲]?\s*[1-9]\d{0,2}(?:,\d{3})*\.\d{3}\s*\)?\s*원(?:\s*/\s*주)?\s*\)?$")
+_R518_DECIMAL_PRICE_RE = re.compile(r"기준가(?!격)|환율")
+
+
+def is_decimal_price_label(label: Optional[str]) -> bool:
+    """R518 - the row or column prints a fund base price or an exchange rate: three decimals are normal there."""
+    return bool(_R518_DECIMAL_PRICE_RE.search(re.sub(r"\s+", "", label or "")))
+
 
 # ★R159(2026-09-22) — **원문 자체의 오타 셀**을 rcept 단위 예외목록으로 교정한다.
 #   R118("원문 자체의 헤더 오타"를 rcept 목록으로 교정)과 **같은 패턴**이고, 같은 이유로
@@ -2615,7 +2630,8 @@ def _is_doubled_amount_cell(cell: str) -> bool:
 
 
 def unresolved_dot_cell_indices(amount_cells: list[str],
-                                label: Optional[str]) -> list[int]:
+                                label: Optional[str],
+                                decimal_cols: frozenset = frozenset()) -> list[int]:
     """R159/R158 로도 **해결되지 않은** 마침표 셀의 위치 — 값을 적재하지 않을 칸.
 
     ★사용자 정책(2026-09-22): "재무문서에 '.' 으로 되어 있는 큰 금액 오타를 반올림해서
@@ -2649,6 +2665,8 @@ def unresolved_dot_cell_indices(amount_cells: list[str],
             or _DOT_THEN_COMMA_RE.match((c or "").strip())
             or _UNBALANCED_BRACKET_AMOUNT_RE.match((c or "").strip())
             or (_R446_MULTI_DOT_GROUPING and _MULTI_DOT_GROUPED_RE.match((c or "").strip()))
+            or (_R518_DOT_GROUP_OWN_WON and i not in decimal_cols and _DOT_GROUP_OWN_WON_RE.match((c or "").strip())
+                and not is_decimal_price_label(label))
             or (_R273_BROKEN_COMMA_GROUPING and _is_broken_comma_grouping(c))
             or (_R279_DOUBLED_AMOUNT_CELL and _is_doubled_amount_cell(c))]
 

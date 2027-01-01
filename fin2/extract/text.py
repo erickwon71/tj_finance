@@ -932,8 +932,25 @@ def declared_unit(tbl) -> int | None:
     return detect_unit_declaration(txt) if txt else None
 
 
-def declaration_text(tbl) -> str | None:
+# R513 (2027-01-01): inside the notes a sentence that mentions a statement ('36. 현금흐름표(1) … 현금흐름의 내용은 다음과
+# 같습니다(단위:천원).', '리스와 관련해 재무상태표에 인식된 금액은 다음과 같습니다(단위: 백만원)') is the caption of the table below it,
+# not the heading of another statement. With an empty <P></P> between the two the unit lookback stopped there.
+_R513_NOTE_SENTENCE_NAMES_STATEMENT = True
+
+
+def _is_statement_boundary(el, txt: str, note: bool) -> bool:
+    """True when the sibling `el` (text `txt`) names a statement, i.e. the unit lookback must not cross it.
+    `note`: the table is a note table, where a prose paragraph naming a statement is an ordinary caption (R513).
+    A bare statement heading ('연결현금흐름표 제33기 (단위:백만원)') and a TABLE stay boundaries everywhere."""
+    if not any(p.search(txt) for p, _ in _STMT_TITLE):
+        return False
+    return not (note and _R513_NOTE_SENTENCE_NAMES_STATEMENT and el.tag != "TABLE"
+                and statement_name_followed_by_prose(txt))
+
+
+def declaration_text(tbl, *, note: bool = False) -> str | None:
     """표가 **자기 소유로** 들고 있는 단위 선언의 **원문 텍스트**. 위치 규칙은 위와 동일.
+    `note=True`(주석 표)는 R513 을 적용한다 — `_is_statement_boundary`.
 
     `declared_unit` 이 이 함수 위에 있다 — 위치 탐색을 한 곳에만 두기 위한 것이다.
     감사 도구(`scripts/audit_unit_declarations.py`)도 이것을 import 해서 같은 위치를 본다.
@@ -968,8 +985,8 @@ def declaration_text(tbl) -> str | None:
         if _is_bare_structural_marker(t):
             prev = prev.getprevious()  # 같은 재무제표 표제의 되풀이일 뿐 — 경계 아님(T4 M3)
             continue
-        if any(p.search(t) for p, _ in _STMT_TITLE):
-            break                       # 재무제표명(제목) 도달 = 경계 — 남의 표로 안 넘어감
+        if _is_statement_boundary(prev, t, note):
+            break                      # 재무제표명(제목) 도달 = 경계 — 남의 표로 안 넘어감
         if detect_unit_tokens(t):
             return t
         if not _is_metadata_only(t):
@@ -1017,8 +1034,9 @@ def _merged_local_unit_and_text(tbl) -> tuple[int | None, str | None]:
 _INHERIT_SPAN = 6
 
 
-def inherited_declaration_text(tbl) -> str | None:
+def inherited_declaration_text(tbl, *, note: bool = False) -> str | None:
     """앞선 **'선언 전용 표'** 의 단위 선언을 상속한다. 그 외에는 아무것도 주워오지 않는다.
+    `note=True`(주석 표)는 R513 을 적용한다 — `_is_statement_boundary`.
 
     왜 필요한가 — 원문 실측 서식(20230515001080 `8. 범주별 금융상품`):
 
@@ -1065,8 +1083,8 @@ def inherited_declaration_text(tbl) -> str | None:
             #   <TABLE> [데이터표A]      <P>(빈)      <TABLE> [데이터표B] ← B 가 상속
             # 항목 내 관장 선언의 **94%가 이 모양**이다(표본 400 filing: 문단 667표/21,268셀
             # vs 선언전용표 68표/1,316셀). 새 소항목은 자기 문단을 가지므로 경계는 유지된다.
-            if any(p.search(txt) for p, _ in _STMT_TITLE):
-                return None                 # ★재무제표명은 예외 — 남의 statement 경계다
+            if _is_statement_boundary(prev, txt, note):
+                return None                # ★재무제표명은 예외 — 남의 statement 경계다
                                             #   (엘브이엠씨 2019: USD 표가 앞 '연결현금흐름표
                                             #    단위:백만원' 을 주워 자산총계 586조가 된 사고)
             return txt if detect_unit_tokens(txt) else None

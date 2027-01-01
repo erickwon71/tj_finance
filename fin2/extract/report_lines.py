@@ -3049,8 +3049,8 @@ def note_column_units(table, note_col_labels: dict) -> "ColumnUnits":
     uses to decide, column by column, whether a cell gets `value_won` (multiplier resolved) or
     stays `value_raw`-only (multiplier is None). Factored out so audit tools can reproduce the
     real "emit" split instead of guessing at it (F1, 2026-07-31 — units.py)."""
-    own_decl = declaration_text(table)
-    inherited = None if own_decl else inherited_declaration_text(table)
+    own_decl = declaration_text(table, note=True)                                      # R513
+    inherited = None if own_decl else inherited_declaration_text(table, note=True)
     return ColumnUnits.from_declaration(own_decl or inherited, note_col_labels,
                                         inherited=bool(inherited))
 

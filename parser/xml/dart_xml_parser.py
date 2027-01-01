@@ -345,6 +345,55 @@ def _break_short_line_amount(raw: bytes) -> bytes:
     return _R506_LINE_PAIR.sub(fix, raw)
 
 
+# R532 - one printed amount of a note cell split over SPANs at a thousands comma (`<SPAN>7,359</SPAN>\n<SPAN>,390</SPAN>`,
+# `<SPAN>9,845,</SPAN>\n<SPAN>549</SPAN>`, 동방아그로 20150817000446 separate table 51). The whitespace of the XML source between the
+# two tags was read as a line break, so a stacked cell printed '7,359 / ,390 / 171,494,200' and its first line was taken for the
+# amount 7,359. Only one of the two pieces may be tagged (`1,393\n<SPAN>,105,320</SPAN>USD`, 20241114000702 table 115). The line break
+# (and a closing + opening tag pair) inside the number is removed; digits are untouched. The whole run of pieces is judged at once
+# (`2|5,|145`): joined it must be one grouped number, and at least one split must touch a comma - two whole amounts never join.
+_R532_SPAN_SPLIT_AMOUNT = True
+_R532_OPEN = rb"<SPAN\b[^<>]*(?<!/)>"
+_R532_GAP = rb"(?:</SPAN>\s*" + _R532_OPEN + rb"|</SPAN>[ \t\r]*\n\s*|[ \t\r]*\n\s*" + _R532_OPEN + rb")"
+_R532_ANY = re.compile(rb"," + _R532_GAP + rb"\d|" + _R532_GAP + rb",")        # cheap test: most files have no such split
+_R532_RUN = re.compile(rb"(?<![\d,.])\d[\d,]*(?:" + _R532_GAP + rb"[\d,]+)+(?![\d.])")
+_R532_GAP_RE = re.compile(_R532_GAP)
+_ANY_TAG = re.compile(rb"<[^<>]*>")
+_R532_ONE_NUMBER = re.compile(rb"\(?-?\d{1,3}(?:,\d{3})+\)?")
+_R532_TAG_PAIR = re.compile(rb"</SPAN>\s*" + _R532_OPEN)
+
+
+def _r532_close_gap(m) -> bytes:
+    """A closing + opening tag pair goes away; a single tag stays (the markup must stay balanced), only the break goes."""
+    return b"" if _R532_TAG_PAIR.fullmatch(m.group(0)) else m.group(0).strip()
+
+
+def _join_span_split_amount(raw: bytes) -> bytes:
+    """R532 applies to the table cells of the notes only, like R296 / R427 / R525."""
+    if not _R532_ANY.search(raw):
+        return raw
+    starts, notes = _note_section_starts(raw)
+    if not any(notes):
+        return raw
+
+    def run(m):
+        joined = _R532_GAP_RE.sub(b"", m.group(0))
+        if not (_R532_ANY.search(m.group(0)) and _GROUPED_NUMBER.fullmatch(joined)):
+            return m.group(0)
+        return _R532_GAP_RE.sub(_r532_close_gap, m.group(0))
+
+    def cell(m):
+        i = bisect.bisect_right(starts, m.start()) - 1
+        if i < 0 or not notes[i] or b"</SPAN>" not in m.group(2):
+            return m.group(0)
+        out = _R532_RUN.sub(run, m.group(0))
+        # a cell that prints ONE number is read from all its pieces (R442, 3+ of them); joining only some of the pieces ('2', two
+        # empty SPANs, '0,' + '000': 20140829001008) would leave '2 / 0,000', which no reader takes - such a cell stays as it is
+        pieces = _ANY_TAG.sub(b"", out).split()
+        return m.group(0) if len(pieces) > 1 and _R532_ONE_NUMBER.fullmatch(b"".join(pieces)) else out
+
+    return _CELL_BLOCK.sub(cell, raw)
+
+
 _DASH_FIRST_LINE_BREAK = re.compile(rb"(?<=>-)&cr;(?=\d{1,3}(?:,\d{3})+(?:&cr;|<|\s|$))")
 # R301 - the same for dash lines followed by blanks or repeated (`- &cr;- &cr;1,473,000,000`, 피제이전자
 # 20150813000809 table 13): every lone dash line breaks, so the cell is no negative amount either
@@ -821,6 +870,8 @@ def _break_note_dash_lines(raw: bytes) -> bytes:
 def sanitize_dart_xml(raw: bytes) -> bytes:
     """파싱 전 원문 이스케이프 복구. 순서 주의 — '&' 를 먼저 고쳐야 뒤에서 넣는
     &quot;/&lt; 가 다시 이스케이프되지 않는다."""
+    if _R532_SPAN_SPLIT_AMOUNT:
+        raw = _join_span_split_amount(raw)                     # R532 — first: the rules below look at whole printed amounts
     out = _mark_stacked_rows(raw) if _R296_STACKED_ROWS else raw
     if _R427_FIRST_LINE_BREAK:
         out = _break_first_line_amount(out)                    # R427 — after R296, before R224

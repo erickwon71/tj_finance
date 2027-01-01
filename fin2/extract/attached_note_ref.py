@@ -32,6 +32,14 @@ _REPORT = re.compile(r"(?:감사|검토)\s*보고서")
 # positive evidence that the separate statements are named next to the consolidated ones
 _BOTH_STATEMENTS = re.compile(r"\(\s*연결\s*\)\s*재무제표|별도(?!\s*(?:로\s*)?(?:첨부|별첨))|개별|"
                               r"연결\s*(?:분기|반기)?\s*재무제표\s*등?\s*(?:및|와|과|,|/|·)\s*(?:분기|반기)?\s*재무제표")
+# R487-b: printings of the same references that the patterns above miss: '재무재표' (typo) and '3분기재무제표' after 연결재무제표 및,
+# '동 보고서와 함께 첨부된 ...', and a reference that shares its text node with other lines ('&cr;' separated)
+_R487B_PRINTED_VARIANTS = True
+_BOTH_STATEMENTS_B = re.compile(r"연결\s*(?:분기|반기)?\s*재무[제재]표\s*등?\s*(?:및|와|과|,|/|·)\s*(?:\d?\s*분기|반기)?\s*재무[제재]표")
+_TOGETHER = re.compile(r"[\W_]*동\s*보고서와\s*함께\s*")
+_LINE_BREAK = re.compile(r"&cr;|\n")
+_NOTE_HEADING = re.compile(r"[\W_]*(?:\d{1,2}|[가-하])?[\s.)]*\(?\s*(?:연결|별도|개별)?\s*\)?\s*재무제표\s*(?:에\s*대한|의\s*대한|의)?\s*주석\s*(?:사항)?[\W_]*")
+_STATEMENT_SUBJECT = re.compile(r"[\W_]*(?:상기|본|당사의?|당기)?\s*\(?\s*(?:연결|별도|개별)?\s*\)?\s*재무제표\s*(?:에\s*대한|의)\s*주석\s*(?:사항|내용)?\s*(?:은|는)(?![가-힣])")
 
 
 def _basis_hint(t: str) -> Optional[str]:
@@ -44,7 +52,7 @@ def _basis_hint(t: str) -> Optional[str]:
     pos = _ATTACH.search(t).end()
     end = t.find("다.", pos)                  # only the referring sentence: a text node can go on ('... 바랍니다. ※ 별도재무제표는 ...')
     t = t if end < 0 else t[:end + 2]
-    if _BOTH_STATEMENTS.search(t):
+    if _BOTH_STATEMENTS.search(t) or (_R487B_PRINTED_VARIANTS and _BOTH_STATEMENTS_B.search(t)):
         return "both"
     named: list[bool] = []                    # the attached reports in order: a consolidated one?
     for r in _REPORT.finditer(t, pos):
@@ -87,12 +95,26 @@ def classify_sentence(text: str) -> Optional[AttachedNoteRef]:
         return None
     # the topic is the notes: the sentence starts with the attachment word ('첨부된 연결검토보고서 주석내용을 참조'), or
     # its subject is the notes
-    topic_ok = re.fullmatch(r"[\W_]*(?:상기|본|위|당사의)?\s*", pre) is not None or _SUBJECT.search(t) is not None
+    topic_ok = (re.fullmatch(r"[\W_]*(?:상기|본|위|당사의)?\s*", pre) is not None or _SUBJECT.search(t) is not None
+                or (_R487B_PRINTED_VARIANTS and _TOGETHER.fullmatch(pre) is not None))
     if not topic_ok:
         return None
     kinds = {k for k in ("감사" if "감사보고서" in t.replace(" ", "") else None, "검토" if "검토보고서" in t.replace(" ", "") else None) if k}
     kind = "both" if len(kinds) == 2 else ("audit" if kinds == {"감사"} else "review" if kinds == {"검토"} else "unknown")
     return AttachedNoteRef(text=t, attach_kind=kind, basis_hint=_basis_hint(t))
+
+
+def _classify_lines(text: str) -> Optional[AttachedNoteRef]:
+    """R487-b: the reference printed as one line of a node that also holds other lines ('재무제표에 대한 주석은 첨부한 ... 참조하시기
+    바랍니다.&cr;&cr;5. 대손충당금 설정현황'). The line itself must name the notes of the statements, or stand right below a note
+    heading ('가.(별도)재무제표의 대한 주석&cr;- 첨부의 [검토보고서]상의 주석을 참조'); any other line may be about a narrower topic."""
+    lines = [x for x in (_normalize(p) for p in _LINE_BREAK.split(text)) if x]
+    for i, line in enumerate(lines):
+        if len(lines) > 1 and (_STATEMENT_SUBJECT.match(line) or (i and _NOTE_HEADING.fullmatch(lines[i - 1]))):
+            r = classify_sentence(line)
+            if r is not None:
+                return r
+    return None
 
 
 def find_attached_note_refs(texts: Iterable[str]) -> list[AttachedNoteRef]:
@@ -101,6 +123,8 @@ def find_attached_note_refs(texts: Iterable[str]) -> list[AttachedNoteRef]:
     out: list[AttachedNoteRef] = []
     for x in texts:
         r = classify_sentence(x)
+        if r is None and _R487B_PRINTED_VARIANTS:
+            r = _classify_lines(x)
         if r is not None and r.text not in seen:
             seen.add(r.text)
             out.append(r)

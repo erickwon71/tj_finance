@@ -47,6 +47,31 @@ def test_hint_switch_off(monkeypatch):
     assert an.classify_sentence("연결재무제표 및 재무제표에 대한 주석은 첨부된 검토보고서를 참조").basis_hint == "consolidated"
 
 
+@pytest.mark.parametrize("node, hint", [
+    ("&cr;다. 연결 재무제표 및 재무재표에 대한 주석은 첨부된 검토보고서 참조.&cr;", "both"),                       # 20140530000639
+    ("2014년 3분기연결재무제표등 과 3분기재무제표등의 주석사항은 외부감사인의 감사보고서의 ' 3분기연결재무제표에 대한 주석사항' 및 "
+     "'3분기재무제표에 대한 주석사항'과 동일하므로 첨부된 검토보고서를 참조하시기 바랍니다.&cr;", "both"),          # 20141201000467
+    ("재무제표에 대한 주석은 첨부한 제60기 분기검토보고서의 주석사항을 참조하시기 바랍니다.&cr;&cr;5. 대손충당금 설정현황&cr;"
+     "5-1. 최근3사업연도 계정과목별 대손충당금 설정내역", None),                                                # 20140530001480
+    ("가.(별도)재무제표의 대한 주석&cr;- 첨부의 [검토보고서]상의 주석을 참조하시길 바랍니다.&cr;&cr;", None),       # 20140829000572
+    ("- 동 보고서와 함께 첨부된 반기검토보고서(별도)상의 주석 내용과 동일하오니&cr;참조 바랍니다.&cr;", None),       # 20150817000889
+])
+def test_r487b_printed_variants(node, hint, monkeypatch):
+    refs = an.find_attached_note_refs([node])
+    assert [r.basis_hint for r in refs] == [hint]
+    monkeypatch.setattr(an, "_R487B_PRINTED_VARIANTS", False)
+    assert [r.basis_hint for r in an.find_attached_note_refs([node])] in ([], ["consolidated"])
+
+
+@pytest.mark.parametrize("node", [
+    "3. 소송 현황&cr;첨부된 검토보고서의 주석을 참조하시기 바랍니다.",                       # the line's topic is the heading above it
+    "재무제표에 대한 주석은 재무제표에 대한 검토보고서를 참조하시기 바랍니다.&cr;5. 기타",      # no 첨부 (R6)
+    "재무제표에 대한 주석은 첨부된 감사보고서 주석 12를 참조하시기 바랍니다.&cr;5. 기타",       # one note
+])
+def test_r487b_narrower_lines_are_no_trigger(node):
+    assert an.find_attached_note_refs([node]) == []
+
+
 def test_missing_basis_is_fetched_once_and_the_saved_file_is_left_alone(tmp_path):
     ar.fetch_attachment_notes(_Fake(), RCEPT, tmp_path, {"consolidated"})
     mf, saved = tmp_path / f"{RCEPT}.att.json", tmp_path / f"{RCEPT}.att2.xml"

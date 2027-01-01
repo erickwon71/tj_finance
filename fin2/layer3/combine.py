@@ -4746,6 +4746,34 @@ def combine_full(session, corp: str, fy: int, period: str, basis: str,
     return col, conflicts, prov
 
 
+# R519 (2027-01-01): a note headed '(단위: 천원)' whose figures are printed in won (캐스텍코리아 20141201000165 note 21:
+# depreciation 6,612,914,373 "thousand" against total assets of 203 billion won). Layer 2 keeps the declared unit, so the
+# correction belongs here. Proof: another row of the same note table, divided by 1,000, equals an IS/CF amount of the same
+# filing to the last won. A statement printed in thousands ends in 000 and proves nothing, hence the modulo test.
+_R519_SUSPECT_SHARE = 0.1     # below this share of total assets the proof is not even looked for
+_R519_PROOF_SQL = text("""
+    WITH t AS (SELECT DISTINCT table_seq FROM note_lines
+               WHERE rcept_no = :rcept AND basis = :basis AND statement = 'note' AND abs(value_won) = ANY(:vals))
+    SELECT EXISTS (
+        SELECT 1 FROM note_lines n JOIN t USING (table_seq)
+        JOIN report_lines_l3 l ON l.rcept_no = n.rcept_no AND l.basis = n.basis
+             AND l.statement IN ('IS', 'CF') AND abs(l.value_won) * 1000 = abs(n.value_won)
+        WHERE n.rcept_no = :rcept AND n.basis = :basis AND n.statement = 'note'
+          AND abs(n.value_won) >= 10000000000 AND l.value_won % 1000 <> 0)
+""")
+
+
+def _note_da_in_won(session, rcept, basis, note, total_assets):
+    """R519: note D&A with a thousandfold unit error -> won when proved, {} when it is impossible but not proved."""
+    total = sum(note.values())
+    if not total_assets or total_assets <= 0 or total <= total_assets * _R519_SUSPECT_SHARE:
+        return note
+    if all(v % 1000 == 0 for v in note.values()) and session.execute(
+            _R519_PROOF_SQL, {"rcept": rcept, "basis": basis, "vals": [abs(v) for v in note.values()]}).scalar():
+        return {k: v // 1000 for k, v in note.items()}
+    return {} if total > total_assets else note
+
+
 def _apply_enrichment(session, corp, fy, period, basis, confirmed, col, note_basis=None,
                       cands=None, debt_rows=None, asset_end=None):
     """Compute capex/fcf/net_debt/D&A/EBITDA/lease_liability/borrowings_proceeds/
@@ -4782,6 +4810,8 @@ def _apply_enrichment(session, corp, fy, period, basis, confirmed, col, note_bas
                     session, rcept, note_basis or basis, period, with_source=True)
         except Exception:  # noqa: BLE001 — 주석 소스 실패가 표준화 전체를 막으면 안 됨
             note, note_src = {}, None
+        if note:
+            note = _note_da_in_won(session, rcept, note_basis or basis, note, col.get("total_assets"))
         if note:
             _drop(canon, _IS_BODY_DA_CANON)
             canon.update(note)

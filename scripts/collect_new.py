@@ -754,7 +754,7 @@ def _sync_std_v3(corps: list[str]) -> dict:
         for corp in corps:
             try:
                 with get_session() as session:
-                    out["rows"] += build_corp(session, corp, year_min=2015)
+                    out["rows"] += build_corp(session, corp)  # from DEFAULT_YEAR_MIN (2014+)
                 out["corps"] += 1
             except Exception as exc:  # noqa: BLE001
                 out["failed"].append(corp)

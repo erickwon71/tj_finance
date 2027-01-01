@@ -2438,11 +2438,31 @@ def _caption_word(raw: str) -> str:
     return w
 
 
+# R520 (2027-01-01, 이노인스트루먼트 20230515000576 separate table 95 '전분기 - (단위: 천원)'): a caption closed by a dash or a footnote mark
+# ('- 전분기 -', '(2) 전기말 -', '전기말--', '② 전기(*)') did not END with its prior word, so the prior table was stored as current. One
+# closing mark right behind the word is cut off before the R440/R465/R477 captions are read; their other conditions stay.
+_R520_CAPTION_CLOSING_MARK = True
+_CAP_CLOSING_MARK = re.compile(r"(?<=[기말초)>\]）」])\s*(?:[-\u2013\u2014\u2015\u2212\uff0d\u3161\u2500]{1,3}|\(\s*\*\s*\d*\s*\))\s*(?P<close>[>\]）)」]?)$")
+_CAP_ENDS_PRIOR = re.compile(rf"(?:{_CAP_WORD}|\(\s*전\s*[전분반]?\s*(?:기|분기|반기)?\s*[말초]?\s*\)[\s\d/기분반말초]*)\s*[>\]）)」]?$")
+
+
+def _caption_text(table) -> str:
+    """R520: `_lead_text` without the mark that closes a prior-period caption (the unit behind it goes too); else unchanged."""
+    txt = _lead_text(table)
+    if not _R520_CAPTION_CLOSING_MARK or "전" not in txt:
+        return txt
+    bare = _CAP_TAIL_UNITS.sub("", txt).rstrip()
+    m = _CAP_CLOSING_MARK.search(bare)
+    if m is None or not _CAP_ENDS_PRIOR.search(bare[:m.start()]):
+        return txt
+    return bare[:m.start()] + m.group("close")
+
+
 def _prior_caption_word(table) -> str | None:
     """R440: the prior-period word of a numbered/bracketed caption that ENDS the paragraph above the table, or None."""
     if not _R440_PRIOR_CAPTION_LINE:
         return None
-    txt = _lead_text(table)
+    txt = _caption_text(table)
     if not txt:
         return None
     for rx in (_CAP_MARKED, _CAP_BRACKETED, _CAP_BARE_ERA):
@@ -2472,7 +2492,7 @@ _CAP_CURRENT_TERM = re.compile(rf"{_TERM_NO_IN_TEXT}\(\s*당\s*[분반]?\s*(?:�
 def _prior_caption_term(table, current_no) -> str | None:
     """R465: '전기' when the text above the table ends with a caption that is a prior fiscal term, else None. `current_no` = function that
     gives the filing's current term number (called only for a table with such a caption)."""
-    txt = _lead_text(table)
+    txt = _caption_text(table)
     m = _CAP_TERM.search(txt) if "전" in txt else None
     if m is None:
         return None
@@ -2605,7 +2625,7 @@ def _prior_caption_sentence(table, body_rows, labels, fiscal_year: int | None) -
     header names no current period; a body row that is a current-period marker, or a header year of the filing, keeps the table too."""
     if not _R477_PRIOR_CAPTION_SENTENCE:
         return None
-    txt = _lead_text(table)
+    txt = _caption_text(table)
     if "전" not in txt:
         return None
 

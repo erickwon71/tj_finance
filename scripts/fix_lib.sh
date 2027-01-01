@@ -61,6 +61,28 @@ move_order() {
   printf '%s' "$dest/$(basename "$f")"
 }
 
+# ---- one resume for an order that ran out of time ----------------------------------------------------------------
+# A job cut off by the time limit is unfinished, not unsolvable: the order goes back to pending once (`resumed: 1`).
+# Design: docs/plans/fix_runner_order_timeout_resume_2027-01-01.md
+# can_resume_order FILE RC OUTCOME -> 0 for a first timeout of an order
+can_resume_order() { [ -n "$1" ] && [ "$2" = 124 ] && [ "$3" = fail ] && [ -z "$(order_field "$1" resumed)" ]; }
+
+# requeue_order FILE PATCH SCRATCH -> marks the order, says what to check first and moves it back to pending
+requeue_order() {
+  local f="$1" patch="$2" scratch="$3" tmp num
+  tmp="$f.tmp"; num="$(basename "$f")"; num="${num%%_*}"
+  awk 'NR == 1 && $0 == "---" { print; print "resumed: 1"; next }
+       NR == 1 { print "---"; print "resumed: 1"; print "---" }
+       { print }' "$f" > "$tmp" && mv "$tmp" "$f"
+  {
+    printf '\n## 이어받기 (%s 시간 초과로 중단, 이어받기는 한 번뿐)\n' "$(date '+%Y-%m-%d %H:%M')"
+    printf -- '- 먼저 확인한다: `git log origin/main..HEAD`(push 안 된 커밋), 이 지시서가 만든 배치의 `vq.py batch status`, `%s/order_%s/progress.md` 와 그 폴더의 중간 결과. 끝난 일은 다시 하지 않는다.\n' "$scratch" "$num"
+    if [ -n "$patch" ]; then printf -- '- 커밋 안 된 수정: `%s` (`git apply` 는 쓸 수 없다. Read 로 읽고 Edit/Write 로 옮긴다)\n' "$patch"; fi
+    printf -- '- 이번에도 시간 제한이 있다: 오래 걸리는 전수 스캔을 끝까지 기다리지 말고, 확인된 대상으로 재적재를 먼저 요청한 뒤 남은 스캔은 후속 지시서 초안(followup)으로 남긴다.\n'
+  } >> "$f"
+  move_order "$f" pending "시간 초과, 한 번 이어받는다" >/dev/null
+}
+
 # ---- automatic follow-up orders ------------------------------------------------------------------------------
 # Two things a Sonnet session leaves behind had nobody to pick them up: a job it could not do (blocked) and a defect it found
 # next to its own job. The session writes a draft (FOLLOWUP_FILE); the RUNNER turns it into an order for the stronger model.

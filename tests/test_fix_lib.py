@@ -423,6 +423,27 @@ def test_defect_needs_a_title_and_is_filed_once(tmp_path):
     assert _file(tmp_path, kind="defect", src="finish:7") is None
 
 
+def test_a_timed_out_order_goes_back_to_pending_once(tmp_path):
+    f = order(tmp_path, "0007_x.md", "title: x\nmodel: opus\norigin: auto")
+    can = lambda p, rc=124, out="fail": sh(f'can_resume_order "{p}" {rc} {out} && echo yes || echo no', tmp_path)
+    assert can(f) == "yes" and can(f, rc=1) == "no" and can(f, out="blocked") == "no" and can("") == "no"
+    sh(f'requeue_order "{f}" /x/a.patch /tmp/s', tmp_path)
+    assert f.exists() and not f.with_name("0007_x.md.tmp").exists()
+    assert [sh(f'order_field "{f}" {k}', tmp_path) for k in ("resumed", "model", "origin", "title")] == ["1", "opus", "auto", "x"]
+    text = f.read_text(encoding="utf-8")
+    assert "/x/a.patch" in text and "/tmp/s/order_0007/progress.md" in text and "do it" in text
+    assert can(f) == "no"                                                     # the second timeout ends in blocked/
+
+
+def test_an_order_without_front_matter_can_be_marked_resumed(tmp_path):
+    f = order(tmp_path, "0008_y.md", "title: y")
+    f.write_text("plain order\n", encoding="utf-8")
+    sh(f'requeue_order "{f}" "" /tmp/s', tmp_path)
+    assert sh(f'order_field "{f}" resumed', tmp_path) == "1"
+    text = f.read_text(encoding="utf-8")
+    assert "plain order" in text and ".patch" not in text
+
+
 def test_daily_limit_holds_automatic_orders_only(tmp_path):
     _file(tmp_path)
     order(tmp_path, "0009_user.md", "title: from the user\nmodel: opus")
@@ -501,11 +522,20 @@ def test_a_usage_stop_returns_the_order_and_blocks_nothing(tmp_path):
     ("o.md", "", "ok", ""),
 ])
 def test_runner_notifies_for_a_hand_written_order_that_did_not_finish(tmp_path, order, auto, outcome, sent):
+    _notify_block(tmp_path, order, auto, outcome, sent, resume="")
+
+
+@pytest.mark.parametrize("auto", ["", "1"])
+def test_runner_says_nothing_when_a_timed_out_order_goes_back(tmp_path, auto):
+    _notify_block(tmp_path, "o.md", auto, "fail", "", resume="1")
+
+
+def _notify_block(tmp_path, order, auto, outcome, sent, resume):
     src = (ROOT / "scripts/fix_runner.sh").read_text(encoding="utf-8")
     start = src.index('    if [ "$outcome" = usage_limit ]; then        # the job comes back')
     block = src[start:src.index('    [ -n "$new_order" ] && fix_log', start)]
     out = sh('notify() { echo "SENT $1"; }; file_followup() { return 1; }; '
-             f'order_file="{order}"; auto="{auto}"; auto_src=""; outcome={outcome}; rc=124; line=""; job_timeout=""; RUN_TIMEOUT=7200; '
+             f'resume_order="{resume}"; order_file="{order}"; auto="{auto}"; auto_src=""; outcome={outcome}; rc=124; line=""; job_timeout=""; RUN_TIMEOUT=7200; '
              f'MODEL=opus; MODEL_HARD=opus; JOB_NOTE=0099_manual; job_id=x; FOLLOWUP_FILE=/none; logf=/none\n{block}', tmp_path)
     assert out.count("SENT") == (1 if sent else 0) and sent in out
 

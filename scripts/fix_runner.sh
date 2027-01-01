@@ -274,8 +274,12 @@ main() {
     fix_log "job 종료(rc=$rc): ${line:-FIX_RESULT 없음}"
     printf '%s\t%s\t%s\t%s\t%s\n' "$(date '+%F %T')" "$JOB_KIND" "$JOB_NOTE" "$rc" "${line:-none}" >> "$RUNS_TSV"
 
+    # a first timeout of an order is not a failed order: it goes back to pending once and goes on with its own batch
+    resume_order=""; can_resume_order "$order_file" "$rc" "$outcome" && resume_order=1
+    kept_patch=""
+
     # a batch left open is taken over by the next job; a returned order goes on with its own batch instead
-    if { [ -z "$line" ] && [ "$JOB_KIND" != resume ] && [ "$outcome" != usage_limit ]; } ||
+    if { [ -z "$line" ] && [ "$JOB_KIND" != resume ] && [ "$outcome" != usage_limit ] && [ -z "$resume_order" ]; } ||
        { [ "$outcome" = usage_limit ] && [ -z "$order_file" ]; }; then
       if q_now="$(queue_json)"; then
         for id in $(record_orphans "$STATE_DIR" "$job_start" "$JOB_ARG" "$q_now" "$logf"); do
@@ -292,6 +296,7 @@ main() {
     if [ -z "$was_dirty" ] && ! { [ "$outcome" = test_fail ] && [ -n "$order_file" ] && [ -z "$auto" ]; }; then
       if patch="$(set_aside_edits "$LOG_ROOT/unfinished" "$STATE_DIR/untracked_before")"; then
         fix_log "커밋 안 된 수정을 따로 보관하고 작업 폴더를 되돌림: $patch"
+        kept_patch="$patch"
         line="${line:-FIX_RESULT 없음} · 커밋 안 된 수정: $patch"
       fi
     fi
@@ -301,7 +306,9 @@ main() {
         usage_limit) move_order "$order_file" pending "사용량 때문에 중단, 다시 대기. 앞 회차가 남긴 커밋·open 배치가 있는지 먼저 확인하고 이어서 한다: ${line#FIX_RESULT: }" >/dev/null ;;
         test_fail) if [ -n "$auto" ]; then move_order "$order_file" blocked "${line#FIX_RESULT: }" >/dev/null   # one try only
                    else move_order "$order_file" pending "테스트 실패로 되돌림: ${line#FIX_RESULT: }" >/dev/null; fi ;;
-        *)         move_order "$order_file" blocked "${line:-FIX_RESULT 없음(rc=$rc)}" >/dev/null ;;
+        *)         if [ -n "$resume_order" ]; then
+                     requeue_order "$order_file" "$kept_patch" "$SCRATCH"; fix_log "시간 초과: $JOB_NOTE 를 pending 으로 되돌림(한 번 이어받는다)"
+                   else move_order "$order_file" blocked "${line:-FIX_RESULT 없음(rc=$rc)}" >/dev/null; fi ;;
       esac
     fi
 
@@ -324,6 +331,7 @@ main() {
     job_id="${JOB_KEY:-order:$JOB_NOTE}"; new_order=""
     if [ "$outcome" = usage_limit ]; then        # the job comes back by itself; only a defect it wrote down is filed
       new_order="$(file_followup defect "$job_id" "$FOLLOWUP_FILE" "$MODEL_HARD" "$line" "$logf")" || new_order=""
+    elif [ -n "$resume_order" ]; then :          # back in pending: nothing for the user to do yet
     elif [ -n "$auto" ] && [ "$outcome" != ok ]; then
       if ! waits_for_user "$line"; then notify "$(order_message "$MODEL" "$JOB_NOTE" "$outcome" "$rc" "$line" "${job_timeout:-$RUN_TIMEOUT}")"; fi
     elif [ -n "$order_file" ] && [ "$outcome" = fail ]; then      # a hand-written order: it went to blocked/ without a word

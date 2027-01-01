@@ -19,7 +19,7 @@ from typing import Optional
 from fin2.extract.statement_titles import is_legacy_note_marker
 from parser.xml.section_detector import (
     SEC_CONSOL_NOTE, SEC_LEGACY_FS, SEC_SEP_NOTE, _NUMBERED_NOTE_TITLE, _extract_note_heading,
-    iter_section_elements,
+    iter_section_elements, next_note_heading,
 )
 
 _R416_LEGACY_NOTE_ZONES = True      # R416 switch (off = the section pass alone, as before)
@@ -81,6 +81,23 @@ def _is_note_marker(text: str, symbol: bool = True) -> bool:
     # R434-b: '▣연결재무제표 주석' / '▣별도재무제표 주석' (a bullet symbol, no '에 대한') is the printed zone marker too
     return (symbol and _R434B_SYMBOL_MARKER and len(compact) <= _MARKER_MAX_LEN and _SYMBOL_MARKER_RE.fullmatch(compact) is not None
             and not re.search(r"연결.*별도|별도.*연결", compact))
+
+
+# R521 (2027-01-01): a bare '주석' printed in its own tag INSIDE a longer paragraph is a word of that paragraph, no zone
+# heading: '... 정책에 대한 설명은 <SPAN>주석</SPAN> 33에 기술하였습니다' (모아텍 20141128001632) closed the consolidated
+# zone at note 12, and the split heading '2. 연결재무제표 <SPAN>주석</SPAN>' (20141112000313) closed the zone it had just opened.
+_R521_NOTE_WORD_FRAGMENT = True
+
+
+def is_note_word_fragment(tag: str, el, text: str) -> bool:
+    """Is this SPAN a marker that names no basis ('주석') and only a part of the paragraph around it?"""
+    if not _R521_NOTE_WORD_FRAGMENT or tag.upper() != "SPAN" or _marker_kind(text) is not None:
+        return False
+    para = next((a for a in el.iterancestors() if isinstance(a.tag, str) and a.tag.upper() == "P"), None)
+    if para is None:
+        return False
+    whole = "".join(para.itertext()).replace("&cr;", " ")
+    return re.sub(r"\s+", "", whole) != re.sub(r"\s+", "", text)
 
 
 def _marker_kind(text: str) -> Optional[str]:
@@ -287,8 +304,10 @@ def _implicit_zones(elements, body_table_ids: set[int], fixed_kind: Optional[str
                 head = _extract_note_heading(txt)
                 if head is not None:
                     note_no = head[0]
+            elif len(txt) < 60 and (head := next_note_heading(txt, note_no)) is not None:      # R522
+                note_no, note_title = head[0], f"{head[0]}. {head[1]}"[:255]
             continue
-        head = _extract_note_heading(txt)
+        head = next_note_heading(txt, note_no)
         if head is not None and head[0] > note_no:
             note_no, name = head
             note_title = f"{note_no}. {name}"[:255]
@@ -430,6 +449,8 @@ def _legacy_core(
             current = None
             continue
         if _is_note_marker(txt, symbol):
+            if is_note_word_fragment(tag, el, txt):        # R521
+                continue
             kind = _marker_kind(txt)
             if kind != current:                 # '재무제표에 대한 주석 - 계속' repeats the same zone: keep the numbering
                 note_title, note_no = None, 0
@@ -445,8 +466,10 @@ def _legacy_core(
                 head = _extract_note_heading(txt)
                 if head is not None:
                     note_no = head[0]
+            elif len(txt) < 60 and (head := next_note_heading(txt, note_no)) is not None:      # R522
+                note_no, note_title = head[0], f"{head[0]}. {head[1]}"[:255]
             continue
-        head = _extract_note_heading(txt)
+        head = next_note_heading(txt, note_no)
         if head is not None and head[0] > note_no:        # same monotonic guard as the section pass
             note_no, name = head
             note_title = f"{note_no}. {name}"[:255]

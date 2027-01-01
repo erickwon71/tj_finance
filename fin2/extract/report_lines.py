@@ -2070,6 +2070,13 @@ def _continuation_amount_column(body_rows, offset: int) -> int | None:
     return None
 
 
+# R525 (2027-01-01): dash line(s) above an amount line ('-\n\n464,121') carry no value (R296-b / R301: which line is the
+# cell's value is not printed), but the row is a data row: as the only amount of the first row it was read as header and the
+# printed row vanished (20151113001218 table 8 '통화선도자산 / 통화선도부채').
+_R525_DASH_LINES_END_HEADER = True
+_R525_DASH_LINES_CELL = re.compile(r"\s*(?:-[ \t]*\n\s*)+\d{1,3}(?:,\d{3})+\s*")
+
+
 def _grid_header_split(table, *, use_header_span: bool = False, note: bool = False):
     """`expand_table_grid`로 표를 펼치고 헤더 구간(n_header)·라벨 영역 폭(offset=LV′)·
     헤더 그리드 폭(width)을 계산한다 — **한 곳에서만** 한다.
@@ -2101,6 +2108,8 @@ def _grid_header_split(table, *, use_header_span: bool = False, note: bool = Fal
             break
         if any(is_space_grouped_amount(t) for t in physical_raw[1:]):      # R524: '300 000' is an amount
             break
+        if note and _R525_DASH_LINES_END_HEADER and any(_R525_DASH_LINES_CELL.fullmatch(t) for t in physical_raw[1:]):
+            break                                                          # R525: '-\n464,121' prints an amount
         if len(physical_texts) > 1 and any(_NUMBER_PATTERN.search(t) or _PAIR_AMOUNT_CELL.match(t)
                                            or split_amount_with_tail(t) is not None or is_stacked_amount_cell(t)
                                            or is_split_grouped_amount(t)

@@ -350,6 +350,15 @@ _DASH_FIRST_LINE_BREAK = re.compile(rb"(?<=>-)&cr;(?=\d{1,3}(?:,\d{3})+(?:&cr;|<
 # 20150813000809 table 13): every lone dash line breaks, so the cell is no negative amount either
 _R301_DASH_LINES = True
 _DASH_LINES_BREAK = re.compile(rb"(>\s*(?:-\s*&cr;\s*)+)(?=\d{1,3}(?:,\d{3})+(?:&cr;|<|\s|$))")
+# R525 - what R296-b / R301 still let through as a negative number: a blank line above the dash or below it
+# (`&cr;-&cr; 154,353`, 성우전자 20161114001949 table 42) and several dash lines without a space (`-&cr;-&cr;72,070,290`: R246
+# already turned the last `&cr;` into a newline, so R301 no longer matched). Every line break between the dash lines and the
+# comma-grouped amount is kept; a dash and an amount on ONE line (`- 1,234`) stay a negative number. A number without a
+# thousands group (`-&cr;327`) keeps its old reading, as R296-b decided. Notes only (`_break_note_dash_lines`).
+_R525_DASH_BLANK_LINES = True
+_R525_BR = rb"(?:&cr;|&#10;)"
+_R525_DASH_LINES_BREAK = re.compile(rb"(>\s*(?:" + _R525_BR + rb"\s*)*(?:-\s*(?:" + _R525_BR + rb"\s*)+)+)"
+                                    rb"(?=\d{1,3}(?:,\d{3})+(?:&cr;|&#10;|<|\s|$))")
 
 
 # R274 - a row whose label cell prints several lines (`주당이익&cr;   기본주당순이익&cr;   희석주당순이익`)
@@ -755,6 +764,21 @@ def _break_first_line_amount(raw: bytes) -> bytes:
     return _TR_BLOCK.sub(fix, raw)
 
 
+def _break_note_dash_lines(raw: bytes) -> bytes:
+    """R525 applies to the notes only, like R296 / R427 (see `_R525_DASH_LINES_BREAK`)."""
+    if b"&cr;" not in raw or not _R525_DASH_LINES_BREAK.search(raw):
+        return raw
+    starts, notes = _note_section_starts(raw)
+    if not any(notes):
+        return raw
+
+    def fix(m):
+        i = bisect.bisect_right(starts, m.start()) - 1
+        return m.group(0) if i < 0 or not notes[i] else m.group(1).replace(b"&cr;", b"&#10;")
+
+    return _R525_DASH_LINES_BREAK.sub(fix, raw)
+
+
 def sanitize_dart_xml(raw: bytes) -> bytes:
     """파싱 전 원문 이스케이프 복구. 순서 주의 — '&' 를 먼저 고쳐야 뒤에서 넣는
     &quot;/&lt; 가 다시 이스케이프되지 않는다."""
@@ -773,6 +797,8 @@ def sanitize_dart_xml(raw: bytes) -> bytes:
         out = _DASH_FIRST_LINE_BREAK.sub(b"&#10;", out)
     if _R301_DASH_LINES:
         out = _DASH_LINES_BREAK.sub(lambda m: m.group(1).replace(b"&cr;", b"&#10;"), out)
+    if _R525_DASH_BLANK_LINES:
+        out = _break_note_dash_lines(out)                      # R525 — after R246 / R296-b / R301, before R224
     if _R274_STACKED_ROW_DIGIT_BREAK:
         out = _break_stacked_row_digits(out)
     out = _NAMED_ENTITY.sub(_resolve_named_entity, out)    # R224 — must run first

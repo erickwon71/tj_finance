@@ -147,9 +147,12 @@ def _own_grid(table, clean=None, copies: bool = True) -> list:
     return out
 
 
-def parse_source_root(path: str):
-    """lxml HTML tree of a DART XML file (HTML parser, independent of the production reader)."""
+def parse_source_root(path: str, prepare=None):
+    """lxml HTML tree of a DART XML file (HTML parser, independent of the production reader).
+    `prepare` (bytes -> bytes) is applied to the file content before decoding."""
     raw = open(path, "rb").read()          # the caller resolves the SD mirror (no NAS stat here)
+    if prepare is not None:
+        raw = prepare(raw)
     try:
         txt = raw.decode("utf-8")
     except UnicodeDecodeError:

@@ -309,6 +309,10 @@ _MN125_REFERENCE_CLOSES_ZONE = True
 TOOL_VERSION = "mn126"   # supersedes the value above (R529)
 # mn127 (2027-01-01, R530): the prior total row ('전기 합계') below '당기 합계' and the rows between them are prior, as in the loader.
 TOOL_VERSION = "mn127"   # supersedes the value above (R530)
+# mn128 (2027-01-02, R532): one amount split over SPANs at a thousands comma ('36,400' / ',000', 20160330004049) is read as one
+# amount, with the loader's own function. The machine took the front piece and reported the correctly stored value as wrong.
+_MN128_SPAN_SPLIT_AMOUNT = True
+TOOL_VERSION = "mn128"   # supersedes the value above (R532)
 # mn94 (2026-12-29, note extra_table, KB금융 20180515001957 table 277): the qualifier strip of mn53 read the zero balance row
 # '전기말(기업회계기준서 제1109호 반영전) | -' as a prior banner and dropped the current adjustment rows below it. A printed dash
 # is a value: the loader (body_period_banner) takes no row with any amount text for a banner.
@@ -1437,7 +1441,8 @@ def _legacy_zone_tables(root) -> list:
 
 
 def load_source_tables(path: str) -> tuple[list[SrcTable], bool]:
-    root = mb.parse_source_root(path)
+    from parser.xml.dart_xml_parser import _join_span_split_amount
+    root = mb.parse_source_root(path, _join_span_split_amount if _MN128_SPAN_SPLIT_AMOUNT else None)     # mn128
     els = list(root.iter("table"))              # keep the element proxies alive: id() stays stable
     out: list[SrcTable] = []
     seen: set = set()

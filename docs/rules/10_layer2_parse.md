@@ -9332,7 +9332,7 @@ Q1 은 3개월 컨텍스트와 누적 컨텍스트의 기간이 같고 FY 는 3�
 
 ## R521. 문장이나 제목 안에서 따로 태그된 '주석' 낱말은 주석 구역 표지가 아니다 (2027-01-01, 적용 계층: 2 — 읽기·적재 범위, R416 보완)
 
-> **상태** 유효(소급 재적재) · **적용 계층** 2 · `fin2/extract/legacy_notes.py::is_note_word_fragment`(스위치 `_R521_NOTE_WORD_FRAGMENT`), 호출은 `_legacy_core`
+> **상태** 유효(소급 재적재 완료: 배치 639, 2027-01-02) · **적용 계층** 2 · `fin2/extract/legacy_notes.py::is_note_word_fragment`(스위치 `_R521_NOTE_WORD_FRAGMENT`), 호출은 `_legacy_core`
 >
 > **증상** 모아텍 `20141128001632`: 각주 `…설명은 <SPAN>주석</SPAN> 33에 기술하였습니다` 의 조각을 맨몸 `주석` 제목으로 읽어 연결 주석 구역이 12번에서 닫혔고 13~32번이 모두 빠졌다. 변형: 제목 `2. 연결재무제표 <SPAN>주석</SPAN>` 이 쪼개져 구역이 열리자마자 닫힌다(`20141112000313`).
 > **규칙** 연결·별도를 말하지 않는 표지(`주석`)가 `<SPAN>` 이고, 그것을 감싼 문단에 다른 글자가 더 있으면 무시한다.
@@ -9343,7 +9343,7 @@ Q1 은 3개월 컨텍스트와 누적 컨텍스트의 기간이 같고 FY 는 3�
 
 ## R522. 두 태그로 쪼개진 두 자리 주석 번호는 번호가 이어질 때 붙여 읽는다 (2027-01-01, 적용 계층: 2 — 읽기, 주석 제목)
 
-> **상태** 유효(소급 재적재) · **적용 계층** 2 · `parser/xml/section_detector.py::next_note_heading`(스위치 `_R522_SPLIT_HEADING_NUMBER`), 호출은 `assign_note_tables_with_titles`·`legacy_notes._legacy_core`·`_implicit_zones`
+> **상태** 유효(소급 재적재 완료: 배치 639, 2027-01-02) · **적용 계층** 2 · `parser/xml/section_detector.py::next_note_heading`(스위치 `_R522_SPLIT_HEADING_NUMBER`), 호출은 `assign_note_tables_with_titles`·`legacy_notes._legacy_core`·`_implicit_zones`
 >
 > **증상** SH에너지화학 `20141127000423`: `<SPAN>3</SPAN><SPAN>1. 현금흐름표</SPAN>` 이 `3 1. 현금흐름표` 로 읽혀 제목이 아니게 되고, 표가 앞 주석 `30. 특수관계자 거래` 에 붙었다(`section_path`). 계층3 이 현금흐름표 주석의 D&A 를 찾지 못한다.
 > **규칙** 제목이 `한 자리 숫자 + 공백 + 한 자리 숫자 + 마침표` 로 시작하고, 붙인 번호가 현재 번호보다 1~3 크면 그 번호의 제목이다.

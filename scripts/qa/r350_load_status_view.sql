@@ -37,10 +37,14 @@ SELECT 'stock_prices', NULL, NULL, NULL,
 UNION ALL
 SELECT 'consumer_guide', NULL, NULL, max(updated_at), NULL, max(guide_version), false,
        'guide_version changes whenever any section changes; re-read consumer_guide when it differs'
-FROM consumer_guide;
+FROM consumer_guide
+UNION ALL
+-- 2027-01-02 (tj_asset request): first verified fiscal year; change it here and in consumer_guide s08 together
+SELECT 'verified_from', NULL, NULL, NULL, NULL, '2014', false,
+       'version = first fiscal year whose financial data is verified; earlier years are loaded but less verified';
 
 COMMENT ON VIEW load_status IS
-    'R350 freshness per item (pipeline runs, filings, capital_events, stock_prices, consumer_guide). stale = no successful data in the last 4 days.';
+    'R350 freshness per item (pipeline runs, filings, capital_events, stock_prices, consumer_guide, verified_from = first verified fiscal year). stale = no successful data in the last 4 days.';
 GRANT SELECT ON load_status TO tja_reader;
 GRANT SELECT ON pipeline_runs TO tja_reader;
 COMMIT;

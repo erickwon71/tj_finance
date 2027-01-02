@@ -3329,6 +3329,37 @@ def _resolve_tax_identity(cands: dict, confirmed: dict, conflicts: dict) -> None
         conflicts.pop("is.tax_expense", None)
 
 
+# R538 (2027-01-02): some filings leave the '자산총계' cell blank (유진기업 2021FY separate, 태광 2025FY consolidated) or
+# print the line under another name (시노펙스 2025FY '보고부문 자산'), so bs.total_assets has no usable candidate. The
+# same table prints '자본과부채총계', which is total assets by definition. It is used only when it equals the resolved
+# liabilities + equity, and never replaces a resolved total_assets.
+_R538_TOTAL_ASSETS_FROM_LE = True
+_R538_LE_TOTAL_RE = re.compile(r"(자본(과|와|및)부채|부채(와|과|및)자본)(총계|합계|총액)")
+_R538_TOL = 2   # won
+
+
+def _total_assets_from_liabilities_and_equity(cands: dict, confirmed: dict, conflicts: dict,
+                                              rows: list[dict] | None) -> None:
+    if not _R538_TOTAL_ASSETS_FROM_LE or not rows or confirmed.get("bs.total_assets") is not None:
+        return
+    tl, te = confirmed.get("bs.total_liabilities"), confirmed.get("bs.total_equity")
+    if tl is None or te is None:
+        return
+    fits = [r for r in rows
+            if r["statement"] == "BS" and r.get("value_won")
+            and _R538_LE_TOTAL_RE.fullmatch(re.sub(r"\s+", "", r["label_raw"]))
+            and abs(r["value_won"] - (tl + te)) <= _R538_TOL]
+    if len({r["value_won"] for r in fits}) != 1:
+        return
+    confirmed["bs.total_assets"] = fits[0]["value_won"]
+    conflicts.pop("bs.total_assets", None)
+    # carried as a candidate so the amendment provenance below sees the source cell
+    cands.setdefault("bs.total_assets", []).extend({
+        "value": r["value_won"], "stage": "identity", "label_raw": r["label_raw"],
+        "table_seq": r.get("table_seq"), "row_order": r.get("row_order"),
+        "amended": r.get("amended", False), "amended_by": r.get("amended_by")} for r in fits)
+
+
 # R341 (2026-11-18): EBT - tax = net income decides the sign of EBT and tax when the printed signs
 # do not close it. (a) A loss-only EBT label printed over a profit (삼성중공업 2025FY consolidated:
 # '법인세비용차감전순손실' +650.4B, the prior year's label kept) is negated by `_loss_signed`; when the
@@ -4602,10 +4633,11 @@ def combine_full(session, corp: str, fy: int, period: str, basis: str,
         nci = confirmed.get("is.noncontrolling_ni", 0)
         confirmed["is.net_income"] = confirmed["is.controlling_ni"] + nci
     _resolve_loose_ops_ni(loose_ops_ni, cands, confirmed)  # R353, before R341 so its target is known
-    # R483-b reads the income statement itself, so only the merged-lines path can use it
-    is_rows = ([r for r in merged if r["basis"] == stale_basis]
-               if merged is not None and rcept_by_stmt is None and select_filing else None)
-    _resolve_stale_loss_profit(cands, confirmed, is_rows, period)  # R483, before R341 (NI is its anchor)
+    # R483-b and R538 read the statement rows themselves, so only the merged-lines path can use them
+    basis_rows = ([r for r in merged if r["basis"] == stale_basis]
+                  if merged is not None and rcept_by_stmt is None and select_filing else None)
+    _resolve_stale_loss_profit(cands, confirmed, basis_rows, period)  # R483, before R341 (NI is its anchor)
+    _total_assets_from_liabilities_and_equity(cands, confirmed, conflicts, basis_rows)  # R538
     _resolve_sign_identity(cands, confirmed)
     col: dict[str, int] = {}
     for canon, value in confirmed.items():

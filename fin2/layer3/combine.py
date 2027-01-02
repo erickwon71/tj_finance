@@ -4740,7 +4740,9 @@ def combine_full(session, corp: str, fy: int, period: str, basis: str,
     # override above produced — these are filings where the table itself printed a
     # unit label that doesn't match the actual digit count (source document error,
     # not a parsing bug), confirmed by a human checking the original filing.
-    unit_overrides_applied = apply_unit_overrides(corp, fy, period, basis, DIRECT_MAP, col)
+    unit_overrides_applied = apply_unit_overrides(corp, fy, period, basis, {**DIRECT_MAP, **_NOTE_DA_OVERRIDE_COLS}, col)
+    if "da_total" in unit_overrides_applied and col.get("operating_income") is not None:
+        col["ebitda"] = col["operating_income"] + col["da_total"]
     if unit_overrides_applied:
         prov["unit_overrides"] = unit_overrides_applied
     return col, conflicts, prov
@@ -4761,6 +4763,10 @@ _R519_PROOF_SQL = text("""
         WHERE n.rcept_no = :rcept AND n.basis = :basis AND n.statement = 'note'
           AND abs(n.value_won) >= 10000000000 AND l.value_won % 1000 <> 0)
 """)
+
+
+# Note D&A columns a manual unit override may name (they are no DIRECT_MAP canonicals).
+_NOTE_DA_OVERRIDE_COLS = {"note.depreciation": "depreciation", "note.amortization": "amortization", "note.da_total": "da_total"}
 
 
 def _note_da_in_won(session, rcept, basis, note, total_assets):

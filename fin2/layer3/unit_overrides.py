@@ -409,6 +409,24 @@ UNIT_OVERRIDES: dict[tuple[str, int, str, str, str], UnitOverride] = {
         multiplier=1e-6, note="IS 'XIII.총당기순이익'(÷10^6 후 -9,509,165,267)이 "
         "'XIV.외부주주지분순이익'+'XV.연결당기순이익'(÷10^6 후 각각 -1,407,326,166/"
         "-8,101,839,101) 합과 정확 일치해 항등식으로 교차검증."),
+    # R537 follow-up (2027-01-02, user approval): note D&A printed in thousands under a '(단위:원)' heading, where no single row of the
+    # table equals a statement amount, so the R537 proof does not fire. Checked by hand against the original filings. EBITDA follows
+    # da_total (combine.py recomputes it).
+    ("00120906", 2016, "Q1", "consolidated", "note.da_total"): UnitOverride(
+        multiplier=1000,
+        note="20160516001902 주석 21 비용의 성격별 분류 '(단위:원)' 오기 — 누적 합계 5,461,335 × 1,000 이 매출원가 4,227,876,154 + "
+             "판관비 1,233,458,458 과 일치, 퇴직급여 37,746 은 주석 22(천원)와 같음. 원문 대조 2027-01-02"),
+    ("00149947", 2020, "Q1", "consolidated", "note.depreciation"): UnitOverride(
+        multiplier=1000,
+        note="20200515002424 주석 32 비용의 성격별 분류 '(단위: 원)' 오기 — 감가상각비 3,391,686 이 주석 37(단위: 천원)에 같은 숫자로 인쇄. "
+             "원문 대조 2027-01-02"),
+    ("00149947", 2020, "Q1", "consolidated", "note.amortization"): UnitOverride(
+        multiplier=1000,
+        note="20200515002424 주석 32 '(단위: 원)' 오기 — 무형자산상각비 1,312,747, 주석 37(단위: 천원)은 1,312,748. 원문 대조 2027-01-02"),
+    ("00149947", 2020, "Q1", "consolidated", "note.da_total"): UnitOverride(
+        multiplier=1000,
+        note="20200515002424 주석 32 '(단위: 원)' 오기 — 합계 129,476,710 × 1,000 이 매출원가 + 판관비 129,476,710,384 와 일치. "
+             "원문 대조 2027-01-02"),
 }
 
 

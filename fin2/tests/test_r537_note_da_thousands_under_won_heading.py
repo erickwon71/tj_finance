@@ -1,5 +1,6 @@
 """R537: note D&A printed in thousands under a '(단위: 원)' heading (fin2/layer3/combine.py::_note_da_in_thousands)."""
-from fin2.layer3.combine import _note_da_in_thousands
+from fin2.layer3.combine import _NOTE_DA_OVERRIDE_COLS, _note_da_in_thousands
+from fin2.layer3.unit_overrides import apply_unit_overrides
 
 NOTE = {"note.depreciation": 1_104_991, "note.amortization": 29_881}   # 00925189 20200515000660 note 27
 ASSETS = 150_000_000_000
@@ -47,3 +48,13 @@ def test_no_note_or_unknown_assets_changes_nothing():
     assert _note_da_in_thousands(s, "r", "separate", {}, ASSETS) == {}
     assert _note_da_in_thousands(s, "r", "separate", NOTE, None) == NOTE
     assert s.calls == 0
+
+
+def test_manual_override_covers_the_checked_filings():
+    col = {"depreciation": 3_391_686, "amortization": 1_312_747, "da_total": 4_704_433}   # 00149947 2020 Q1
+    got = apply_unit_overrides("00149947", 2020, "Q1", "consolidated", _NOTE_DA_OVERRIDE_COLS, col)
+    assert col == {"depreciation": 3_391_686_000, "amortization": 1_312_747_000, "da_total": 4_704_433_000}
+    assert set(got) == set(col)
+    col = {"da_total": 186_054}                                                           # 00120906 2016 Q1
+    apply_unit_overrides("00120906", 2016, "Q1", "consolidated", _NOTE_DA_OVERRIDE_COLS, col)
+    assert col == {"da_total": 186_054_000}

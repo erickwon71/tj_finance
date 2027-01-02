@@ -1009,6 +1009,23 @@ _R495_CURRENT_CELL = re.compile(r"당" + _R495_TAIL)
 _R495_PRIOR_CELL = re.compile(r"(?:직?전|전전)" + _R495_TAIL)
 
 
+# R535 (2027-01-02, order 0081, 세진티에스 20170512002784 consolidated table 4): the period cell beside the category is a fiscal term with
+# its printed period word ('매도가능금융자산' | '제 22(당)기' | '유동' ... '제 21(전)기' | '유동' | '-'). R471 reads the first label cell only, and a
+# dash in the term's first row makes it no banner, so the rows of the prior term were stored as current. Such a term is a period
+# cell like '당기' / '전기'. A term without the printed word ('제21기') is not read.
+_R535_TERM_PERIOD_CELL = True
+
+
+def _period_cell_rank(word: str) -> int | None:
+    """1 = the whole cell names a prior period, 0 = the current one, None = no period cell (R495, R535)."""
+    if _R495_PRIOR_CELL.fullmatch(word):
+        return 1
+    if _R495_CURRENT_CELL.fullmatch(word):
+        return 0
+    m = _WORDED_TERM.match(word) if _R535_TERM_PERIOD_CELL else None
+    return None if m is None else int(m.group(1) != "당")
+
+
 def period_cell_prior_rows(rows) -> dict:
     """{row index: column of the word} of the body `rows` (each a list of cell texts, one per grid column, rowspan text
     carried) that print a prior-period word in a cell. Only a column proved by one current / prior pair counts."""
@@ -1019,8 +1036,7 @@ def period_cell_prior_rows(rows) -> dict:
     for i, row in enumerate(rows):
         cells = [re.sub(r"\s+|&cr;", "", c or "") for c in row]
         words = [re.sub(r"[:：]+$", "", c) for c in cells]
-        hits = [(k, bool(_R495_PRIOR_CELL.fullmatch(w))) for k, w in enumerate(words)
-                if _R495_PRIOR_CELL.fullmatch(w) or _R495_CURRENT_CELL.fullmatch(w)]
+        hits = [(k, rank == 1) for k, w in enumerate(words) if (rank := _period_cell_rank(w)) is not None]
         if not hits or len({is_prior for _, is_prior in hits}) != 1:
             continue                                # a row naming both periods is a header row, not a period row
         k, is_prior = hits[0]
@@ -1062,8 +1078,8 @@ def blank_prior_pair_rows(rows) -> set:
         while same(hi):
             hi += 1
         words = [re.sub(r"[:：]+$", "", r[k]) for r in grid[lo:hi]]
-        current = [bool(_R495_CURRENT_CELL.fullmatch(w)) for w in words]
-        if not any(current) or not all(c or _R495_PRIOR_CELL.fullmatch(w) for c, w in zip(current, words)):
+        ranks = [_period_cell_rank(w) for w in words]
+        if 0 not in ranks or None in ranks:
             continue
         pairs[(k, lo, hi)] = any(re.search(r"\d", c) for r in grid[lo:hi] for c in r[k + 1:])
         if not any(grid[i][k + 1:]):

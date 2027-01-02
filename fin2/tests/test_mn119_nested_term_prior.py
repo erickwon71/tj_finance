@@ -28,6 +28,7 @@ def test_prior_term_block_is_left_out_and_ends_with_the_term_cell(tmp_path, monk
 
 
 def test_switch_off_keeps_the_old_reading(tmp_path, monkeypatch):
+    monkeypatch.setattr("fin2.extract.note_scope._R535_TERM_PERIOD_CELL", False)      # the shared test reads this table too
     xml = _xml("제 21(전)기", "제 22(당)기")
     assert _amounts(tmp_path, monkeypatch, False, xml) == [7000000, 9022110, 9059140]
 

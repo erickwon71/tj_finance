@@ -316,6 +316,9 @@ TOOL_VERSION = "mn128"   # supersedes the value above (R532)
 # mn129 (2027-01-02, R471-f): the shared term test reads the printed 당/전 word when the term numbers are misprinted
 # ('제 60(당) 기' below '제 61(당) 기', 20190329003396 table 3), so those prior rows are prior on the source side too.
 TOOL_VERSION = "mn129"   # supersedes the value above (R471-f)
+# mn130 (2027-01-02, R535): the shared period-cell test reads '제 21(전)기' beside a category, also when its row prints an amount
+# (mn119 covers only a term row without amounts).
+TOOL_VERSION = "mn130"   # supersedes the value above (R535)
 # mn94 (2026-12-29, note extra_table, KB금융 20180515001957 table 277): the qualifier strip of mn53 read the zero balance row
 # '전기말(기업회계기준서 제1109호 반영전) | -' as a prior banner and dropped the current adjustment rows below it. A printed dash
 # is a value: the loader (body_period_banner) takes no row with any amount text for a banner.

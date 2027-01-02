@@ -347,11 +347,44 @@ _R531_COL_RE = re.compile(
 _R531_YEAR_RE = re.compile(r"199\d|20[0-6]\d|2070")
 
 
-def cell_is_maturity_year(col_label: str | None, raw: str | None) -> bool:
-    """R531 - a bare year printed in a maturity / expiry column: a date, no amount."""
-    if not (_R531_MATURITY_YEAR_CELLS and col_label and _R531_YEAR_RE.fullmatch((raw or "").strip())):
+# R531-b (2027-01-02): two more prints of the same date. (a) year.month '2016.12' (에스앤에스텍, 아미코젠): decided by the cell alone, like the bare
+# year. (b) a year with a thousands comma '2,029' (한국전력 20240318000954, 영풍 20240312000923): looks like an amount, so the whole column must
+# agree - at least two cells print a year or a date and no cell prints any other number. Switch for the A/B.
+_R531B_YEAR_MONTH_AND_COMMA_YEAR = True
+_R531B_YEAR_MONTH_RE = re.compile(r"(?:199\d|20[0-6]\d|2070)\s*\.\s*(?:0?[1-9]|1[0-2])\.?")
+_R531B_COMMA_YEAR_RE = re.compile(r"1,99\d|2,0[0-6]\d|2,070")
+_R531B_DATE_TOKEN_RE = re.compile(
+    r"(?:199\d|20[0-9]\d|1,99\d|2,0[0-6]\d|2,070)(?:년|[.\-/](?:0?[1-9]|1[0-2])(?![\d,]))?(?:(?:[.\-/])?(?:0?[1-9]|[12]\d|3[01])(?![\d,])일?)?"
+    r"(?:(?:0?[1-9]|1[0-2])월)?(?:(?:0?[1-9]|[12]\d|3[01])일)?\.?")
+
+
+def _is_maturity_column(col_label: str | None) -> bool:
+    return bool(col_label and _R531_COL_RE.fullmatch(re.sub(r"\s+", "", col_label.split(">")[-1])))
+
+
+def column_prints_only_years(col_label: str | None, cells) -> bool:
+    """R531-b - a maturity column with at least two year / date cells and no cell printing any other number."""
+    if not (_R531B_YEAR_MONTH_AND_COMMA_YEAR and _is_maturity_column(col_label)):
         return False
-    return bool(_R531_COL_RE.fullmatch(re.sub(r"\s+", "", col_label.split(">")[-1])))
+    n = 0
+    for cell in cells:
+        s = re.sub(r"\s+", "", cell or "")
+        if not re.search(r"\d", s):
+            continue
+        rest = _R531B_DATE_TOKEN_RE.sub("", s)
+        if re.search(r"\d", rest):
+            return False
+        n += 1
+    return n >= 2
+
+
+def cell_is_maturity_year(col_label: str | None, raw: str | None, year_column: bool = False) -> bool:
+    """R531 - a bare year printed in a maturity / expiry column: a date, no amount. R531-b: also '2016.12', and '2,029' when
+    `year_column` (see column_prints_only_years)."""
+    s = (raw or "").strip()
+    is_year = bool(_R531_YEAR_RE.fullmatch(s)) or (_R531B_YEAR_MONTH_AND_COMMA_YEAR and bool(
+        _R531B_YEAR_MONTH_RE.fullmatch(s) or (year_column and _R531B_COMMA_YEAR_RE.fullmatch(s))))
+    return _R531_MATURITY_YEAR_CELLS and is_year and _is_maturity_column(col_label)
 
 
 # R473 (2026-12-28, 20221114002298 table 214, 20260318001110 table 744): '이자율' is the ONLY non-money mark of the column path and

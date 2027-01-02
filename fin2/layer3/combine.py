@@ -2537,6 +2537,23 @@ def select_canonical_rcept(session, corp: str, fy: int, period: str) -> str | No
     return fl[0] if fl else None
 
 
+_R544_NOTE_SOURCE_FILING = True
+
+
+def select_note_rcept(session, corp: str, fy: int, period: str) -> str | None:
+    """R544: the newest filing of a period that ACTUALLY holds notes, else the canonical one.
+
+    Same principle as select_canonical_rcepts() for the statements: a 첨부정정 (attachment-only amendment) is the most-final
+    filing but has no note rows, so reading only it left D&A empty (이마트 2023 FY: final 20240320001939, notes in
+    20240320001504). When the canonical filing has notes, nothing changes."""
+    filings = _period_filings(session, corp, fy, period)
+    if _R544_NOTE_SOURCE_FILING:
+        for rcept in filings:  # most-final first
+            if session.execute(text("SELECT 1 FROM note_lines WHERE rcept_no=:r LIMIT 1"), {"r": rcept}).fetchone():
+                return rcept
+    return filings[0] if filings else None
+
+
 def select_canonical_rcepts(session, corp: str, fy: int, period: str,
                             statements=("BS", "IS", "CF")) -> dict[str, str]:
     """L3-1b (per-statement): resolve each statement to the newest filing that
@@ -4797,7 +4814,7 @@ def combine_full(session, corp: str, fy: int, period: str, basis: str,
     if _R369_ONEOFF_ITEMS and merged is not None and rcept_by_stmt is None:
         # R369: one-off non-operating items (tj_asset request #7), body line first then notes.
         try:
-            _rc = select_canonical_rcept(session, corp, fy, period)
+            _rc = select_note_rcept(session, corp, fy, period)      # R544
             for _k, _v in oneoff_canonicals(session, merged, _rc, eff_basis, period).items():
                 prov["extended"].setdefault(_k, _v)
         except Exception:  # noqa: BLE001 — a note failure must not stop the standardization
@@ -4910,7 +4927,7 @@ def _apply_enrichment(session, corp, fy, period, basis, confirmed, col, note_bas
     else:
         note, note_src = {}, None
         try:
-            rcept = select_canonical_rcept(session, corp, fy, period)
+            rcept = select_note_rcept(session, corp, fy, period)      # R544
             if rcept:
                 rev, oi = col.get("revenue"), col.get("operating_income")
                 note, note_src = note_da_canonicals(

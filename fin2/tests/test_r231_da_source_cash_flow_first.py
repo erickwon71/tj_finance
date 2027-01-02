@@ -60,7 +60,7 @@ def test_nature_note_when_no_cash_flow_note():
 
 
 def _enrich(monkeypatch, confirmed, note=({}, None)):
-    monkeypatch.setattr(combine, "select_canonical_rcept", lambda *a, **k: "20200330004416")
+    monkeypatch.setattr(combine, "select_note_rcept", lambda *a, **k: "20200330004416")
     monkeypatch.setattr(combine, "note_da_canonicals", lambda *a, **k: note)
     col = {"operating_income": 100}
     src = combine._apply_enrichment(None, "00000001", 2019, "FY", "consolidated",

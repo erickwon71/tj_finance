@@ -1,5 +1,14 @@
 """R471-e: a '(당)' term row followed by '(전)' term rows opens prior blocks even when the blocks share no item label."""
+import pytest
+
 from fin2.extract import note_scope as ns
+
+
+@pytest.fixture(autouse=True)
+def _without_r471f(monkeypatch):
+    """R471-f reads the same words before this test does (its own tests: test_r471f_period_word_decides.py)."""
+    monkeypatch.setattr(ns, "_R471F_PERIOD_WORD_DECIDES", False)
+
 
 # 에스엠국일 20240516000579 consolidated table 68: the balance date is part of the row label
 DATED = [(0, "제47(당) 1분기", "관계기업>진영지업㈜>03월 31일"), (1, "제46(전) 기", "관계기업>진영지업㈜>12월 31일")]

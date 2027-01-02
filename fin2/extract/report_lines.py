@@ -2047,6 +2047,27 @@ def is_foreign_amount_cell(text: str) -> bool:
     return bool(t) and len(t) <= 200 and _R499_FOREIGN_CELL.match(t) is not None
 
 
+# R533 (2027-01-02, notes only): the same cell may print a little more than the amounts: a spelled unit ('USD 24,000천미불'), a
+# footnote mark ('USD 2,500,000(*)'), the side of a forward ('USD 1,200,000 / 매도'), won amounts beside the foreign one
+# ('41,022(USD 37,320)105,000'), a misplaced comma ('USD 2,500,000,00'). Nothing else may be left: a cell that prints a name
+# ('FRN 외화사채 USD10,000,000'), a pair ('USD 1,968 (USD/KRW)') or a sentence may title a column. Only the header boundary uses it.
+_R533_FOREIGN_CELL_WITH_TAIL = True
+_R533_NUM = r"-?\d{1,3}(?:,\d{3})+(?:[,.]\d+)*(?![\d])"
+_R533_CCY = r"(?:" + _R499_CCY + r"|OMR)"
+_R533_ITEM = re.compile(r"(?:(?<![A-Za-z])" + _R533_CCY + r"\s*\(?\s*" + _R533_NUM + r"|" + _R533_NUM
+                        + r"\s*(?:천|백만|억|만)?\s*\(?\s*" + _R533_CCY + r"(?![A-Za-z]))")
+_R533_REST = re.compile(                     # '621(EUR 485,629)': a won amount below 1,000 stands before the bracket
+    r"(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d{1,3}(?=\s*\()|약|(?:천|백만|억|만)?\s*(?:미?달러|미?불|유로|엔화?|위안화?|원)|천|백만|억|만|상당액?|매수|매도"
+    r"|\(\s*(?:\*+\s*\d*|주\s*\d*)\s*\)|\*+\d*|[\s()\[\],/+:?-])*")
+
+
+def is_foreign_amount_with_tail_cell(text: str) -> bool:
+    t = " ".join((text or "").replace("&cr;", " ").replace(_STACK, " ").split())
+    if not t or len(t) > 200 or not _R533_ITEM.search(t):
+        return False
+    return _R533_REST.fullmatch(_R533_ITEM.sub(" ", t)) is not None
+
+
 # R507 (notes only): an amount column whose first body cell is foreign ('$480,000') and whose other amounts sit on
 # ROWSPAN continuation rows ('1,200,000' is then the row's first physical cell) is never counted by LV', so it is taken
 # as part of the label region and the printed amounts are stored as row labels.
@@ -2186,7 +2207,9 @@ def _grid_header_split(table, *, use_header_span: bool = False, note: bool = Fal
         # ('구분 | USD 1,000,000' names a loan column). The label width below still comes from `body_rows` of the old
         # boundary: a blank or dash in the rows given back must not move the value columns.
         n_header = next((i for i in range(1, n_header)
-                         if any(is_foreign_amount_cell(c.text) for c in grid_rows[i][1:] if not c.inherited)), n_header)
+                         if any(is_foreign_amount_cell(c.text)
+                                or (_R533_FOREIGN_CELL_WITH_TAIL and is_foreign_amount_with_tail_cell(c.text))
+                                for c in grid_rows[i][1:] if not c.inherited)), n_header)
 
     # width — 표 전체 그리드 폭. 위 보정으로 header_rows 가 비어 있을 수 있으니(헤더 없는
     # 표) header_rows 대신 grid_rows 전체에서 구한다 — 정상 표는 헤더도 본문과 같은 폭을

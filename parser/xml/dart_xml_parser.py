@@ -408,6 +408,13 @@ _R525_DASH_BLANK_LINES = True
 _R525_BR = rb"(?:&cr;|&#10;)"
 _R525_DASH_LINES_BREAK = re.compile(rb"(>\s*(?:" + _R525_BR + rb"\s*)*(?:-\s*(?:" + _R525_BR + rb"\s*)+)+)"
                                     rb"(?=\d{1,3}(?:,\d{3})+(?:&cr;|&#10;|<|\s|$))")
+# R534 - the minus sign and its digits on ONE printed line, parted by a blank (or empty) SPAN
+# (`<TD>-\n<SPAN>        </SPAN>63,424\n</TD>`, 윤성에프앤씨 20240814001759 table 60). The newline belongs to the XML source, not to the
+# print (a printed line break is `&cr;` or a new <P>), yet R296-b took it for 'dash line, amount line' and left the cell without
+# a value. Only the source newline goes; the cell reads '-        63,424', a negative number as before R296-b. Notes only.
+_R534_SOURCE_NEWLINE_AFTER_MINUS = True
+_R534_MINUS_BLANK_SPAN = re.compile(rb"(<T[DEUH]\b[^<>]*>\s*-)[ \t\r]*\n\s*(<SPAN\b[^<>]*(?<!/)>[ \t]*</SPAN>)\s*"
+                                    rb"(?=\d{1,3}(?:,\d{3})*\s*</T[DEUH]>)")
 
 
 # R274 - a row whose label cell prints several lines (`주당이익&cr;   기본주당순이익&cr;   희석주당순이익`)
@@ -867,9 +874,26 @@ def _break_note_dash_lines(raw: bytes) -> bytes:
     return _R525_DASH_LINES_BREAK.sub(fix, raw)
 
 
+def _join_minus_over_source_newline(raw: bytes) -> bytes:
+    """R534 applies to the notes only, like R525 (see `_R534_MINUS_BLANK_SPAN`)."""
+    if not _R534_MINUS_BLANK_SPAN.search(raw):
+        return raw
+    starts, notes = _note_section_starts(raw)
+    if not any(notes):
+        return raw
+
+    def fix(m):
+        i = bisect.bisect_right(starts, m.start()) - 1
+        return m.group(0) if i < 0 or not notes[i] else m.group(1) + m.group(2)
+
+    return _R534_MINUS_BLANK_SPAN.sub(fix, raw)
+
+
 def sanitize_dart_xml(raw: bytes) -> bytes:
     """파싱 전 원문 이스케이프 복구. 순서 주의 — '&' 를 먼저 고쳐야 뒤에서 넣는
     &quot;/&lt; 가 다시 이스케이프되지 않는다."""
+    if _R534_SOURCE_NEWLINE_AFTER_MINUS:
+        raw = _join_minus_over_source_newline(raw)             # R534 — before any `&cr;` becomes a newline
     if _R532_SPAN_SPLIT_AMOUNT:
         raw = _join_span_split_amount(raw)                     # R532 — first: the rules below look at whole printed amounts
     out = _mark_stacked_rows(raw) if _R296_STACKED_ROWS else raw

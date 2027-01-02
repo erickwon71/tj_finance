@@ -4774,6 +4774,37 @@ def _note_da_in_won(session, rcept, basis, note, total_assets):
     return {} if total > total_assets else note
 
 
+# R537 (2027-01-02): the mirror of R519 - a note headed '(단위: 원)' whose figures are printed in thousands (00925189 20200515000660 note
+# 27: depreciation 1,104,991 "won" against an income tax and a profit that are printed 1,000 times larger in the statements). Only a D&A
+# below the suspect share is looked at, and size alone proves nothing (a holding company really has 3,255,900 won, 00163114 2015 H1):
+# another row of the same table, times 1,000, must equal an IS/CF amount of the same filing within the rounding of a thousand.
+_R537_THOUSANDS_UNDER_WON = True
+_R537_SUSPECT_SHARE = 0.0003     # measured FY2014+: the proved errors end at 0.00007 of total assets
+_R537_PROOF_SQL = text("""
+    WITH t AS (SELECT DISTINCT n.table_seq FROM note_lines n
+               JOIN report_tables rt ON rt.rcept_no = n.rcept_no AND rt.statement = 'note'
+                    AND rt.basis = n.basis AND rt.table_seq = n.table_seq
+               WHERE n.rcept_no = :rcept AND n.basis = :basis AND n.statement = 'note'
+                 AND abs(n.value_won) = ANY(:vals) AND coalesce(rt.declared_unit, 1) = 1)
+    SELECT EXISTS (
+        SELECT 1 FROM note_lines n JOIN t USING (table_seq)
+        JOIN report_lines_l3 l ON l.rcept_no = n.rcept_no AND l.basis = n.basis AND l.statement IN ('IS', 'CF')
+             AND abs(abs(l.value_won)::numeric - abs(n.value_won)::numeric * 1000) < 1000
+        WHERE n.rcept_no = :rcept AND n.basis = :basis AND n.statement = 'note'
+          AND abs(n.value_won) >= 10000 AND n.value_won % 1000 <> 0)
+""")
+
+
+def _note_da_in_thousands(session, rcept, basis, note, total_assets):
+    """R537: note D&A printed in thousands under a won heading -> won when proved; unchanged otherwise."""
+    if (not _R537_THOUSANDS_UNDER_WON or not note or not total_assets or total_assets <= 0
+            or sum(note.values()) >= total_assets * _R537_SUSPECT_SHARE or all(v % 1000 == 0 for v in note.values())):
+        return note
+    if session.execute(_R537_PROOF_SQL, {"rcept": rcept, "basis": basis, "vals": [abs(v) for v in note.values()]}).scalar():
+        return {k: v * 1000 for k, v in note.items()}
+    return note
+
+
 def _apply_enrichment(session, corp, fy, period, basis, confirmed, col, note_basis=None,
                       cands=None, debt_rows=None, asset_end=None):
     """Compute capex/fcf/net_debt/D&A/EBITDA/lease_liability/borrowings_proceeds/
@@ -4812,6 +4843,7 @@ def _apply_enrichment(session, corp, fy, period, basis, confirmed, col, note_bas
             note, note_src = {}, None
         if note:
             note = _note_da_in_won(session, rcept, note_basis or basis, note, col.get("total_assets"))
+            note = _note_da_in_thousands(session, rcept, note_basis or basis, note, col.get("total_assets"))
         if note:
             _drop(canon, _IS_BODY_DA_CANON)
             canon.update(note)

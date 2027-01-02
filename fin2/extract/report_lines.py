@@ -3367,6 +3367,9 @@ def _emit_note_lines(
                 i for i, lbl in note_col_labels.items() if _units.column_mark_is_rate_word_only(lbl)
                 and _units.cells_print_amounts(r.raw_amounts[i] for r in note_rows if i < len(r.raw_amounts)))
             rate_group_cols |= cu.amount_cols           # share counts, foreign currency and rate rows stay NULL there too
+            maturity_year_cols = frozenset(                                                     # R531-b
+                i for i, lbl in note_col_labels.items()
+                if _units.column_prints_only_years(lbl, (r.raw_amounts[i] for r in note_rows if i < len(r.raw_amounts))))
             node_roles = _classify_positions(note_rows)
             banner: str | None = opening_banner  # R417: the period banner row above the current row
             balance_events = _note_scope.balance_block_events(                                  # R453
@@ -3494,7 +3497,7 @@ def _emit_note_lines(
                                  or own_unit == "non_money"
                                  or (fx_row and tail_first is None)                   # R514
                                  or _units.row_label_is_tailed_share_count(row.account_name, row_col_labels.get(col_idx))  # R508
-                                 or _units.cell_is_maturity_year(row_col_labels.get(col_idx), raw)      # R531
+                                 or _units.cell_is_maturity_year(row_col_labels.get(col_idx), raw, col_idx in maturity_year_cols)  # R531
                                  or (col_idx in rate_group_cols                       # R458: a rate in such a column
                                      and not _CELL_OWN_WON_RE.search(raw.strip())
                                      and _units.cell_stays_non_money(row.account_name, raw)))

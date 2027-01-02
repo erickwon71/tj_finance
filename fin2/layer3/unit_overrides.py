@@ -34,6 +34,9 @@ class UnitOverride:
     # (e.g. 1e-6 to undo an errant "백만원" label, 1e-3 for "천원").
     multiplier: float
     note: str
+    # When the printed figure is wrong in itself and no multiplier repairs it: the checked amount in won, used instead of
+    # declared_value * multiplier (00540447 2017 Q1).
+    value: int | None = None
 
 
 # Key: (corp_code, fiscal_year, fiscal_period, statement_type, concept)
@@ -409,6 +412,38 @@ UNIT_OVERRIDES: dict[tuple[str, int, str, str, str], UnitOverride] = {
         multiplier=1e-6, note="IS 'XIII.총당기순이익'(÷10^6 후 -9,509,165,267)이 "
         "'XIV.외부주주지분순이익'+'XV.연결당기순이익'(÷10^6 후 각각 -1,407,326,166/"
         "-8,101,839,101) 합과 정확 일치해 항등식으로 교차검증."),
+    # R537 follow-up (2027-01-02, user approval): note D&A printed in thousands under a '(단위:원)' heading, where no single row of the
+    # table equals a statement amount, so the R537 proof does not fire. Checked by hand against the original filings. EBITDA follows
+    # da_total (combine.py recomputes it).
+    ("00120906", 2016, "Q1", "consolidated", "note.da_total"): UnitOverride(
+        multiplier=1000,
+        note="20160516001902 주석 21 비용의 성격별 분류 '(단위:원)' 오기 — 누적 합계 5,461,335 × 1,000 이 매출원가 4,227,876,154 + "
+             "판관비 1,233,458,458 과 일치, 퇴직급여 37,746 은 주석 22(천원)와 같음. 원문 대조 2027-01-02"),
+    ("00149947", 2020, "Q1", "consolidated", "note.depreciation"): UnitOverride(
+        multiplier=1000,
+        note="20200515002424 주석 32 비용의 성격별 분류 '(단위: 원)' 오기 — 감가상각비 3,391,686 이 주석 37(단위: 천원)에 같은 숫자로 인쇄. "
+             "원문 대조 2027-01-02"),
+    ("00149947", 2020, "Q1", "consolidated", "note.amortization"): UnitOverride(
+        multiplier=1000,
+        note="20200515002424 주석 32 '(단위: 원)' 오기 — 무형자산상각비 1,312,747, 주석 37(단위: 천원)은 1,312,748. 원문 대조 2027-01-02"),
+    ("00149947", 2020, "Q1", "consolidated", "note.da_total"): UnitOverride(
+        multiplier=1000,
+        note="20200515002424 주석 32 '(단위: 원)' 오기 — 합계 129,476,710 × 1,000 이 매출원가 + 판관비 129,476,710,384 와 일치. "
+             "원문 대조 2027-01-02"),
+    # 00540447 2017 Q1 (2027-01-02, user approval): not a unit error but a wrong cash-flow note; the amounts are those of the PP&E and
+    # intangible roll-forwards, which tie to the balance sheet.
+    ("00540447", 2017, "Q1", "consolidated", "note.depreciation"): UnitOverride(
+        multiplier=1, value=414_631_000,
+        note="20170519000120 주석 33 현금흐름표의 상각비(1,542,969 / 2,474,368)는 어떤 단위로 읽어도 같은 보고서의 다른 주석과 맞지 않음 — "
+             "주석 14 유형자산 <당분기> 감가상각비 414,631천원(누계액 기초 9,191,586 + 414,631 - 환율 1,679 = 기말 9,604,538). 원문 대조 2027-01-02"),
+    ("00540447", 2017, "Q1", "consolidated", "note.amortization"): UnitOverride(
+        multiplier=1, value=525_328_000,
+        note="20170519000120 주석 33 현금흐름표의 상각비(1,542,969 / 2,474,368)는 어떤 단위로 읽어도 같은 보고서의 다른 주석과 맞지 않음 — "
+             "주석 16 무형자산 <당분기> 상각비 525,328천원(누계액 기초 4,191,458 + 525,328 = 기말 4,716,786). 원문 대조 2027-01-02"),
+    ("00540447", 2017, "Q1", "consolidated", "note.da_total"): UnitOverride(
+        multiplier=1, value=939_959_000,
+        note="20170519000120 주석 33 현금흐름표의 상각비(1,542,969 / 2,474,368)는 어떤 단위로 읽어도 같은 보고서의 다른 주석과 맞지 않음 — "
+             "주석 14·16 상각비 합계 414,631 + 525,328 천원. 원문 대조 2027-01-02"),
 }
 
 
@@ -436,7 +471,7 @@ def apply_unit_overrides(corp: str | None, fy: int | None, period: str, basis: s
         if std_col is None or col.get(std_col) is None:
             continue
         declared_value = col[std_col]
-        corrected_value = round(declared_value * ov.multiplier)
+        corrected_value = ov.value if ov.value is not None else round(declared_value * ov.multiplier)
         col[std_col] = corrected_value
         applied[std_col] = {
             "concept": concept,

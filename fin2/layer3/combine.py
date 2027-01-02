@@ -4912,8 +4912,10 @@ def _apply_enrichment(session, corp, fy, period, basis, confirmed, col, note_bas
         try:
             rcept = select_canonical_rcept(session, corp, fy, period)
             if rcept:
+                rev, oi = col.get("revenue"), col.get("operating_income")
                 note, note_src = note_da_canonicals(
-                    session, rcept, note_basis or basis, period, with_source=True)
+                    session, rcept, note_basis or basis, period, with_source=True,
+                    opex=rev - oi if rev is not None and oi is not None else None)      # R543
         except Exception:  # noqa: BLE001 — 주석 소스 실패가 표준화 전체를 막으면 안 됨
             note, note_src = {}, None
         if note:

@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
+from types import SimpleNamespace
 from typing import Optional
 
 from sqlalchemy import text
@@ -88,8 +89,54 @@ class _Row:
         self.row_order = r.row_order
 
 
+# R543 (2027-01-02, user approved, docs/plans/da_nature_table_by_content_2027-01-02.md): an expense-by-nature table filed under another
+# note heading ('23. 영업이익', or the heading of the note before it) is recognised by its rows and proved by its total.
+_R543_NATURE_BY_CONTENT = True
+_R543_TOLERANCE = 0.01
+_INVENTORY_ROW = re.compile(r"재고자산의?변동|재고자산의?증감|원재료|원부재료|상품의?매입|상품및원재료|제품(?:과|및)재공품|제품,?재공품"
+                            r"|상품의?(?:판매|변동)|저장품")
+_PAY_ROW = re.compile(r"급여|인건비|종업원")
+_TOTAL_ROW = re.compile(r"^(?:합계|총계|계|소계|성격별비용합계|비용합계|영업비용합?계?|매출원가(?:및|와|,)판매비와?(?:및)?(?:일반)?관리비(?:의?합계)?"
+                        r"|총?영업비용|성격별비용)$")
+_NATURE_TITLE = "비용의 성격별 분류"
+_ROW_FIELDS = ("table_seq", "row_order", "col_index", "col_label", "label_raw", "value_won")
+
+
+def _nature_by_content(rows, period: str, opex: int) -> dict[str, int]:
+    """R543: D&A of the expense-by-nature table that sits under another heading, or {}. `opex` = revenue - operating income of
+    the same slot; the table's current total (cumulative for interim) must equal it within 1%."""
+    tables: dict[int, list] = defaultdict(list)
+    for r in rows:
+        tables[r.table_seq].append(r)
+    best = None
+    for seq in sorted(tables):
+        trows = tables[seq]
+        if map_topic(trows[0].section_path) in (CASH_FLOW, EXPENSE_BY_NATURE):
+            continue
+        labels = {re.sub(r"\s+", "", r.label_raw or "") for r in trows}
+        if not (any(_INVENTORY_ROW.search(x) for x in labels) and any(_PAY_ROW.search(x) for x in labels)
+                and any(classify_da_label(x) for x in labels)):
+            continue
+        total, parts = [], 0
+        for c in resolve_periods([_Row(r) for r in trows], prefer_cumulative=period != "FY", total_column=True):
+            if c.period_rank != 0:
+                continue
+            if _TOTAL_ROW.match(re.sub(r"\s+|\(.*?\)", "", c.label_raw or "")):
+                total.append(abs(c.value_won))
+            else:
+                parts += c.value_won
+        err = min((abs(v / opex - 1) for v in total + [parts] if v), default=None)
+        if err is None or err > _R543_TOLERANCE or (best is not None and err >= best[0]):
+            continue
+        named = [SimpleNamespace(section_path=_NATURE_TITLE, **{k: getattr(r, k, None) for k in _ROW_FIELDS}) for r in trows]
+        got, _ = _pick(named, period)
+        if _is_complete(got):
+            best = (err, got)
+    return best[1] if best else {}
+
+
 def note_da_canonicals(
-    session, rcept_no: str, basis: str, period: str = "FY", with_source: bool = False
+    session, rcept_no: str, basis: str, period: str = "FY", with_source: bool = False, opex: Optional[int] = None
 ):
     """주석에서 당기 D&A canonical 을 뽑는다. DB(`note_lines`+`report_tables`)에서 읽는다.
 
@@ -104,10 +151,10 @@ def note_da_canonicals(
     ).fetchall()
     if not rows:
         return ({}, None) if with_source else {}
-    return _note_da_canonicals_from_rows(rows, period, with_source=with_source)
+    return _note_da_canonicals_from_rows(rows, period, with_source=with_source, opex=opex)
 
 
-def _note_da_canonicals_from_rows(rows, period: str = "FY", with_source: bool = False):
+def _note_da_canonicals_from_rows(rows, period: str = "FY", with_source: bool = False, opex: Optional[int] = None):
     """`note_da_canonicals`의 핵심 로직 — DB 를 거치지 않고 이미 손에 든 행 목록에서 계산한다
     (2026-08-08, T3.6). `rows`는 `.section_path/.table_seq/.row_order/.col_index/.col_label/
     .label_raw/.value_won`를 노출하는 객체 목록이면 된다 — SQL 결과 행(`_ROWS_SQL`)도,
@@ -119,6 +166,11 @@ def _note_da_canonicals_from_rows(rows, period: str = "FY", with_source: bool = 
     with_source=True 면 (canonicals, 출처) — 출처는 DA_SOURCE_NAME 값 또는 'component_note'.
     """
     out, source = _pick(rows, period)
+    if (_R543_NATURE_BY_CONTENT and opex and opex > 0
+            and not (source in (DA_SOURCE_NAME[CASH_FLOW], DA_SOURCE_NAME[EXPENSE_BY_NATURE]) and _is_complete(out))):
+        alt = _nature_by_content(rows, period, opex)
+        if alt and sum(alt.values()) >= sum(out.values()):      # never lower what the other notes gave
+            out, source = alt, DA_SOURCE_NAME[EXPENSE_BY_NATURE]
     return (out, source) if with_source else out
 
 

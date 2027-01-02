@@ -495,6 +495,15 @@ tests/ fin2/tests/` 전체 1059 passed(기존에 알려진 무관 실패
 >
 > **테스트** 없음(운영 점검). 미러 회귀는 `tests/test_sync_storage_mirror_window_r358.py`, `tests/test_sync_storage_mirror_missing_r371.py`.
 
+## R435-b. 첨부 주석 파일은 NAS 에 저장하고 곧바로 SD 로 복사한다 (2027-01-02, 적용 계층: 운영)
+
+> **상태** 유효 · **적용 계층** 운영(`collector/attached_report.py::attachment_folder`·`mirror_attachments`)
+>
+> **규칙** 첨부(`<rcept>.att<N>.xml`·`.att.json`)는 본문을 어느 저장소에서 읽었든 **1차 저장소(NAS)의 본문 폴더**에 쓰고 읽는다. 쓴 직후 그 필링의 첨부만 SD 미러로 복사한다. 복사 실패는 비치명적이고 `sync_storage_mirror.py --full` 이 나중에 채운다.
+> **왜** `sync_attached_notes` 가 본문 읽기용 경로(`machine_pass_scope._source_path`, 속도 때문에 SD 우선)의 폴더에 그대로 써서 SD 에만 남았다. 데일리 미러는 NAS→SD 한 방향이고 목록도 `download_tasks` 만 보므로 첨부는 어느 방향으로도 맞춰지지 않았다. R489 재적재는 NAS 에서 첨부를 읽어 이런 필링이 `failed` 가 된다.
+> **소급** `python scripts/qa/sync_attachments_to_primary.py --apply` (기본은 읽기 전용 대조). SD 에만 있는 첨부를 NAS 로 복사한다. 내용이 다른 XML 은 덮지 않고 보고만 한다. 매니페스트는 NAS 쪽이 저장한 첨부를 SD 쪽이 모두 담고 있을 때만 새것으로 바꾸고, 옛것은 `--backup-dir` 에 남긴다.
+> **테스트** `fin2/tests/test_r435b_attachment_storage.py`.
+
 ## R468. 본문이 주석 전체를 첨부에 돌리고 첨부 주석이 실려 있으면, 주석 0행 재추출이 옛 본문 주석 행을 지운다 (2026-12-28, 적용 계층: 운영)
 
 > **상태** 유효 · **적용 계층** 운영(주석 재적재 `fin2/verification/ops.py::_reload_note`, 스위치 `_R468_DROP_BODY_NOTES_WHEN_ATTACHED`)
@@ -547,7 +556,7 @@ tests/ fin2/tests/` 전체 1059 passed(기존에 알려진 무관 실패
 > - 실려 있던 첨부를 다시 읽지 못함: 매니페스트에 없음, 파일 없음, 주석 0행. 저장소가 내려간 것이면 `deferred`. (주석 0행인 첨부의 기존 행을 지우지 않는 것은 데일리 `load_attachment_notes` 에도 적용된다.)
 > - 본문이 지금 첨부에 실린 기준(연결·별도)의 주석 행을 새로 냄. 그대로 실으면 R435 규칙대로 첨부 행이 지워지는데, 측정한 524필링 중 이 경우 2필링이 모두 본문 오독이었다(아래).
 >
-> **첨부가 SD 미러에만 있음(2027-01-02 확인, 미수정)** 첨부 행이 있는 524필링 중 134필링은 첨부 파일(`.att<N>.xml` 1개씩)이 SD 미러에는 있고 1차 저장소(NAS)에는 없다. `collector/attached_report.py::sync_attached_notes` 가 `machine_pass_scope._source_path`(SD 미러 우선)의 폴더에 저장한다. 이 규칙의 재적재는 1차 저장소에서 읽으므로 이런 필링은 `not_in_manifest` 등으로 `failed` 가 된다(배치 640 의 2필링). 134필링의 DB 첨부 행은 SD 파일의 현행 재추출과 모두 같다. 미러 동기화는 1차 → SD 한 방향이라 저절로 채워지지 않는다. 남은 일: 저장 위치를 1차 저장소로 고치고 134개 파일·매니페스트를 1차 저장소로 옮긴다.
+> **첨부가 SD 미러에만 있음(2027-01-02 확인, 같은 날 R435-b 로 수정)** 첨부 행이 있는 524필링 중 134필링은 첨부 파일(`.att<N>.xml` 1개씩)이 SD 미러에는 있고 1차 저장소(NAS)에는 없다. `collector/attached_report.py::sync_attached_notes` 가 `machine_pass_scope._source_path`(SD 미러 우선)의 폴더에 저장한다. 이 규칙의 재적재는 1차 저장소에서 읽으므로 이런 필링은 `not_in_manifest` 등으로 `failed` 가 된다(배치 640 의 2필링). 134필링의 DB 첨부 행은 SD 파일의 현행 재추출과 모두 같다. 미러 동기화는 1차 → SD 한 방향이라 저절로 채워지지 않는다.
 >
 > **본문 0행** 본문에 저장된 주석 행이 없고 첨부 행만 있는 필링은 본문 0행이 정상이므로 실패로 치지 않는다. 본문에 저장된 행이 있으면 종전대로 R468 조건을 만족할 때만 지운다.
 > **왜** 본문 재적재는 `source_doc IS NULL` 행만 지우고 다시 쓴다. 첨부 행은 처음 적재한 파서의 결과로 남아, 그 뒤의 전기 제외 규칙(R411 계열·R417·R462·R476 등)이 반영되지 않았다. 검증 기계도 본문 행만 보므로(R435) 이슈로 드러나지 않았다. 예: 20140515000326 첨부 2 는 1,675행 중 402행이 전기 열이다.

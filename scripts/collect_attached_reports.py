@@ -11,7 +11,7 @@ sys.path.insert(0, ".")
 from loguru import logger
 from sqlalchemy import text
 
-from collector.attached_report import fetch_attachment_notes
+from collector.attached_report import attachment_folder, fetch_attachment_notes, mirror_attachments
 from collector.db import engine
 from collector.legacy_downloader import LegacyDartScraper
 from collector.viewer_source import viewer_write_blocked
@@ -46,10 +46,12 @@ def main() -> int:
             folder = Path(a.out_dir) if a.out_dir else None
             if folder is None:
                 src = mps._source_path(c, rcept)
-                folder = Path(src).parent if src else None
+                folder = attachment_folder(src) if src else None      # R435-b: the NAS, not the SD mirror
             if folder is None:
                 print(rcept, "no source folder"); continue
             m = fetch_attachment_notes(scraper, rcept, folder, bases, write=not a.dry_run)
+            if not a.dry_run:
+                mirror_attachments(folder, rcept)
             print(rcept, sorted(bases), [(x["idx"], x["title"], x["basis"], x["status"], x["length"]) for x in m["attachments"]])
     return 0
 

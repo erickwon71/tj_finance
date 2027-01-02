@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, ".")
 from loguru import logger
 
-from collector.attached_report import load_attachment_notes
+from collector.attached_report import attachment_folder, load_attachment_notes
 from collector.db import get_session
 from fin2.verification import machine_pass_scope as mps
 
@@ -30,7 +30,7 @@ def main() -> int:
             src = mps._source_path(s, r)
             if not src:
                 continue
-            res = load_attachment_notes(s, r, Path(src).parent)
+            res = load_attachment_notes(s, r, attachment_folder(src))
             if a.dry_run:
                 s.rollback()
             else:

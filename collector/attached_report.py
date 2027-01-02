@@ -191,6 +191,42 @@ def body_attached_refs(path: str):
     return find_attached_note_refs(m.group(1) for m in _NODE.finditer(s))
 
 
+def attachment_folder(source_path: str) -> Path:
+    """Folder on the PRIMARY storage (NAS) where the attachments of a body document live (R435-b). `source_path` may be the
+    SD mirror copy (`machine_pass_scope._source_path` prefers it for reading): writing next to it left the attachments on
+    the SD card only, and the mirror runs NAS -> SD, so nothing ever brought them back (199 files, 2027-01-01/02)."""
+    from collector.raw_paths import on_disk
+    from collector.storage_guard import BACKUP_ROOT, PRIMARY_ROOT
+    p = Path(source_path)
+    if p.is_relative_to(BACKUP_ROOT):
+        p = PRIMARY_ROOT / p.relative_to(BACKUP_ROOT)
+    return on_disk(p).parent
+
+
+def mirror_attachments(folder: Path, rcept_no: str) -> int:
+    """Copy the attachments of one filing from the primary folder to the SD mirror; returns the files copied. The daily
+    mirror lists `download_tasks` only, so it never sees them. Non-fatal: `sync_storage_mirror.py --full` catches up."""
+    import shutil
+    from loguru import logger
+    from collector.storage_guard import BACKUP_ROOT, PRIMARY_ROOT
+    if not folder.is_relative_to(PRIMARY_ROOT) or not BACKUP_ROOT.is_dir():
+        return 0
+    n = 0
+    try:
+        dst = BACKUP_ROOT / folder.relative_to(PRIMARY_ROOT)
+        dst.mkdir(parents=True, exist_ok=True)
+        for f in sorted(folder.glob(f"{rcept_no}.att*")):
+            if f.suffix not in (".xml", ".json"):
+                continue
+            tmp = dst / (f.name + ".part")
+            shutil.copy2(f, tmp)
+            tmp.replace(dst / f.name)
+            n += 1
+    except OSError as exc:
+        logger.warning(f"[attached] {rcept_no} SD 미러 복사 실패(비치명적): {exc}")
+    return n
+
+
 def _read_manifest(path: Path) -> Optional[dict]:
     """The saved manifest, or None when there is none or it cannot be read."""
     try:
@@ -251,7 +287,6 @@ def sync_attached_notes(corps: list[str], *, since: str, scraper=None, limit: in
                 src = mps._source_path(s, rcept)
                 if not src:
                     continue
-                folder = Path(src).parent
                 refs = body_attached_refs(src)
                 if not refs:
                     continue
@@ -265,6 +300,7 @@ def sync_attached_notes(corps: list[str], *, since: str, scraper=None, limit: in
                     if found is not None:
                         found.append((rcept, "+".join(sorted(need)), refs[0].text[:120]))
                     continue
+                folder = attachment_folder(src)
                 if not _needs_fetch(folder / f"{rcept}.att.json", rcept, today, need):
                     res = load_attachment_notes(s, rcept, folder)             # files already saved: (re)load only
                 else:
@@ -272,6 +308,7 @@ def sync_attached_notes(corps: list[str], *, since: str, scraper=None, limit: in
                         from collector.legacy_downloader import LegacyDartScraper
                         scraper = LegacyDartScraper()
                     fetch_attachment_notes(scraper, rcept, folder, need)
+                    mirror_attachments(folder, rcept)
                     out["fetched"] += 1
                     res = load_attachment_notes(s, rcept, folder)
                 if res["loaded"]:

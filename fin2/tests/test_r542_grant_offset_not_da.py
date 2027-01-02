@@ -33,3 +33,17 @@ def test_switch_off_gives_the_old_pick(monkeypatch):
     ("감가상각비", False), ("정부보조금", False), (None, False)])
 def test_only_the_offset_line_itself(label, hit):
     assert nl.is_grant_offset(label) is hit
+
+
+def test_transfer_of_depreciation_is_not_the_total():
+    # 00175623 20140530000633 notes 2-30 (1) and (2)
+    rows = [_row(82, 0, "유형자산 감가상각비 중 게임매출원가 대체액", 66_545_000), _row(82, 1, "무형자산 상각비 중 게임매출원가 대체액", 282_269_000),
+            _row(83, 0, "감가상각비", 165_820_000), _row(83, 1, "무형자산상각비", 319_559_000)]
+    assert _note_da_canonicals_from_rows(rows, "FY") == {nl.DEPRECIATION: 165_820_000, nl.AMORTIZATION: 319_559_000}
+
+
+@pytest.mark.parametrize("label,hit", [
+    ("유형자산상각비의 개발비 대체", True), ("감가상각비의 선급금(건설중인자산) 대체", True), ("감가상각비에서 개발비로의 계정대체", True),
+    ("감가상각비", False), ("감가상각비(대체 포함)", False), ("감소(상각, 폐기 및 대체)", False), ("건설중인자산의 본계정 대체", False), (None, False)])
+def test_transfer_label(label, hit):
+    assert nl.is_da_transfer(label) is hit

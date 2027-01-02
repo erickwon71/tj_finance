@@ -132,6 +132,17 @@ def is_grant_offset(label: Optional[str]) -> bool:
     return _R542_GRANT_OFFSET and bool(_GRANT_OFFSET.match(_norm(label or "").split(">")[-1]))
 
 
+# R542-b (2027-01-02, user approved): the part of the depreciation moved into an asset or another cost ('감가상각비의 개발비 대체',
+# '유형자산 감가상각비 중 게임매출원가 대체액') is a share of it, printed in the non-cash table. Words in brackets do not count.
+_R542B_TRANSFER = True
+_TRANSFER = re.compile(r"상각.*대체")
+
+
+def is_da_transfer(label: Optional[str]) -> bool:
+    """True when the row is depreciation transferred elsewhere, not the depreciation of the period."""
+    return _R542B_TRANSFER and bool(_TRANSFER.search(re.sub(r"\([^()]*\)", "", _norm(label or "").split(">")[-1])))
+
+
 def is_depreciation(bucket: Optional[str]) -> bool:
     """D&A 합계에서 감가상각 쪽으로 합산할 버킷인가(사용권 포함)."""
     return bucket in (DEPRECIATION, DEPRECIATION_ROU)

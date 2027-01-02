@@ -58,3 +58,10 @@ def test_manual_override_covers_the_checked_filings():
     col = {"da_total": 186_054}                                                           # 00120906 2016 Q1
     apply_unit_overrides("00120906", 2016, "Q1", "consolidated", _NOTE_DA_OVERRIDE_COLS, col)
     assert col == {"da_total": 186_054_000}
+
+
+def test_manual_override_can_name_the_checked_amount():
+    col = {"depreciation": 1_542_969, "amortization": 2_474_368, "da_total": 4_017_337}   # 00540447 2017 Q1
+    got = apply_unit_overrides("00540447", 2017, "Q1", "consolidated", _NOTE_DA_OVERRIDE_COLS, col)
+    assert col == {"depreciation": 414_631_000, "amortization": 525_328_000, "da_total": 939_959_000}
+    assert got["da_total"]["declared_value"] == 4_017_337 and got["da_total"]["corrected_value"] == 939_959_000

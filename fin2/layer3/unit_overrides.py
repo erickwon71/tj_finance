@@ -34,6 +34,9 @@ class UnitOverride:
     # (e.g. 1e-6 to undo an errant "백만원" label, 1e-3 for "천원").
     multiplier: float
     note: str
+    # When the printed figure is wrong in itself and no multiplier repairs it: the checked amount in won, used instead of
+    # declared_value * multiplier (00540447 2017 Q1).
+    value: int | None = None
 
 
 # Key: (corp_code, fiscal_year, fiscal_period, statement_type, concept)
@@ -427,6 +430,20 @@ UNIT_OVERRIDES: dict[tuple[str, int, str, str, str], UnitOverride] = {
         multiplier=1000,
         note="20200515002424 주석 32 '(단위: 원)' 오기 — 합계 129,476,710 × 1,000 이 매출원가 + 판관비 129,476,710,384 와 일치. "
              "원문 대조 2027-01-02"),
+    # 00540447 2017 Q1 (2027-01-02, user approval): not a unit error but a wrong cash-flow note; the amounts are those of the PP&E and
+    # intangible roll-forwards, which tie to the balance sheet.
+    ("00540447", 2017, "Q1", "consolidated", "note.depreciation"): UnitOverride(
+        multiplier=1, value=414_631_000,
+        note="20170519000120 주석 33 현금흐름표의 상각비(1,542,969 / 2,474,368)는 어떤 단위로 읽어도 같은 보고서의 다른 주석과 맞지 않음 — "
+             "주석 14 유형자산 <당분기> 감가상각비 414,631천원(누계액 기초 9,191,586 + 414,631 - 환율 1,679 = 기말 9,604,538). 원문 대조 2027-01-02"),
+    ("00540447", 2017, "Q1", "consolidated", "note.amortization"): UnitOverride(
+        multiplier=1, value=525_328_000,
+        note="20170519000120 주석 33 현금흐름표의 상각비(1,542,969 / 2,474,368)는 어떤 단위로 읽어도 같은 보고서의 다른 주석과 맞지 않음 — "
+             "주석 16 무형자산 <당분기> 상각비 525,328천원(누계액 기초 4,191,458 + 525,328 = 기말 4,716,786). 원문 대조 2027-01-02"),
+    ("00540447", 2017, "Q1", "consolidated", "note.da_total"): UnitOverride(
+        multiplier=1, value=939_959_000,
+        note="20170519000120 주석 33 현금흐름표의 상각비(1,542,969 / 2,474,368)는 어떤 단위로 읽어도 같은 보고서의 다른 주석과 맞지 않음 — "
+             "주석 14·16 상각비 합계 414,631 + 525,328 천원. 원문 대조 2027-01-02"),
 }
 
 
@@ -454,7 +471,7 @@ def apply_unit_overrides(corp: str | None, fy: int | None, period: str, basis: s
         if std_col is None or col.get(std_col) is None:
             continue
         declared_value = col[std_col]
-        corrected_value = round(declared_value * ov.multiplier)
+        corrected_value = ov.value if ov.value is not None else round(declared_value * ov.multiplier)
         col[std_col] = corrected_value
         applied[std_col] = {
             "concept": concept,

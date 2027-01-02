@@ -28,6 +28,15 @@ So every NAS-touching job must have python as the literal first `ProgramArgument
 "rb")` handed to `pg_restore` via `stdin=` for restores). This is why the verification backup
 is its own job (`com.tjfinance.vqbackup`) instead of a line inside `morning_digest.sh`.
 
+**2027-01-02 — named launchers.** The jobs now start `.venv/bin/tjfinance-<job>` instead of
+`.venv/bin/python` so macOS shows each job by purpose (built by
+`deploy/launchd/build_named_python.sh`). Each launcher loads the same Python library in-process
+and was measured under launchd with a scheduled fire: NAS read/write and SD read pass for all
+seven, while `/bin/ls` is still refused on the NAS. The rules above are unchanged: the launcher
+must be `ProgramArguments[0]` and must do the NAS I/O itself. If a job reports EPERM after a
+launcher is rebuilt, add that launcher to Full Disk Access or point the plist back at
+`.venv/bin/python`.
+
 ## Backup
 
 - **Core DB** — job `com.tjfinance.backup` (`~/Library/LaunchAgents/com.tjfinance.backup.plist`), daily 19:00

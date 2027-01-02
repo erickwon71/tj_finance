@@ -14,7 +14,7 @@
 
     <key>ProgramArguments</key>
     <array>
-        <string>/Users/taejin/Project/tj_finance/.venv/bin/python</string>
+        <string>/Users/taejin/Project/tj_finance/.venv/bin/tjfinance-collect</string>
         <string>/Users/taejin/Project/tj_finance/scripts/collect_new.py</string>
         <!--
           auto = 마지막 성공 실행(pipeline_runs) 이후를 자동 회수. 3일 겹침·90일 상한.

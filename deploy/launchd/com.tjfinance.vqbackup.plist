@@ -17,7 +17,7 @@
 
     <key>ProgramArguments</key>
     <array>
-        <string>/Users/taejin/Project/tj_finance/.venv/bin/python</string>
+        <string>/Users/taejin/Project/tj_finance/.venv/bin/tjfinance-vqbackup</string>
         <string>/Users/taejin/Project/tj_finance/scripts/vq_backup.py</string>
     </array>
 

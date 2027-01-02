@@ -58,6 +58,9 @@ python scripts/nightly_gap_fill_backfill.py    # 즉시 1회 수동 실행(포�
 ## 설치 (최초 1회)
 
 ```bash
+# 0) 용도별 이름의 python 실행 파일 생성 (venv 를 새로 만들었거나 python 버전이 바뀌면 다시 실행)
+deploy/launchd/build_named_python.sh .venv tjfinance-{collect,backup,vqbackup,valuation,dqcheck,vacuum,restoredrill} claude-decision-bot
+
 # 1) plist 배치
 cp deploy/launchd/com.tjfinance.collect.plist ~/Library/LaunchAgents/
 mkdir -p logs

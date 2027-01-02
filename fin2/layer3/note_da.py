@@ -33,6 +33,7 @@ from sqlalchemy import text
 
 from parser.common.note_labels import (
     AMORTIZATION, DA_COMBINED, DEPRECIATION, DEPRECIATION_ROU, classify_da_label,
+    is_grant_offset,
 )
 from parser.common.note_periods import resolve_periods
 from parser.common.note_topics import (CASH_FLOW, DA_SOURCE_BROAD, DA_SOURCE_COMPONENT,
@@ -153,6 +154,8 @@ def _pick(rows, period: str):
             per_table: dict[int, dict[str, int]] = {}
             for cell in resolve_periods(srows, prefer_cumulative=prefer_cum, total_column=total_column):
                 if cell.period_rank != 0:          # 당기만
+                    continue
+                if is_grant_offset(cell.label_raw):      # R542: non-cash table '정부보조금의 감가상각비 차감'
                     continue
                 bucket = classify_da_label(cell.label_raw, mixed_rou=mixed_rou and topic == CASH_FLOW)  # R454-b
                 if bucket is None:

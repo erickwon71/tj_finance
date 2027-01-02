@@ -121,6 +121,17 @@ def classify_da_label(label: str, mixed_rou: bool = False) -> Optional[str]:
     return None
 
 
+# R542 (2027-01-02, user approved): a line that IS the grant offset ('정부보조금의 감가상각비 차감', '정부보조금과 무형자산상각비 상계') is not
+# the depreciation of the period. A net line that only mentions the grant ('감가상각비(정부보조금 포함)', '상각(정부보조금 상계후)') is.
+_R542_GRANT_OFFSET = True
+_GRANT_OFFSET = re.compile(r"^(?:정부|국고)보조금.*상각.*(?:상계|차감)")
+
+
+def is_grant_offset(label: Optional[str]) -> bool:
+    """True when the row's own name (last '>' segment) is the offset of a government grant against depreciation."""
+    return _R542_GRANT_OFFSET and bool(_GRANT_OFFSET.match(_norm(label or "").split(">")[-1]))
+
+
 def is_depreciation(bucket: Optional[str]) -> bool:
     """D&A 합계에서 감가상각 쪽으로 합산할 버킷인가(사용권 포함)."""
     return bucket in (DEPRECIATION, DEPRECIATION_ROU)

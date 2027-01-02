@@ -997,3 +997,11 @@ DB 데이터는 바뀌지 않는다(재적재 없음).
 > **재감사(2026-11-21)** 판독기 버전을 올리면 전사 재감사가 걸리므로 올리지 않고, 현재 trade_payables 로 fail 인 30개사만 `gateb_audit.py --corp-file … --recheck` 로 다시 감사했다. HLB바이오스텝 6행 모두 pass, trade_payables fail 행 61 → 58, fail_a 20 → 19. 같은 라벨이 다른 회사에 더 있으면 다음 주기 증분(R346-b)이 아니라 그 회사 재감사 때 반영된다.
 > **테스트** `fin2/tests/test_r374_udf_trade_payables_label.py`.
 
+## R540. Gate B 판독기는 당기 `자산총계` 칸이 비면 `자본과부채총계` 도 후보로 읽는다 (2027-01-02, 사용자 지시, 적용 계층: 검증 도구 수정)
+
+**적용 계층: 검증 도구(Gate B 판독기)** — DB·계층2·계층3 값은 바뀌지 않는다. `fin2/audit/face_audit.py::read_report_face_text`(스위치 `_BLANK_TOTAL_ASSETS_USES_LE`).
+
+> **증상** R538 로 채운 행에서 판독기가 빈 당기 칸을 건너뛰고 전기 값을 비교해 `total_assets` `fail_b` 37행이 거짓으로 나왔다.
+> **규칙** `자산총계` 행의 당기 칸이 비어 있을 때만 `자본과부채총계` 의 첫 인쇄값을 후보로 더한다. 기존 후보는 지우지 않는다.
+> **재감사** 판독기 버전은 올리지 않았다(전사 재감사가 걸린다). 해당 37개사만 `--recheck`: 37 → 1. 남은 01344363 2019 FY 별도는 원문이 `8,616,663,26` 으로 잘못 인쇄돼 REVIEW 가 맞다.
+> **테스트** `fin2/tests/test_r540_gateb_blank_total_assets.py`.

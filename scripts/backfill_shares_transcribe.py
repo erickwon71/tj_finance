@@ -1,4 +1,4 @@
-"""발행주식수 계층2 전량 백필 — 2015+ 정기보고서 → `report_shares_outstanding`.
+"""발행주식수 계층2 전량 백필 — 2014+ 정기보고서 → `report_shares_outstanding`.
 
 `fin2/extract/shares_transcribe.py::sync_shares_transcribe`(데일리 증분과 동일 함수)를
 전체 기업 리스트에 대해 배치 호출한다. **한 번만 실행하면 끝**(계층2 적재이므로 v2 처럼
@@ -40,8 +40,9 @@ def _all_corps(session, year_min: int) -> list[str]:
     rows = session.execute(text("""
         SELECT DISTINCT f.corp_code
         FROM filings f JOIN download_tasks dt USING(rcept_no)
+        JOIN corporations c USING(corp_code)
         WHERE dt.status='completed' AND dt.file_type='xml' AND dt.file_path IS NOT NULL
-          AND f.fiscal_year >= :ym
+          AND f.fiscal_year >= :ym AND c.is_active   -- delisted corps stay purged
         ORDER BY 1
     """), {"ym": year_min}).fetchall()
     return [r[0] for r in rows]

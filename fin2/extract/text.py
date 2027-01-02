@@ -708,6 +708,12 @@ def _preceded_by_number_only_sibling(el) -> bool:
 
 _R396_HEADING_CHILDREN_FREE = True   # R396 switch: spans nested in the heading element do not age the pending heading
 _R396_FS_HEADING_WITHOUT_ETC = True  # R396 switch: R383 also takes the bare '2. 재무제표' heading
+# R541: '가. 연 결' + '재 무 상 태 표' split over two SPANs. The paragraph reads as the consolidated statement, then its
+# second SPAN alone read as the separate one and the consolidated table was loaded as separate (부국증권 20140829001504).
+_R541_FRAGMENT_KEEPS_PARENT_HEADING = True
+# R541-c: '2. 재무제표' after '(5) 연결재무제표에 대한 주석' did not close the note zone, so R409 dropped the separate
+# '(2) 포괄손익계산서' / '(3) 자본변동표' / '(4) 현금흐름표' (SBI인베스트먼트 20140829001544).
+_R541_FS_HEADING_ENDS_NOTE_ZONE = True
 _R392_HEADLESS_SCE_CONTINUATION = True   # R392 switch (measurement: off = the old one-table-per-heading walk)
 
 
@@ -876,6 +882,10 @@ def _detect_legacy_body_statement_tables(root, fin_type: str,
         if (head is not None and _R409_NOTE_ZONE_NUMBERED_BARE_NAME and in_note_zone and tag != "TABLE"
                 and _R409_PAREN_NUMBER_RE.sub("", re.sub(r"\s+", "", text_), count=1) in _R403_BARE_STATEMENT_NAMES):
             head = None                       # R409 - '(22) 현금흐름표' / '(1) 재무상태표' inside the notes is a numbered note sub-title
+        if (head is not None and _R541_FRAGMENT_KEEPS_PARENT_HEADING and pending is not None and pending_el is not None
+                and tag != "TABLE" and head[1] == pending[1] and head[0] != pending[0]
+                and any(a is pending_el for a in el.iterancestors())):
+            continue                          # R541 - '재무상태표' is a fragment of the parent's '연결 재무상태표'
         if head is not None:
             in_note_zone = False if not _LEGACY_NUM_HEAD_RE.match(re.sub(r'\s+', '', text_)) else in_note_zone
             pending = head
@@ -897,6 +907,8 @@ def _detect_legacy_body_statement_tables(root, fin_type: str,
             pending_age = 0
             pending_unit = None
             pending_fs_etc = True
+            if _R541_FS_HEADING_ENDS_NOTE_ZONE:
+                in_note_zone = False          # R541-c - the separate section starts: '(2) 포괄손익계산서' below is a title, not a note
             continue
 
         if is_legacy_note_marker(text_):

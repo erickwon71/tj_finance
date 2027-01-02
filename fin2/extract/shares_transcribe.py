@@ -19,7 +19,7 @@ from sqlalchemy import delete, insert, text
 
 from fin2.extract.shares import extract_share_counts
 
-FY_MIN = 2015
+FY_MIN = 2014   # 2027-01-02: was 2015; moves back with the verified first year (load_status verified_from)
 
 # 대상: 이미 XML 다운로드가 끝난 정기보고서(report_lines 와 동일 소스, 계층2 관례).
 _TARGETS_SQL = text(

@@ -982,6 +982,16 @@ def _adecimal_from_unit(unit: int) -> int:
 # printed currency; before, they were skipped and the DB rows loaded from them (unit_source='fx_declared')
 # found no printed value to meet and showed as line_value_diff.
 _FX_TEXT_TABLES = True
+# R540: '자산총계' printed with a blank current cell leaves only prior amounts as candidates, so the DB value
+# (R538: the printed '자본과부채총계') was compared with the prior year. The same table's total row joins the candidates.
+_BLANK_TOTAL_ASSETS_USES_LE = True
+_LE_TOTAL_RE = re.compile(r"(자본(과|와|및)부채|부채(와|과|및)자본)(총계|합계|총액)")
+
+
+def _current_cell_blank(assets: list[str], le_total: list[str]) -> bool:
+    """True when the liabilities-and-equity row's first printed cell is blank in the total-assets row."""
+    first = next((i for i, c in enumerate(le_total) if parse_displayed(c) is not None), None)
+    return first is not None and first < len(assets) and not assets[first].strip()
 
 
 def read_report_face_text(file_path: str | Path, root=None) -> list[FaceLine]:
@@ -1028,6 +1038,8 @@ def read_report_face_text(file_path: str | Path, root=None) -> list[FaceLine]:
         tbl_trs = list(tbl.findall(".//TR"))
         table_has_note = (_table_has_note_header(tbl_trs)
                           or _table_has_comma_note_column([_get_cells(tr) for tr in tbl_trs]))
+        assets_cells: list[str] | None = None
+        le_row: tuple[str, list[str]] | None = None
         for tr in tbl.findall(".//TR"):
             cells = _get_cells(tr)
             label = None
@@ -1067,8 +1079,12 @@ def read_report_face_text(file_path: str | Path, root=None) -> list[FaceLine]:
                     nums.append(0)
             if not label or not nums:
                 continue
+            if stmt == "BS" and le_row is None and _LE_TOTAL_RE.fullmatch(re.sub(r"\s+", "", label)):
+                le_row = (label, value_cells)
             mapping = mapper.map(label, fs_section=fs_section)
             canon = mapping.account_code
+            if canon == "bs.total_assets" and assets_cells is None:
+                assets_cells = value_cells
             if not canon or canon.startswith("unknown."):
                 continue
             if _statement_of(canon) != stmt:
@@ -1099,6 +1115,15 @@ def read_report_face_text(file_path: str | Path, root=None) -> list[FaceLine]:
                     label=label[:80], displayed_value=v, adecimal=adecimal,
                     is_cumulative=True, from_gapfill=from_gapfill,
                 ))
+        if (_BLANK_TOTAL_ASSETS_USES_LE and assets_cells and le_row
+                and _current_cell_blank(assets_cells, le_row[1])):
+            label, cells = le_row
+            current = next(v for v in map(parse_displayed, cells) if v is not None)
+            lines.append(FaceLine(
+                statement=stmt, basis=basis, acode=label[:80], canonical="bs.total_assets",
+                label=label[:80], displayed_value=current, adecimal=adecimal,
+                is_cumulative=True, from_gapfill=from_gapfill,
+            ))
 
     # ── DART 섹션 기반 본문표 식별 (추출기와 공유, 단일 진실원) ──
     fin_type = _detect_fin_type(root, file_path=file_path)

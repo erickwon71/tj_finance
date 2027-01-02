@@ -9,5 +9,5 @@ title: Known gaps
 - Delisted companies keep their history (`corporations.is_active = false`), but not every delisted company ever listed is present.
 - Financial-sector firms use a different account structure (see s05).
 - Quarterly values: Q2 and Q4 are not reported separately; they exist only as discrete values in `std_financials_calendar` (CQ2, CQ4), derived by differencing.
-- `shares_out` (standard tables) is filled for nearly all FY and H1 rows from 2015. Q1/Q3 coverage falls from 2022 (about 57% in 2026), mostly because many quarterly reports omit the share table. 2014 and earlier are not loaded (NULL).
+- `shares_out` (standard tables) is filled for nearly all FY and H1 rows from 2014. Q1/Q3 coverage falls from 2022 (about 57% in 2026), mostly because many quarterly reports omit the share table. 2013 and earlier are not loaded (NULL).
 - Do not patch data locally. Report suspected errors to the tj_finance owner with the rcept_no and cell.

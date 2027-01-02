@@ -770,6 +770,7 @@ _LEGACY_SENTENCE_SPLIT = re.compile(r"다\.")
 _R277_SECTION_NUMBER_PREFIX = True
 _R395_TAIL_SECTION_PREFIX = True   # R395 switch (off = tail fragment keeps its section number and is rejected)
 _R394_FINANCIAL_INFO_HEADING = True   # R394 switch (off = only `재무제표` section headings, as before)
+_R541_PAREN_NUMBER_AFTER_SECTION = True   # R541-b switch (SBI인베스트먼트 20140829001544 consolidated BS)
 _R398_SECTION_HEAD_PAREN_AND_NOTE_REF = True   # R398 switch: `재무제표(K-IFRS)` section head and a leading `별첨 재무제표에 대한 주석 참조` phrase
 _R398_NOTE_REF_PREFIX_RE = re.compile(r"^(?:\(?별첨\)?)?재무제표에대한주석(?:을)?참조(?:하시기바랍니다)?\.?(?=\S)")
 _R277_SECTION_PREFIX_RE = re.compile(r"^\d{1,2}\.(연결|별도|개별)?재무제표(?:\((?:K-IFRS|한국채택국제회계기준)\))?(?=(?:연결|별도|개별)?\S{0,6}(?:재무상태표|손익계산서|포괄손익계산서|현금흐름표|자본변동표))")
@@ -824,6 +825,12 @@ def classify_legacy_statement_heading(
                 # R394 - the `가.` enumerator stays in front; the basis word goes after it
                 en = rest[:2]
                 body = rest[2:]
+                if not body.startswith(("연결", "별도", "개별")) and m.group(1) == "연결":
+                    body = "연결" + body
+                rest = en + body
+            elif _R541_PAREN_NUMBER_AFTER_SECTION and re.match(r"[(（]\d{1,2}[)）]", rest):
+                # R541-b - `1. 연결재무제표 (1) 연결재무상태표` : the number stays in front of the basis word
+                en, body = re.match(r"([(（]\d{1,2}[)）])(.*)", rest, re.S).groups()
                 if not body.startswith(("연결", "별도", "개별")) and m.group(1) == "연결":
                     body = "연결" + body
                 rest = en + body

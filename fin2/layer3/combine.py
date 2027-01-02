@@ -3338,17 +3338,53 @@ _R538_LE_TOTAL_RE = re.compile(r"(자본(과|와|및)부채|부채(와|과|및)�
 _R538_TOL = 2   # won
 
 
+# R538-b: total_liabilities is unresolved because the total row reads '합계' under '부채' (에코앤드림 2025FY~), is blank
+# (원텍 2020Q3), or a second balance sheet is printed (토박스코리아 2017Q1). Printed '자본과부채총계' - resolved equity
+# is taken only when the filing itself shows that amount: a liabilities candidate, the '합계' row of the liabilities
+# section, or current + non-current liabilities.
+_R538B_TOTAL_LIABILITIES_FROM_LE = True
+_R538B_BARE_TOTAL_RE = re.compile(r"(합계|총계|소계)")
+
+
+def _le_total_rows(rows: list[dict]) -> list[dict]:
+    return [r for r in rows if r["statement"] == "BS" and r.get("value_won")
+            and _R538_LE_TOTAL_RE.fullmatch(re.sub(r"\s+", "", r["label_raw"]))]
+
+
+def _total_liabilities_from_le_total(cands: dict, confirmed: dict, conflicts: dict,
+                                     rows: list[dict] | None) -> None:
+    te = confirmed.get("bs.total_equity")
+    if (not _R538B_TOTAL_LIABILITIES_FROM_LE or not rows or te is None
+            or confirmed.get("bs.total_liabilities") is not None):
+        return
+    shown = {r["value"] for r in cands.get("bs.total_liabilities") or () if r.get("value")}
+    shown |= {r["value_won"] for r in rows
+              if r["statement"] == "BS" and r.get("value_won")
+              and re.sub(r"\s+", "", r.get("section_path") or "") == "부채"
+              and _R538B_BARE_TOTAL_RE.fullmatch(re.sub(r"\s+", "", r["label_raw"]))}
+    parts = [confirmed.get("bs.current_liabilities"), confirmed.get("bs.noncurrent_liabilities")]
+    if None not in parts:
+        shown.add(sum(parts))
+    fits = {v for r in _le_total_rows(rows) for v in shown if abs(r["value_won"] - te - v) <= _R538_TOL}
+    if len(fits) == 1:
+        confirmed["bs.total_liabilities"] = fits.pop()
+        conflicts.pop("bs.total_liabilities", None)
+
+
 def _total_assets_from_liabilities_and_equity(cands: dict, confirmed: dict, conflicts: dict,
                                               rows: list[dict] | None) -> None:
     if not _R538_TOTAL_ASSETS_FROM_LE or not rows or confirmed.get("bs.total_assets") is not None:
         return
     tl, te = confirmed.get("bs.total_liabilities"), confirmed.get("bs.total_equity")
-    if tl is None or te is None:
-        return
-    fits = [r for r in rows
-            if r["statement"] == "BS" and r.get("value_won")
-            and _R538_LE_TOTAL_RE.fullmatch(re.sub(r"\s+", "", r["label_raw"]))
-            and abs(r["value_won"] - (tl + te)) <= _R538_TOL]
+    if tl is not None and te is not None:
+        target = tl + te
+    else:
+        # R538-c: equity or liabilities total blank too (셀레믹스 2023H1) - current + non-current assets prove it
+        ca, nca = confirmed.get("bs.current_assets"), confirmed.get("bs.noncurrent_assets")
+        if ca is None or nca is None:
+            return
+        target = ca + nca
+    fits = [r for r in _le_total_rows(rows) if abs(r["value_won"] - target) <= _R538_TOL]
     if len({r["value_won"] for r in fits}) != 1:
         return
     confirmed["bs.total_assets"] = fits[0]["value_won"]
@@ -4637,6 +4673,7 @@ def combine_full(session, corp: str, fy: int, period: str, basis: str,
     basis_rows = ([r for r in merged if r["basis"] == stale_basis]
                   if merged is not None and rcept_by_stmt is None and select_filing else None)
     _resolve_stale_loss_profit(cands, confirmed, basis_rows, period)  # R483, before R341 (NI is its anchor)
+    _total_liabilities_from_le_total(cands, confirmed, conflicts, basis_rows)           # R538-b
     _total_assets_from_liabilities_and_equity(cands, confirmed, conflicts, basis_rows)  # R538
     _resolve_sign_identity(cands, confirmed)
     col: dict[str, int] = {}

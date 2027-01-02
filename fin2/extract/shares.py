@@ -233,6 +233,7 @@ def extract_share_counts(path: str | Path) -> dict | None:
     배수(`_table_multiplier`)를 쓴다. 표를 못 찾으면 None.
     ★R225(2026-10-05, 사용자 결정): 밸류에이션 주식수는 유통주식수(자기주식 제외)."""
     text = _decode(path)
+    fallback = None
     for sec in (m.start() for m in re.finditer("주식의 총수", text)):
         pos = sec
         for _ in range(3):
@@ -254,12 +255,17 @@ def extract_share_counts(path: str | Path) -> dict | None:
             flt = _pick_common_cell(rows, _LABEL_FLOAT)
             if flt is None and treasury is not None and label == _LABEL_ISSUED:
                 flt = issued - treasury
-            return {
+            found = {
                 "issued": issued * mult, "issued_label": label,
                 "treasury": treasury * mult if treasury is not None else None,
                 "float": flt * mult if flt is not None and flt > 0 else None,
             }
-    return None
+            if label == _LABEL_ISSUED:
+                return found
+            # R539: a table without Ⅳ may be the amendment's own comparison table ('정정 전'
+            # Ⅱ 48,828,379, 00390408 20150421000495); the full table further down prints Ⅳ.
+            fallback = fallback or found
+    return fallback
 
 
 def extract_issued_common_shares_detailed(path: str | Path) -> tuple[int, str] | None:

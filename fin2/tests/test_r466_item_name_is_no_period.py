@@ -18,6 +18,8 @@ from fin2.extract import report_lines as rl  # noqa: E402
 @pytest.fixture(autouse=True)
 def _switch_on(monkeypatch):
     monkeypatch.setattr(rl, "_R466_ITEM_NAME_IS_NO_PERIOD", True)
+    # R536 reads the same twin tables by another way (its own tests: test_r536_template_header_prior_caption.py)
+    monkeypatch.setattr(rl, "_R536_TEMPLATE_HEADER_UNDER_PRIOR_CAPTION", False)
 
 
 @pytest.mark.parametrize("labels", [

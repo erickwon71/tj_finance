@@ -2755,6 +2755,71 @@ def _header_blocks_prior_caption(labels) -> bool:
     return any(_ANY_PERIOD_WORD.search(l or "") or _note_scope.period_rank(l) is not None for l in labels)
 
 
+# R536 (2027-01-02, order 0086, 20150327000866 consolidated table 8041 '(전기)' over '구분 | 기초 | 증가 | 상각 | … | 당기말'): a company reuses the
+# header of the current table for the prior one, so the names of its movement columns ('당기말', '당기초', '당기상각액', '당기말 순자산') kept the
+# prior caption from being read. Such a header does not block the caption when it is no comparison of two periods and either
+# (a) names a movement ('기초 | … | 당기말', '당기초 | … | 전기말') or only figures that carry the word in their name, with no prior word, or
+# (b) one of the last 3 tables before it prints the same header under a caption of the CURRENT period (the header is a template).
+# A fiscal term '제 N(당) 기', a year of the filing or a current-period body row keeps the table, as before.
+_R536_TEMPLATE_HEADER_UNDER_PRIOR_CAPTION = True
+_R536_CUR = r"(?:당(?:기|[1-4]?분기|반기|해|년))"
+_R536_PRI = r"(?:직?전전?(?:기|[1-4]?분기|반기)|전년동?(?:기|분기|반기)?)"
+_R536_BARE_CURRENT = re.compile(rf"^{_R536_CUR}(?P<point>말|초)?(?:현재)?$")
+_R536_PRIOR_WORD = re.compile(rf"{_R536_PRI}|\(전")
+_R536_CURRENT_CAPTION = re.compile(r"당\s*(?:기|[1-4]?\s*분\s*기|반\s*기)|\(\s*당")
+_R536_PRIOR_CAPTION = re.compile(r"전\s*전?\s*(?:기|[1-4]?\s*분\s*기|반\s*기)|\(\s*전|전년")
+
+
+def _template_header(labels) -> tuple:
+    """R536: the column paths without white space, every current-period word written '당기' (a prior table may keep '당분기말' or print '당기말')."""
+    return tuple(re.sub(_R536_CUR, "당기", re.sub(r"\s+", "", l or "")) for l in labels)
+
+
+def _names_current_caption(table) -> bool:
+    """R536: the last sentence above the table names the current period and no prior one."""
+    last = _last_sentence(_lead_text(table))
+    return bool(_R536_CURRENT_CAPTION.search(last)) and not _R536_PRIOR_CAPTION.search(last)
+
+
+# '전기말 현재 진행중이었던 … 회계추정변경에 따른 공사손익 변동금액' over '당기영향 | 향후영향' (20181114000690 consolidated table 53) is a CURRENT
+# disclosure about what existed at the prior end: under such a sentence only the template twin (b) counts.
+_R536_PRIOR_END_SENTENCE = re.compile(r"전\s*(?:기|분\s*기|반\s*기)\s*말?\s*(?:현재|기준).*[가-힣]")
+
+
+def _header_is_template(labels, body_rows, earlier: list, fiscal_year: int | None, caption: str = "") -> bool:
+    """R536: True when the current-period words of the header name the table's own columns, so a prior caption above still decides.
+    `earlier` = [(is under a current caption, `_template_header`)] of the tables before this one in the section, `caption` = the text above."""
+    if not _R536_TEMPLATE_HEADER_UNDER_PRIOR_CAPTION:
+        return False
+    labels = list(labels)
+    if any(_note_scope.names_current_term(l) for l in labels) or (fiscal_year is not None and any(
+            int(y) >= fiscal_year for l in labels for y in re.findall(r"(?<!\d)20\d\d(?!\d)", l or ""))):
+        return False
+    for row in body_rows:
+        own = next((c.text for c in row if not c.inherited and c.text.strip()), "")
+        if _note_scope.row_marker(own) == 0 or _note_scope.names_current_term(own):
+            return False
+    paths = [re.sub(r"\s+", "", l or "") for l in _without_item_names(labels)]
+    prior = [i for i, p in enumerate(paths) if _R536_PRIOR_WORD.search(p)]
+    current = [i for i, p in enumerate(paths) if re.search(_R536_CUR, p)]
+    opening = [i for i, p in enumerate(paths) if "초" in p and re.search(rf"(?:기|{_R536_CUR})초", p)]
+    if prior:
+        # '당기초 | … | 전기말' says itself that it ends at the prior period's end
+        if (current and opening and max(current) < min(prior) and min(current) in opening and min(prior) - max(current) > 1
+                and all(re.search(rf"{_R536_PRI}말", paths[i]) for i in prior)):
+            return True
+        # '전기말 | movements | 당기말' is a roll-forward; any other header with both words compares two periods
+        if not current or not (max(prior) + 1 < min(current) and all(re.search(rf"{_R536_PRI}[말초]", paths[i]) for i in prior)):
+            return False
+    else:
+        bare = {m.group("point") or "" for p in paths for s in p.split(">") if (m := _R536_BARE_CURRENT.match(s.strip("()[]<>:：")))}
+        if ("" not in bare and (not bare or (opening and len(paths) >= 3))
+                and not _R536_PRIOR_END_SENTENCE.search(_last_sentence(caption))):
+            return True
+    mine = _template_header(labels)
+    return any(cur and head == mine for cur, head in earlier[-3:])
+
+
 def _lead_column_labels(labels: dict[int, str], lead: str, n_cols: int) -> dict[int, str]:
     """R419-b: `lead` heads the column path of every value column (R459: also of the columns without a header)."""
     out = {i: (l if l.split(">")[0] == lead else f"{lead}>{l}") for i, l in labels.items()}
@@ -3198,6 +3263,7 @@ def _emit_note_lines(
     caption_current_no = functools.lru_cache(maxsize=None)(lambda: _filing_term_no(sec_tables, captions=True))     # R465
     for sec_kind, basis in ((SEC_CONSOL_NOTE, "consolidated"), (SEC_SEP_NOTE, "separate")):
         year_captions: list = []               # R481: (caption year, column labels) of the earlier tables of this section
+        template_headers: list = []            # R536: (under a current caption, column labels) of the same tables
         for table_seq, (table, note_title) in enumerate(sec_tables.get(sec_kind, [])):
             # ★게이트 완화(사용자 결정 D4, 2026-07-31): 콤마 금액 행 **1 개**면 전사한다.
             #   기본값 2 는 '16. 결손금'(2셀)·'담보설정금액'(1셀)·'특수관계자 자금거래'(1셀)
@@ -3252,12 +3318,15 @@ def _emit_note_lines(
                     _lead = _prior_year_caption(_year, note_col_labels, year_captions, grid_rows[n_header:], report_fiscal_year)
                 year_captions.append((_year, dict(note_col_labels)))
                 if (not _lead and _R440_PRIOR_CAPTION_LINE and note_col_labels
-                        and not _header_blocks_prior_caption(note_col_labels.values())):
+                        and (not _header_blocks_prior_caption(note_col_labels.values())
+                             or _header_is_template(note_col_labels.values(), grid_rows[n_header:], template_headers,
+                                                    report_fiscal_year, _lead_text(table)))):       # R536
                     _lead = _prior_caption_word(table)    # R440: '나. 전기' / '② 전분기' / '(전기)' ends the paragraph above
                     if not _lead and _R465_CAPTION_FISCAL_TERM:
                         _lead = _prior_caption_term(table, caption_current_no)     # R465: '② 제 50(전) 기 3분기'
                     if not _lead:                                                  # R477: '(2) 전기 중 … 변동내역은 다음과 같습니다.'
                         _lead = _prior_caption_sentence(table, grid_rows[n_header:], note_col_labels.values(), report_fiscal_year)
+                template_headers.append((_names_current_caption(table), _template_header(note_col_labels.values())))     # R536
                 if not _lead and _R419_CORNER_PRIOR_WORD and _R461_HEADERLESS_COLUMNS:
                     _lead = _corner_prior_word(grid_rows[:n_header], offset)     # R461 (a)
                 if not _lead and _R461_CORNER_WORD_WITH_STUB_HEADERS:

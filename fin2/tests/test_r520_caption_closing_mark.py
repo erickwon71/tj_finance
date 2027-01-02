@@ -54,7 +54,9 @@ def test_switch_off(tmp_path, monkeypatch):
     assert _values(tmp_path, "전분기 -") == BOTH
 
 
-def test_header_naming_the_current_period_still_decides(tmp_path):
+def test_header_naming_the_current_period_still_decides(tmp_path, monkeypatch):
+    # R536 reads '당기초 | 증가 | 당기말' as the table's own column names (test_r536_template_header_prior_caption.py)
+    monkeypatch.setattr(rl, "_R536_TEMPLATE_HEADER_UNDER_PRIOR_CAPTION", False)
     assert _values(tmp_path, "전기 -", "<TH>당기초</TH><TH>증가</TH><TH>당기말</TH>") == BOTH
 
 
